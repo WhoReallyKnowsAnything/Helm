@@ -150,4 +150,27 @@ final class WorkflowDispatchTests: XCTestCase {
             return XCTFail("expected a refusal")
         }
     }
+
+    func testAgileLineWithAndWithoutBrief() throws {
+        XCTAssertEqual(try WorkflowDispatch.agileLine(brief: nil, routing: .init(model: "sonnet", effort: nil)).get(),
+                       "Cadence stage: skill=/cadence:cad-agile model=sonnet effort=none")
+        XCTAssertEqual(try WorkflowDispatch.agileLine(brief: "my-design", routing: none).get(),
+                       "Cadence stage: skill=/cadence:cad-agile arg=--brief .planning/seldon/my-design model=none effort=none")
+        XCTAssertEqual(WorkflowDispatch.label(skill: WorkflowDispatch.agileSkill, phase: nil), "cad-agile")
+    }
+
+    func testAgileBadBriefAndRoutingAreRefused() {
+        for slug in ["", "My", "a b", "a/b", "../x", "a.b", "é", "a\n"] {
+            XCTAssertEqual(WorkflowDispatch.agileLine(brief: slug, routing: none), .failure(.badBrief(slug)), slug)
+        }
+        guard case .failure(.badRouting) = WorkflowDispatch.agileLine(brief: nil, routing: .init(model: "opus", effort: "xhigh")) else {
+            return XCTFail("expected a refusal")
+        }
+    }
+
+    func testChipLineStillRefusesAgile() {
+        guard case .failure(.badChip) = WorkflowDispatch.chipLine(skill: "/cadence:cad-agile", phase: nil, routing: none) else {
+            return XCTFail("agile is not a chip")
+        }
+    }
 }

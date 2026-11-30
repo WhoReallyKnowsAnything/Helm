@@ -32,6 +32,10 @@ struct StageRouting {
     static let utility = "utility"
     static let utilityFallback = Entry(model: "sonnet", effort: nil)
 
+    /// The "agile" row is the cad-agile button's routing. Not a stage, so it stays out of `stages`. Names nothing by default.
+    static let agile = "agile"
+    static let agileFallback = Entry(model: nil, effort: nil)
+
     static func modelKey(_ stage: WorkflowGates.Stage) -> String { modelKey(stage.rawValue) }
     static func effortKey(_ stage: WorkflowGates.Stage) -> String { effortKey(stage.rawValue) }
     static func modelKey(_ name: String) -> String { "stageRouting.\(name).model" }
@@ -46,6 +50,10 @@ struct StageRouting {
     func utilityEntry() -> Entry { entry(named: Self.utility, fallback: Self.utilityFallback) }
 
     func setUtility(_ entry: Entry) { set(entry, named: Self.utility) }
+
+    func agileEntry() -> Entry { entry(named: Self.agile, fallback: Self.agileFallback) }
+
+    func setAgile(_ entry: Entry) { set(entry, named: Self.agile) }
 
     private func entry(named name: String, fallback base: Entry) -> Entry {
         Entry(model: read(Self.modelKey(name), base.model), effort: read(Self.effortKey(name), base.effort))

@@ -20,15 +20,40 @@ struct WorkflowBoardView: View {
     var onChip: (CadenceChip) -> Void = { _ in }
     /// True when the line was sent, so the field clears. The reason lives only in this view's state.
     var onOverride: (String) async -> Bool = { _ in false }
+    /// The state of the held `cad-agile` worker, or nil. Running or waiting for merge turns the agile button off.
+    var agileState: WorkflowOverlay.State?
+    var onAgile: (String) -> Void = { _ in }
+    @State private var brief = ""
     @State private var overriding = false
     @State private var reason = ""
     @State private var collapsed = false
     @State private var showDetails = false
     @State private var showConfig = false
 
+    private var agileOffReason: String? {
+        if let why = panel?.chipsOff { return why }
+        if agileState == .running || agileState == .waitingForMerge { return "cad-agile is \(agileState!.holdText)." }
+        return nil
+    }
+
     var body: some View {
         if let failure {
             KitFooterLine { Text(failure).fixedSize(horizontal: false, vertical: true) }
+        } else if let board, let agile = board.agile {
+            // D-03: the panel and one cad-agile button. No stage row, phase rows or health strip.
+            VStack(alignment: .leading, spacing: Space.sm) {
+                Text(board.milestone).kitType(.title).foregroundStyle(Ink.text)
+                WorkflowAgilePanelView(agile: agile)
+                HStack(spacing: Space.sm) {
+                    Button { onAgile(brief) } label: { Text("cad-agile") }
+                        .buttonStyle(.kit).disabled(agileOffReason != nil).help(agileOffReason ?? "Run cad-agile")
+                    TextField("Brief: Seldon design folder (optional)", text: $brief).textFieldStyle(.roundedBorder)
+                }
+                if let message { Text(message).kitType(.body).foregroundStyle(Ink.textSecondary) }
+                if let held, !overlays.values.contains(where: { $0.label == held && $0.state == .dead }) { clearButton(held) }
+            }
+            .padding(.horizontal, Space.md)
+            .frame(maxWidth: .infinity, alignment: .leading)
         } else if let board {
             VStack(alignment: .leading, spacing: Space.sm) {
                 KitStageActionRow(primaryTitle: panel?.next.map { "Next: \($0.stage.rawValue.capitalized)" } ?? "Next",

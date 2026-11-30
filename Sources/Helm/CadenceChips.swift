@@ -16,14 +16,17 @@ struct CadenceChip: Equatable {
 /// The chip rules as pure functions of the board state. No state is kept, so a chip stays while its rule holds.
 enum CadenceChips {
     static func make(rows: [WorkflowBoard.Row], next: WorkflowGates.Next?, drift: Int, suggest: [CadenceSuggest.Entry],
-                     decisions: [String: Int], reviewerModel: String?, reviewerEffort: String?) -> [CadenceChip] {
+                     decisions: [String: Int], reviewerModel: String?, reviewerEffort: String?, agile: Bool = false) -> [CadenceChip] {
         let reviewer = "cad-reviewer: \(reviewerModel ?? "unknown") / \(reviewerEffort ?? "unknown")"
         var chips: [CadenceChip] = []
         for row in rows {
             switch row.display {
             case .stage(.verify):
-                chips.append(CadenceChip(skill: "/cadence:cad-coverage", phase: row.n,
-                                         rule: "board rule: phase \(row.n) is in verify"))
+                // D-02: coverage, suggest, health and audit are hidden on an agile project; the two reviews are not.
+                if !agile {
+                    chips.append(CadenceChip(skill: "/cadence:cad-coverage", phase: row.n,
+                                             rule: "board rule: phase \(row.n) is in verify"))
+                }
                 chips.append(CadenceChip(skill: "/cadence:cad-minimalism-review", phase: row.n,
                                          rule: "board rule: phase \(row.n) is in verify", innerRole: reviewer))
             case .stage(.planned) where (decisions[row.n] ?? 0) >= 1:
@@ -34,15 +37,15 @@ enum CadenceChips {
             default: break
             }
         }
-        if !suggest.isEmpty {
+        if !agile, !suggest.isEmpty {
             var seen = Set<String>()
             let texts = suggest.map { "\($0.subject): \($0.evidence)" }.filter { seen.insert($0).inserted }
             chips.append(CadenceChip(skill: "/cadence:cad-suggest", phase: nil, rule: texts.joined(separator: "; ")))
         }
-        if drift > 0 {
+        if !agile, drift > 0 {
             chips.append(CadenceChip(skill: "/cadence:cad-health", phase: nil, rule: "board rule: status drift is \(drift)"))
         }
-        if next?.stage == .milestone {
+        if !agile, next?.stage == .milestone {
             chips.append(CadenceChip(skill: "/cadence:cad-audit", phase: nil, rule: "board rule: the next stage is milestone"))
         }
         return chips

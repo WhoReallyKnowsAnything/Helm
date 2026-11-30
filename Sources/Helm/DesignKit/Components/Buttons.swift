@@ -34,7 +34,7 @@ struct KitButtonStyle: ButtonStyle {
                 .padding(.horizontal, Space.sm)
                 .frame(height: Metric.control)
                 .background(fill(pressed: pressed, hover: hover), in: shape)
-                .overlay { if kind == .standard { shape.strokeBorder(Ink.border, lineWidth: Metric.hairline) } }
+                .overlay { if kind != .primary { shape.strokeBorder(Ink.border, lineWidth: Metric.hairline) } }
                 .contentShape(shape)
                 .kitFocusRing(!off && (forced == .focus || isFocused))
                 .opacity(off ? Fade.disabled : 1)

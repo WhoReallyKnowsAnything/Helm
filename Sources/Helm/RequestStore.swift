@@ -185,7 +185,7 @@ final class RequestStore: ObservableObject {
         let shows = entry.live && outcome?.final != true
         let enabled = shows && !running.contains(entry.key)
         return Card(
-            command: entry.request.text, stateLine: entry.live ? entry.request.reason : "session ended",
+            command: entry.request.shown, stateLine: entry.live ? entry.request.reason : "session ended",
             outcome: outcome?.text, showsButtons: shows, enabled: enabled)
     }
 

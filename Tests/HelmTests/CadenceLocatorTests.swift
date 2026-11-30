@@ -50,6 +50,15 @@ import Testing
         #expect(failure.reason.contains("planning.mjs"))
     }
 
+    @Test func installWithoutAgileStillLocatesAndNamesAgilePath() throws {
+        let dir = try temp()
+        let install = try makeInstall(dir, "a")
+        let file = dir.appendingPathComponent("p.json")
+        try writePlugins(file, installPath: install)
+        let scripts = try CadenceLocator.locate(pluginsFile: file.path).get()
+        #expect(scripts.agile == install + "/cadence-core/bin/agile.mjs")
+    }
+
     @Test func editedJsonGivesTheOtherInstallOnTheNextCall() throws {
         let dir = try temp()
         let one = try makeInstall(dir, "one")

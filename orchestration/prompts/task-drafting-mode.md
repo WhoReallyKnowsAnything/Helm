@@ -230,7 +230,7 @@ A message that starts with the exact prefix `Cadence stage: skill=` is a board d
 
 **Allowlist** (the one list for board lines; extend it here only):
 
-- skill: exactly one of `/cadence:cad-context`, `/cadence:cad-plan`, `/cadence:cad-execute`, `/cadence:cad-verify`, `/cadence:cad-milestone`, `/cadence:cad-audit`, `/cadence:cad-health`, `/cadence:cad-suggest`, `/cadence:cad-coverage`, `/cadence:cad-minimalism-review`, `/cadence:cad-decision-review`, `/cadence:cad-config`, `/cadence:cad-land`.
+- skill: exactly one of `/cadence:cad-context`, `/cadence:cad-plan`, `/cadence:cad-execute`, `/cadence:cad-verify`, `/cadence:cad-milestone`, `/cadence:cad-audit`, `/cadence:cad-health`, `/cadence:cad-suggest`, `/cadence:cad-coverage`, `/cadence:cad-minimalism-review`, `/cadence:cad-decision-review`, `/cadence:cad-config`, `/cadence:cad-agile`, `/cadence:cad-land`.
 - phase: matches `^[0-9]+(\.[0-9]+)?$`. So `1.1x` and `1.` are refused.
 - model: one of `none`, `haiku`, `sonnet`, `opus`.
 - effort: one of `none`, `low`, `medium`, `high`, `xhigh`, `max`.
@@ -239,6 +239,7 @@ A message that starts with the exact prefix `Cadence stage: skill=` is a board d
   - the five stage skills (`cad-context`, `cad-plan`, `cad-execute`, `cad-verify`, `cad-milestone`) need `phase` and no `arg`;
   - `cad-audit`, `cad-health` and `cad-suggest` take no `phase` and no `arg`;
   - `cad-config` takes no `phase` and one `arg`;
+  - `cad-agile` takes no `phase` and an optional `arg`;
   - `cad-coverage` and `cad-minimalism-review` take `phase` and no `arg`;
   - `cad-decision-review` takes `phase` and one `arg`;
   - `cad-land` takes `phase` and no `arg`. Its `model` and `effort` are still required and checked, though no spawn uses them.
@@ -264,22 +265,24 @@ On any miss, tell the user the reason and dispatch nothing.
 
   Refuse the whole line, with a reason that names the bad pair, if any pair fails. Refuse the whole line if any token starts with `--` (this includes `--global`, which writes the user-global config). Refuse the whole line if the pair list is empty.
 - Decision-review: `arg` must equal exactly `.planning/PROJECT.md` or `.planning/phases/<phase-text>/CONTEXT.md`, where `<phase-text>` matches the phase pattern above. Refuse anything else, such as `../x.md` or any other file.
+- Agile: when a `cad-agile` line carries an `arg`, it must equal exactly `--brief .planning/seldon/<slug>`, where `<slug>` matches `[a-z0-9-]+`. Refuse anything else: a different flag, a path outside `.planning/seldon/`, a slug with `/`, `.`, a capital or a space, or nothing after the last slash. Refuse a `cad-agile` line that carries a `phase`.
 - A chip line carries no reason. Refuse a chip line (any skill outside the five stage skills) that holds ` reason: `. A cad-land line carries no reason: refuse it the same way.
 
 **Land line.** A `cad-land` line spawns nothing and runs no `dispatch-task.sh` spawn. The label is `cad-milestone-p<N>`, with `<N>` from the phase by the label rule below. Read `.claude/session-state.db` with the same `sqlite3 -readonly` query the held-label rule uses, for that label. When a row with a status other than `merged` or `dead` comes back, the live `cad-milestone-p<N>` worker exists: send it the bare `/cadence:cad-land` with `SendMessage`, never with a phase or argument. With no such row, or no database, refuse with a reason that names the label and dispatch nothing. On a `SendMessage` error, tell the user that delivery failed and do not run `--kill`, because the worker holds the milestone commits. The held-label rule and the label rule below do not apply to a `cad-land` line, since no `cad-land-p<N>` window exists.
 
-**Label.** The label is `cad-<stage>-p<N>` for a line with a phase, and `cad-<stage>` for a line without one (`cad-audit`, `cad-config`). `<stage>` is the full text after `/cadence:cad-` in the skill (never its last word, so `cad-minimalism-review` and `cad-decision-review` never become one `review` label). `<N>` is the phase text with each dot turned into a hyphen: phase 1.1 gives `cad-<stage>-p1-1` (`p1-1`), whole phase 3 gives `cad-<stage>-p3`, never `p3-0`. The label holds only allowlisted parts, so it is safe in a command.
+**Label.** The label is `cad-<stage>-p<N>` for a line with a phase, and `cad-<stage>` for a line without one (`cad-audit`, `cad-config`, `cad-agile`: the whole text after `/cadence:cad-`, so `/cadence:cad-agile` gives the label `cad-agile`). `<stage>` is the full text after `/cadence:cad-` in the skill (never its last word, so `cad-minimalism-review` and `cad-decision-review` never become one `review` label). `<N>` is the phase text with each dot turned into a hyphen: phase 1.1 gives `cad-<stage>-p1-1` (`p1-1`), whole phase 3 gives `cad-<stage>-p3`, never `p3-0`. The label holds only allowlisted parts, so it is safe in a command.
 
-**Held label.** Before you spawn, read `.claude/session-state.db` of this project: `sqlite3 -readonly .claude/session-state.db "SELECT status FROM sessions WHERE agent_id='<label>' AND status NOT IN ('merged','dead');"`. If the file is missing, no label is held. If a row comes back, refuse with a reason that names the label and its status, offer `<orch_root>/orchestration/lib/dispatch-task.sh --kill "<label>"` first, and spawn nothing.
+**Held label.** Before you spawn, read `.claude/session-state.db` of this project: `sqlite3 -readonly .claude/session-state.db "SELECT status FROM sessions WHERE agent_id='<label>' AND status NOT IN ('merged','dead');"`. If the file is missing, no label is held. If a row comes back, refuse with a reason that names the label and its status, offer `<orch_root>/orchestration/lib/dispatch-task.sh --kill "<label>"` first, and spawn nothing. A live `cad-agile` worker (any row not `merged` or `dead`) refuses a second `cad-agile` line whatever its brief, offering `--kill "cad-agile"` and spawning nothing: the label carries no brief, so two different briefs share one label.
 
 **Spawn and send.**
 
-- Spawn as in `### Dispatch and Delivery` Step 2: `[DISPATCH_MODEL=<model>] [DISPATCH_EFFORT=<effort>] <orch_root>/orchestration/lib/dispatch-task.sh "<label>" 'Cadence <stage> phase <N>'`. The title is built from the full text after `/cadence:cad-` and the phase. For a chip with no phase, the title is `Cadence <stage>` (the skill text alone, no phase part). Set `DISPATCH_MODEL` and `DISPATCH_EFFORT` only for fields that are not `none`.
+- Spawn as in `### Dispatch and Delivery` Step 2: `[DISPATCH_MODEL=<model>] [DISPATCH_EFFORT=<effort>] <orch_root>/orchestration/lib/dispatch-task.sh "<label>" 'Cadence <stage> phase <N>'`. The title is built from the full text after `/cadence:cad-` and the phase. For a chip with no phase, the title is `Cadence <stage>` (the skill text alone, no phase part), so a `cad-agile` spawn uses the title `Cadence agile`. Set `DISPATCH_MODEL` and `DISPATCH_EFFORT` only for fields that are not `none`.
 - Discover the worker as in Step 3. If it never appears, run `--kill "<label>"` and tell the user.
 - Send the worker only what the skill takes, as its own message:
   - `cad-context`, `cad-plan`, `cad-execute`, `cad-verify`, and the `cad-coverage` and `cad-minimalism-review` chips: `<skill> <N>`;
   - `cad-decision-review`: `<skill> <arg>`. Never send it the phase: its argument is a path, so a phase would become part of the path. The `phase=` of that line is used for the label only;
   - `cad-config`: `<skill> <arg>`;
+  - `cad-agile`: a line with no `arg` sends the bare skill; a line with the brief sends `<skill> <arg>`;
   - `cad-audit`, `cad-health` and `cad-suggest`: the bare skill, no argument.
   The `arg` reaches the worker only as `SendMessage` text, never in a shell command. A validated `arg` holds only allowlisted characters, so it needs no shell quoting.
 - Stage-skill detail: For `/cadence:cad-milestone`, send it bare with no argument: its argument is a version, so a phase number would be read as one. The `phase=<N>` of that line is used for the label only.

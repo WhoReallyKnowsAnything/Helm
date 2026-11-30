@@ -25,6 +25,8 @@ struct WorkflowBoard: Equatable {
     /// The suggested-skill chips, and why the suggest read failed (that reason replaces only the suggest chip).
     var chips: [CadenceChip] = []
     var suggestReason: String?
+    /// Set only on a Cadence agile project (D-01); nil means old path. A failed `agile.mjs` run stays in here.
+    var agile: Result<CadenceAgile, CadenceLocator.Failure>?
 
     struct SkipAhead: Equatable {
         var stage: WorkflowGates.Stage
@@ -59,6 +61,8 @@ final class WorkflowStore: ObservableObject {
     @Published private(set) var milestoneTarget: WorkflowPanel.Target?
     /// The state of the held `cad-milestone-p<last>` worker, or nil.
     @Published private(set) var milestoneState: WorkflowOverlay.State?
+    /// The state of the held `cad-agile` worker, or nil.
+    @Published private(set) var agileState: WorkflowOverlay.State?
     /// Why the last press or override sent nothing, or nil.
     @Published private(set) var message: String?
     /// The running overlay per phase text, from the worker rows and the live tmux windows.
@@ -259,6 +263,7 @@ final class WorkflowStore: ObservableObject {
         var ended: Set<String> = []
         var assumed: Set<String>?
         var milestone: WorkflowOverlay.State?
+        var agile: WorkflowOverlay.State?
         switch liveResult {
         case .success(let live)?:
             assumed = live
@@ -275,6 +280,7 @@ final class WorkflowStore: ObservableObject {
             milestone = board.status?.phases.last.flatMap {
                 WorkflowOverlay.heldState(label: WorkflowDispatch.label(stage: .milestone, phase: $0.n), rows: rows, liveLabels: live, now: now())
             }
+            agile = WorkflowOverlay.heldState(label: Self.agileLabel, rows: rows, liveLabels: live, now: now())
             for row in board.rows {
                 if var overlay = WorkflowOverlay.derive(phase: row.n, rows: rows, liveLabels: live, now: now()) {
                     overlay.questionWaiting = pendingQuestions.contains(overlay.label)
@@ -307,6 +313,7 @@ final class WorkflowStore: ObservableObject {
         if executeOpen != execute { executeOpen = execute }
         if overlays != next { overlays = next }
         if milestoneState != milestone { milestoneState = milestone }
+        if agileState != agile { agileState = agile }
         rebuildPanel()
     }
 
@@ -316,6 +323,7 @@ final class WorkflowStore: ObservableObject {
         let overlay = board?.next?.phase.flatMap { overlays[$0] }
         var next = board.map { WorkflowPanel.make(board: $0, live: live, routing: routing, overlay: overlay, liveError: liveError) }
         next?.utility = routing.utilityEntry()
+        next?.agile = routing.agileEntry()
         // A sent line not yet matched by a worker row or window keeps Next off. Other off reasons stay as they are.
         if let target = next?.next, case .enabled? = next?.button,
            isPending(WorkflowDispatch.label(stage: target.stage, phase: target.phase)) {
@@ -335,6 +343,7 @@ final class WorkflowStore: ObservableObject {
     }
 
     static let configLabel = WorkflowDispatch.label(skill: "/cadence:cad-config", phase: nil)
+    static let agileLabel = WorkflowDispatch.label(skill: WorkflowDispatch.agileSkill, phase: nil)
 
     private func heldRow(_ label: String) -> WorkerRow? {
         rows.first { $0.agentId == label && $0.status != "merged" && $0.status != "dead" }
@@ -402,6 +411,14 @@ final class WorkflowStore: ObservableObject {
         if let why = panel.chipsOff { message = why; return }
         _ = await deliver(label: chip.label, WorkflowDispatch.chipLine(
             skill: chip.skill, phase: chip.phase, argument: chip.argument, routing: panel.utility))
+    }
+
+    /// The cad-agile press. Reads the displayed agile routing. Blank text is no brief; a bad slug is refused by the line builder.
+    func pressAgile(brief: String? = nil) async {
+        guard let panel else { return }
+        if let why = panel.chipsOff { message = why; return }
+        let slug = brief.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        _ = await deliver(label: Self.agileLabel, WorkflowDispatch.agileLine(brief: slug, routing: panel.agile))
     }
 
     /// A priced run-record tweak. Same gates as a chip press: the chips-off reason, the utility routing, the held-label check.
@@ -514,6 +531,8 @@ final class WorkflowStore: ObservableObject {
         case .failure(let problem): return .failure(problem)
         case .success(let found): scripts = found
         }
+        // Before CadenceStatus.run: planning.mjs refuses every agile project with `agile-path`.
+        if CadenceAgile.isAgile(project: project) { return .success(agileBoard(scripts, project: project)) }
         let status: CadenceStatus
         switch CadenceStatus.run(scripts, project: project) {
         case .failure(let problem): return .failure(problem)
@@ -558,6 +577,18 @@ final class WorkflowStore: ObservableObject {
             chips: CadenceChips.make(rows: rows, next: next, drift: status.drift, suggest: suggest, decisions: decisions,
                                      reviewerModel: reviewer?.model, reviewerEffort: reviewer?.effort),
             suggestReason: suggestReason))
+    }
+
+    /// The board of an agile project (D-03): the agile result only, no rows, status, audit, health or suggest runs.
+    nonisolated static func agileBoard(_ scripts: CadenceLocator.Scripts, project: String) -> WorkflowBoard {
+        let agile = CadenceAgile.run(scripts, project: project)
+        var milestone = "Agile project"
+        if case .success(let found) = agile, let release = found.release { milestone = release }
+        return WorkflowBoard(
+            milestone: milestone, rows: [],
+            chips: CadenceChips.make(rows: [], next: nil, drift: 0, suggest: [], decisions: [:],
+                                     reviewerModel: nil, reviewerEffort: nil, agile: true),
+            agile: agile)
     }
 }
 
@@ -631,6 +662,8 @@ struct WorkflowPanel: Equatable {
     var overlay: WorkflowOverlay?
     /// The utility session every chip uses, as read when the panel was built. A chip press reads this, not the settings.
     var utility = StageRouting.utilityFallback
+    /// The cad-agile routing, as read when the panel was built. A press reads this, not the settings.
+    var agile = StageRouting.agileFallback
     /// Why every chip is off (no live orchestrator window), or nil.
     var chipsOff: String?
     /// The state of a held `cad-config` worker, or nil. While set, the config fix buttons are off.

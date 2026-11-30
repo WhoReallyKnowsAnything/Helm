@@ -581,7 +581,9 @@ struct ContentView: View {
                                               holds: holds.holds,
                                               onPress: { Task { await workflow.press() } },
                                               onChip: { chip in Task { await workflow.pressChip(chip) } },
-                                              onOverride: { await workflow.sendOverride(reason: $0) })
+                                              onOverride: { await workflow.sendOverride(reason: $0) },
+                                              agileState: workflow.agileState,
+                                              onAgile: { brief in Task { await workflow.pressAgile(brief: brief) } })
                         }
                     }
                     .id("workflow-\(phase)")

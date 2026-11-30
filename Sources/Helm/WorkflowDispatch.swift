@@ -15,6 +15,7 @@ enum WorkflowDispatch {
         case badRouting(String)
         case badArgument(String)
         case badChip(String)
+        case badBrief(String)
         case emptyReason
         case tooLong(Int)
 
@@ -24,6 +25,7 @@ enum WorkflowDispatch {
             case .badRouting(let text): return text
             case .badArgument: return "The argument is empty or holds a control character, so nothing was sent."
             case .badChip(let text): return text
+            case .badBrief: return "The brief name must be only a-z, 0-9 and -, so nothing was sent."
             case .emptyReason: return "The reason is empty. Nothing was sent."
             case .tooLong(let count): return "Too long to send: \(count) of \(InboxDelivery.requestMaxLength) characters"
             }
@@ -107,6 +109,21 @@ enum WorkflowDispatch {
             }
         }
         return line(skill: skill, phase: phase, argument: arg, routing: routing)
+    }
+
+    static let agileSkill = "/cadence:cad-agile"
+
+    /// The one cad-agile line (D-05). The slug rule `[a-z0-9-]+` is ASCII-only and matches the orchestrator's check;
+    /// a bad slug is refused, never lowercased or trimmed into a good one. cad-agile is not in `chipTable`.
+    static func agileLine(brief: String?, routing: StageRouting.Entry) -> Result<String, Refusal> {
+        var argument: String?
+        if let brief {
+            guard !brief.isEmpty, brief.unicodeScalars.allSatisfy({ ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" }) else {
+                return .failure(.badBrief(brief))
+            }
+            argument = "--brief .planning/seldon/\(brief)"
+        }
+        return line(skill: agileSkill, phase: nil, argument: argument, routing: routing)
     }
 
     /// The cad-config line for one priced pair of a run-record suggestion. The 7-pair table does not apply; the

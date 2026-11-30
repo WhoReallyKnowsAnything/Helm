@@ -78,6 +78,21 @@ final class CadenceChipsTests: XCTestCase {
         XCTAssertTrue(chips([row("1.1", .executing)], decisions: ["1.1": 2]).isEmpty)
     }
 
+    func testAgileHidesCoverageSuggestHealthAndAuditOnly() {
+        let milestone = WorkflowGates.nextStage(
+            status: CadenceStatus(current: nil, total: 1, cycle: nil, phases: [], cursorNext: nil),
+            hasContext: true, skipDiscuss: false)
+        let inputs: ([WorkflowBoard.Row], [CadenceSuggest.Entry]) = ([row("2", .verify), row("3", .planned)], [.init(subject: "a", evidence: "e")])
+        func make(agile: Bool) -> [CadenceChip] {
+            CadenceChips.make(rows: inputs.0, next: milestone, drift: 1, suggest: inputs.1, decisions: ["3": 1],
+                              reviewerModel: "sonnet", reviewerEffort: "medium", agile: agile)
+        }
+        XCTAssertEqual(make(agile: true).map(\.skill), ["/cadence:cad-minimalism-review", "/cadence:cad-decision-review"])
+        let old = make(agile: false).map(\.skill)
+        XCTAssertEqual(old, chips(inputs.0, next: milestone, drift: 1, suggest: inputs.1, decisions: ["3": 1]).map(\.skill))
+        for skill in ["cad-coverage", "cad-suggest", "cad-health"] { XCTAssertTrue(old.contains("/cadence:" + skill)) }
+    }
+
     func testDurableCountOnlyUnderItsHeading() {
         let text = "## Decisions\n- D-09 (x): a\n## Durable decisions\n- D-01 (a): b\n- D-02 (c): d\n  - D-03 (n)\nprose\n## Other\n- D-04 (z)\n"
         XCTAssertEqual(CadenceChips.durableDecisionCount(in: text), 2)

@@ -36,9 +36,8 @@ struct RequestCards: View {
 
     private func permissionCard(_ entry: RequestStore.Entry, _ state: RequestStore.Card) -> some View {
         let high = question.highlight(entry.key)
-        return KitHoldCard(stateLine: state.stateLine, outcome: state.outcome) {
-            HoldCommandText(text: state.command)
-        } decision: {
+        return ApprovalCard(stateLine: state.stateLine, outcome: state.outcome, text: state.command,
+                            title: entry.request.title, fullText: entry.request.text) {
             if state.showsButtons {
                 KitButtonPair {
                     answerButton(Self.title("Allow", highlighted: high == 0), allow: true, entry: entry, enabled: state.enabled && onScreen)
@@ -57,6 +56,12 @@ struct RequestCards: View {
         Button { press(entry, allow: allow) } label: { Text(title) }
             .buttonStyle(.kit)
             .disabled(!enabled)
-            .accessibilityLabel("\(allow ? "Allow" : "Deny") \(entry.request.toolName)")
+            .accessibilityLabel(Self.answerLabel(allow: allow, request: entry.request))
+    }
+
+    /// With no title this is the label as it always was; a title goes after the tool name.
+    static func answerLabel(allow: Bool, request: PermissionRequest) -> String {
+        let base = "\(allow ? "Allow" : "Deny") \(request.toolName)"
+        return request.title.map { "\(base): \($0)" } ?? base
     }
 }

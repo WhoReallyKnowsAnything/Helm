@@ -1,7 +1,41 @@
+import AppKit
 import Foundation
 import SwiftUI
 import Testing
 @testable import Helm
+
+/// Lays a card out in a hosting view and reads the frames of its title and command text (`CardTextFrames`), in one space.
+@MainActor
+enum CardFrames {
+    private final class Box { var frames: [String: CGRect] = [:] }
+
+    static func frames(_ view: some View) -> [String: CGRect] {
+        let box = Box()
+        let width = TreeLayout.nodeSize.width
+        let root = view.frame(width: width).onPreferenceChange(CardTextFrames.self) { box.frames = $0 }
+        let host = NSHostingView(rootView: root)
+        host.frame = NSRect(x: 0, y: 0, width: width, height: 10)
+        host.layoutSubtreeIfNeeded()
+        host.frame = NSRect(origin: .zero, size: host.fittingSize)
+        host.layoutSubtreeIfNeeded()
+        return box.frames
+    }
+
+    /// SwiftUI's y grows downwards, so "above" is the title's maxY at or over the command's minY.
+    static func expectTitleAboveCommand(_ view: some View) throws {
+        let found = frames(view)
+        let title = try #require(found[HoldCommandText.titleID])
+        let command = try #require(found[HoldCommandText.commandID])
+        #expect(title.height > 0 && command.height > 0)
+        #expect(title.maxY <= command.minY, "title \(title) is not above command \(command)")
+    }
+
+    static func expectNoTitleRow(_ view: some View) throws {
+        let found = frames(view)
+        #expect(found[HoldCommandText.titleID] == nil)
+        #expect(found[HoldCommandText.commandID] != nil)
+    }
+}
 
 /// The hold cards are one shared view: the tree and the terminal screen draw the same Approve and Deny, and both reach
 /// `HoldStore.decide` through it (plan 12). What `decide` does is proved by the HoldStore click tests.
@@ -43,6 +77,62 @@ struct HoldCardsTests {
 
     @Test func anEnabledCardOnScreenDrawsTheSameTwice() throws {
         #expect(try cardPNG(onScreen: true) == cardPNG(onScreen: true))
+    }
+
+    private static let titled = GateHold(id: "h2", label: "bravo", hash: String(repeating: "a", count: 64), epoch: 100, state: .live,
+                                         command: "Bash: gh pr create --title x")
+
+    @Test func theLabelCarriesTheTitleAndIsTodaysStringWithout() {
+        #expect(HoldCards.decideLabel("Approve", hold: Self.titled).contains("PR: x"))
+        #expect(HoldCards.decideLabel("Deny", hold: Self.titled).contains("PR: x"))
+        let plain = GateHold(id: "h3", label: "bravo", hash: String(repeating: "a", count: 64), epoch: 100, state: .live,
+                             command: "Bash: ls -la")
+        #expect(plain.title == nil)
+        #expect(HoldCards.decideLabel("Approve", hold: plain) == "Approve bravo: Bash: ls -la")
+    }
+
+    private func textPNG(title: String?) throws -> Data {
+        let view = HoldCommandText(text: "Bash: x", title: title)
+        let rep = try RenderSupport.render(view.frame(width: TreeLayout.nodeSize.width), .content(width: TreeLayout.nodeSize.width))
+        return try #require(rep.representation(using: .png, properties: [:]))
+    }
+
+    @Test func aTitleChangesTheDrawAndNoTitleDrawsTheSameTwice() throws {
+        #expect(try textPNG(title: "PR: x") != textPNG(title: nil))
+        #expect(try textPNG(title: nil) == textPNG(title: nil))
+    }
+
+    @Test func aHoldCardsTitleSitsAboveItsCommandAndAnUntitledCardHasNoTitleRow() throws {
+        let titled = HoldCards(holds: [Self.titled], card: { HoldStore.Card(command: $0.command, stateLine: nil, outcome: nil, showsButtons: true, enabled: true) },
+                               onDecide: { _, _ in })
+        try CardFrames.expectTitleAboveCommand(titled)
+        let plain = GateHold(id: "h4", label: "bravo", hash: String(repeating: "a", count: 64), epoch: 100, state: .live, command: "Bash: ls -la")
+        let untitled = HoldCards(holds: [plain], card: { HoldStore.Card(command: $0.command, stateLine: nil, outcome: nil, showsButtons: true, enabled: true) },
+                                 onDecide: { _, _ in })
+        try CardFrames.expectNoTitleRow(untitled)
+    }
+
+    private static let longOp = "Bash: " + String(repeating: "git push origin main --force-with-lease ", count: 30)
+
+    private func expectShowAllBelowDecision(_ view: some View) throws {
+        let found = CardFrames.frames(view)
+        let decision = try #require(found[ApprovalCard<EmptyView>.decisionID])
+        let showAll = try #require(found[ApprovalCard<EmptyView>.showAllID])
+        #expect(showAll.height > 0 && showAll.height < decision.height, "Show All \(showAll) is not smaller than the buttons \(decision)")
+        #expect(showAll.minY >= decision.maxY + Space.md - 0.5, "Show All \(showAll) has no gap under the buttons \(decision)")
+    }
+
+    @Test func aHoldCardsShowAllSitsBelowItsDecisionButtons() throws {
+        let hold = GateHold(id: "h5", label: "bravo", hash: String(repeating: "a", count: 64), epoch: 100, state: .live, command: Self.longOp)
+        try expectShowAllBelowDecision(HoldCards(
+            holds: [hold], card: { HoldStore.Card(command: $0.command, stateLine: nil, outcome: nil, showsButtons: true, enabled: true) },
+            onDecide: { _, _ in }))
+    }
+
+    @Test func aPermissionCardsShowAllSitsBelowItsDecisionButtons() throws {
+        try expectShowAllBelowDecision(ApprovalCard(text: "Bash: ls", fullText: Self.longOp) {
+            KitButtonPair { Button("Allow") {}.buttonStyle(.kit); Button("Deny") {}.buttonStyle(.kit) }
+        })
     }
 
     /// Source scan, in the style of `NoApprovePathTests`: one view builds the buttons and calls `onDecide`.

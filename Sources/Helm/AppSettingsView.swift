@@ -28,6 +28,7 @@ struct AppSettingsView: View {
                     StageRow(name: $0.rawValue, fallback: StageRouting.fallback($0))
                 }
                 StageRow(name: StageRouting.utility, fallback: StageRouting.utilityFallback)
+                StageRow(name: StageRouting.agile, fallback: StageRouting.agileFallback)
             }
         }
         .formStyle(.grouped)

@@ -175,10 +175,36 @@ fi
 # --cycle-open: exit 0 = a cycle is open (roadmap holds >= 1 phase), 1 = none
 # (0 phases, or no .planning/), 2 = script error. Reads no task text and takes
 # no further arguments; every value stays a quoted argv element, never eval'd.
+# Agile project (.planning/records/state.json holds "path":"agile"): asks
+# `agile.mjs next` instead; exit 0 = a release is open, 1 = none, and 1 for every
+# failure too (never 2): task text then goes out unwrapped, never in a cycle that
+# does not exist. planning.mjs is not run on that path.
 if [[ "${1:-}" == "--cycle-open" ]]; then
     _co_err() { echo "dispatch-task.sh: --cycle-open: $1" >&2; exit 2; }
     PROJECT_ROOT="$(_resolve_project_root)" || exit 2
     [[ -d "$PROJECT_ROOT/.planning" ]] || exit 1
+    _co_state="$PROJECT_ROOT/.planning/records/state.json"
+    _co_agile=0
+    if [[ -r "$_co_state" ]]; then
+        if command -v jq >/dev/null 2>&1; then
+            jq -e '.path == "agile"' "$_co_state" >/dev/null 2>&1 && _co_agile=1
+        else
+            grep -Eq '"path"[[:space:]]*:[[:space:]]*"agile"' "$_co_state" 2>/dev/null && _co_agile=1
+        fi
+    fi
+    if [[ "$_co_agile" -eq 1 ]]; then
+        command -v jq >/dev/null 2>&1 || exit 1
+        command -v node >/dev/null 2>&1 || exit 1
+        _co_plugins="$HOME/.claude/plugins/installed_plugins.json"
+        [[ -f "$_co_plugins" ]] || exit 1
+        _co_install="$(jq -r '[.plugins["cadence@cadence"][]?.installPath // empty][0] // empty' "$_co_plugins" 2>/dev/null)" || exit 1
+        [[ -n "$_co_install" ]] || exit 1
+        _co_agile_mjs="$_co_install/cadence-core/bin/agile.mjs"
+        [[ -f "$_co_agile_mjs" ]] || exit 1
+        _co_out="$(node "$_co_agile_mjs" next --dir "$PROJECT_ROOT/.planning" 2>/dev/null)" || exit 1
+        printf '%s' "$_co_out" | jq -e '.ok == true and ((.release | type) == "string")' >/dev/null 2>&1 && exit 0
+        exit 1
+    fi
     command -v jq >/dev/null 2>&1 || _co_err "jq not found"
     command -v node >/dev/null 2>&1 || _co_err "node not found"
     _co_plugins="$HOME/.claude/plugins/installed_plugins.json"

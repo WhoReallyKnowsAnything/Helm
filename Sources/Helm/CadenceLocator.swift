@@ -7,6 +7,8 @@ enum CadenceLocator {
         var node: String
         var planning: String
         var config: String
+        /// Not required by `locate`: an install with no agile.mjs must keep locating, or old-path boards would be lost.
+        var agile: String = ""
     }
 
     static let defaultPluginsFile = NSHomeDirectory() + "/.claude/plugins/installed_plugins.json"
@@ -31,14 +33,14 @@ enum CadenceLocator {
         for script in [planning, config] where !isFile(script) {
             return .failure(Failure(reason: "Cadence script is missing: \(script)."))
         }
-        return .success(Scripts(node: node, planning: planning, config: config))
+        return .success(Scripts(node: node, planning: planning, config: config, agile: install + "/cadence-core/bin/agile.mjs"))
     }
 
     struct Failure: Error, Equatable {
         var reason: String
     }
 
-    private static func isFile(_ path: String) -> Bool {
+    static func isFile(_ path: String) -> Bool {
         var isDirectory: ObjCBool = false
         return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && !isDirectory.boolValue
     }

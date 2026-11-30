@@ -48,6 +48,30 @@ final class StageRoutingTests: XCTestCase {
         XCTAssertNotNil(r.utilityEntry().refusal)
     }
 
+    func testAgileDefaultNamesNothing() {
+        XCTAssertEqual(routing().agileEntry(), .init(model: nil, effort: nil))
+    }
+
+    func testAgileChangeIsReadBackAndIsolated() {
+        let r = routing()
+        r.setAgile(.init(model: "sonnet", effort: "low"))
+        XCTAssertEqual(r.agileEntry(), .init(model: "sonnet", effort: "low"))
+        XCTAssertEqual(r.utilityEntry(), StageRouting.utilityFallback)
+        XCTAssertEqual(r.entry(for: .context), StageRouting.fallback(.context))
+        XCTAssertEqual(r.entry(for: .execute), StageRouting.fallback(.execute))
+
+        let other = routing()
+        other.setUtility(.init(model: "haiku", effort: "low"))
+        other.set(.init(model: "sonnet", effort: "low"), for: .plan)
+        XCTAssertEqual(other.agileEntry(), .init(model: nil, effort: nil))
+    }
+
+    func testAgileOpusMaxIsRefused() {
+        let r = routing()
+        r.setAgile(.init(model: "opus", effort: "max"))
+        XCTAssertNotNil(r.agileEntry().refusal)
+    }
+
     func testFreshSuiteReturnsDefaults() {
         XCTAssertEqual(routing().entry(for: .context), StageRouting.fallback(.context))
     }

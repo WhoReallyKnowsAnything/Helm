@@ -895,6 +895,10 @@ live_worker_agent() {
   status=$(session_state_read "$agent" 2>/dev/null) || return 1
   case "$status" in
     running|blocked|stalled) echo "$agent" ;;
+    # A worker marked done stays open and can still run tools (cad-verify keeps
+    # going after --mark-done). Its headless auto mode passes a bare "ask"
+    # unseen, so the gate asks for done to count; worker-relay does not.
+    done) [[ "${2:-}" == include-done ]] && echo "$agent" || return 1 ;;
     *) return 1 ;;
   esac
 }

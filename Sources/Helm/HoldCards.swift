@@ -19,9 +19,7 @@ struct HoldCards: View {
         VStack(alignment: .leading, spacing: Space.xs) {
             ForEach(holds, id: \.key) { hold in
                 let state = card(hold)
-                KitHoldCard(stateLine: state.stateLine, outcome: state.outcome) {
-                    HoldCommandText(text: state.command)
-                } decision: {
+                ApprovalCard(stateLine: state.stateLine, outcome: state.outcome, text: state.command, title: hold.title) {
                     if state.showsButtons {
                         // The pair sits side by side when the card is wide enough, else stacked. A label never wraps.
                         KitButtonPair {
@@ -40,7 +38,13 @@ struct HoldCards: View {
         Button { press(hold, choice) } label: { Text(title) }
             .buttonStyle(.kit)
             .disabled(!enabled)
-            .accessibilityLabel("\(title) \(hold.label): \(hold.command.prefix(60))")
+            .accessibilityLabel(Self.decideLabel(title, hold: hold))
+    }
+
+    /// With no title this is the label as it always was; a title goes after the hold label.
+    static func decideLabel(_ name: String, hold: GateHold) -> String {
+        guard let plain = hold.title else { return "\(name) \(hold.label): \(hold.command.prefix(60))" }
+        return "\(name) \(hold.label): \(plain): \(hold.command.prefix(60))"
     }
 }
 
@@ -48,21 +52,38 @@ struct HoldCards: View {
 /// against the whole text to decide whether the button shows.
 struct HoldCommandText: View {
     let text: String
-    @State private var expanded = false
-    @State private var cutHeight: CGFloat = 0
-    @State private var fullHeight: CGFloat = 0
+    /// A plain-words line above the command, outside the cut. nil draws today's card.
+    var title: String? = nil
+    /// The whole op when `text` shows only one field of it. Show All draws this, and the button shows when it differs from `text`.
+    var fullText: String? = nil
+    /// Set by a card that draws Show All itself, below its decision buttons. nil: the button sits under the text, as on the screens.
+    var model: CardExpansion?
+    @State private var local = CardExpansion()
+    private var m: CardExpansion { model ?? local }
+    private var expanded: Bool { m.expanded }
     /// The expanded text's frame in the scroll box's space, so the box follows the text height.
     @State private var content: CGRect = .zero
 
+    /// Identifiers the render tests use to find the title and the command text.
+    static let titleID = "card-title"
+    static let commandID = "card-command"
     private static let font = KitType.meta.font
     private static let space = "opScroll"
-    private var isCut: Bool { fullHeight > cutHeight + 0.5 }
+    private var isCut: Bool { m.heightsCut || (fullText.map { $0 != text } ?? false) }
+    private var expandedText: String { fullText ?? text }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
+            if let title {
+                // Three lines at most, so a long title cannot push the buttons off the card.
+                Text(title).kitType(.title).foregroundStyle(Ink.text)
+                    .lineLimit(3).truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .reportFrame(Self.titleID)
+            }
             if expanded {
                 ScrollView {
-                    Text(text).font(Self.font).foregroundStyle(Ink.text)
+                    Text(expandedText).font(Self.font).foregroundStyle(Ink.text)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background {
@@ -78,19 +99,86 @@ struct HoldCommandText: View {
                 Text(text).font(Self.font).foregroundStyle(Ink.text)
                     .lineLimit(Metric.opTextLines).truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .reportFrame(Self.commandID)
                     .help(text)
-                    .heightReader { cutHeight = $0 }
+                    .heightReader { m.cutHeight = $0 }
                     .background(alignment: .topLeading) {
                         Text(text).font(Self.font).fixedSize(horizontal: false, vertical: true).hidden()
-                            .heightReader { fullHeight = $0 }
+                            .heightReader { m.fullHeight = $0 }
                     }
             }
-            if isCut || expanded {
-                Button(expanded ? "Show Less" : "Show All") { expanded.toggle() }
-                    .buttonStyle(.kit)
+            if model == nil, isCut || expanded { ShowAllButton(model: m) }
+        }
+        .coordinateSpace(name: CardTextFrames.space)
+        .onChange(of: expanded) { if !expanded { content = .zero } }
+    }
+}
+
+/// Whether a hold card shows the whole op, and the two text heights that tell if the cut hides anything.
+@Observable final class CardExpansion {
+    var expanded = false
+    var cutHeight: CGFloat = 0
+    var fullHeight: CGFloat = 0
+    var heightsCut: Bool { fullHeight > cutHeight + 0.5 }
+}
+
+/// Show All / Show Less: plain text in the font and ink of the card's state line, no chrome, and the swap does not animate.
+struct ShowAllButton: View {
+    let model: CardExpansion
+    var body: some View {
+        Button {
+            var snap = Transaction()
+            snap.disablesAnimations = true
+            withTransaction(snap) { model.expanded.toggle() }
+        } label: {
+            Text(model.expanded ? "Show Less" : "Show All").kitType(.meta).foregroundStyle(Ink.muted)
+        }
+        .buttonStyle(.plain)
+            .accessibilityLabel(model.expanded ? "Show less of the command" : "Show all of the command")
+    }
+}
+
+/// The card of a gate hold or a permission request: title and op text, the caller's decision buttons, then Show All under them.
+struct ApprovalCard<Decision: View>: View {
+    var stateLine: String?
+    var outcome: String?
+    let text: String
+    var title: String?
+    /// The whole op when `text` shows only one field of it.
+    var fullText: String?
+    @ViewBuilder let decision: Decision
+    @State private var model = CardExpansion()
+
+    var body: some View {
+        KitHoldCard(stateLine: stateLine, outcome: outcome) {
+            HoldCommandText(text: text, title: title, fullText: fullText, model: model)
+        } decision: {
+            VStack(alignment: .leading, spacing: Space.md) {
+                decision.reportFrame(Self.decisionID)
+                if model.heightsCut || (fullText.map { $0 != text } ?? false) || model.expanded {
+                    ShowAllButton(model: model).reportFrame(Self.showAllID)
+                }
             }
         }
-        .onChange(of: expanded) { if !expanded { content = .zero } }
+        .coordinateSpace(name: CardTextFrames.space)
+    }
+
+    /// Identifiers the render tests use to check Show All sits below the decision buttons.
+    static var decisionID: String { "card-decision" }
+    static var showAllID: String { "card-showall" }
+}
+
+/// The frames of the title and the command text in the card text's space. Nothing in the app reads it; a render test
+/// reads it with `onPreferenceChange` to check the title sits above the command.
+struct CardTextFrames: PreferenceKey {
+    static let space = "cardText"
+    static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) { value.merge(nextValue()) { $1 } }
+}
+
+extension View {
+    func reportFrame(_ id: String) -> some View {
+        background { GeometryReader { geo in Color.clear.preference(key: CardTextFrames.self, value: [id: geo.frame(in: .named(CardTextFrames.space))]) } }
     }
 }
 

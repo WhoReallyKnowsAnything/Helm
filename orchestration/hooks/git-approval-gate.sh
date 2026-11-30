@@ -1,6 +1,6 @@
 #!/bin/bash
-# git-approval-gate.sh — PreToolUse hook: require in-session permission for git push and gh pr create
-# Holds: git push, gh pr create (commits pass)
+# git-approval-gate.sh — PreToolUse hook: require in-session permission for git push, gh pr create and gh pr merge
+# Holds: git push, gh pr create, gh pr merge (commits pass)
 # Approval: a live dispatched worker's op is held for Helm and denied
 # (with a notification) at the deadline; anyone else gets the native Claude Code
 # permission prompt (yes/no). Yes runs the op, no stops it.
@@ -75,7 +75,7 @@ json_field() {
 # Best-effort and knowingly dodgeable ($IFS, variable indirection); it does not
 # cover file tools such as ctx_patch. Do not add parsing to chase those.
 if [[ -n "$GATE_LIB_OK" && "$CMD" == *"$GATE_HOLD_DIRNAME"* ]] \
-    && live_worker_agent "$(json_field cwd)" >/dev/null; then
+    && live_worker_agent "$(json_field cwd)" include-done >/dev/null; then
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"This command names the approval decision directory (%s). Workers may not read or write approval decisions."}}' "$GATE_HOLD_DIRNAME"
   exit 0
 fi
@@ -98,7 +98,40 @@ GIT_OP=$(git_write_op)
 
 # Commits (git commit, the GSD commit helper) are not held. Only a push or
 # `gh pr create` waits for approval.
-if [[ "$GIT_OP" != push ]] && ! echo "$CMD" | grep -qE '\bgh\b[^;|&]*\bpr[[:space:]]+create\b'; then
+GH_PR_OP=$(echo "$CMD" | grep -oE '\bgh\b[^;|&]*\bpr[[:space:]]+(create|merge)\b' | grep -oE '(create|merge)$' | head -1)
+if [[ "$GIT_OP" != push && -z "$GH_PR_OP" ]]; then
+  exit 0
+fi
+
+# cadence_guard_covers_pr: Cadence >= 4.5 in a Cadence project (.planning/ in the
+# cwd or an ancestor). Its git-guard asks on `gh pr create` regardless of
+# git.guard_bypass (Cadence v4.5.0 CHANGELOG), and a worker's ask already becomes a
+# Helm hold card, so holding here too would be a double approval. Any failure or
+# unreadable version returns false: keep holding. git-guard is registered on the
+# Bash matcher only, so any other tool_name (ctx_shell) or a missing one is not
+# covered: keep holding.
+cadence_guard_covers_pr() {
+  local dir parent ver
+  [[ "$(json_field tool_name)" == Bash ]] || return 1
+  dir=$(json_field cwd) || return 1
+  [[ -n "$dir" ]] || return 1
+  while [[ ! -d "$dir/.planning" ]]; do
+    parent=$(dirname "$dir")
+    [[ "$parent" != "$dir" ]] || return 1
+    dir=$parent
+  done
+  ver="${GATE_CADENCE_VERSION:-}"
+  if [[ -z "$ver" ]]; then
+    ver=$(node -e '
+      const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).plugins["cadence@cadence"];
+      process.stdout.write(String([].concat(p)[0].version));
+    ' "${HOME}/.claude/plugins/installed_plugins.json" 2>/dev/null) || return 1
+  fi
+  [[ "$ver" =~ ^([0-9]+)\.([0-9]+) ]] || return 1
+  (( 10#${BASH_REMATCH[1]} > 4 || (10#${BASH_REMATCH[1]} == 4 && 10#${BASH_REMATCH[2]} >= 5) ))
+}
+
+if [[ "$GIT_OP" != push ]] && cadence_guard_covers_pr; then
   exit 0
 fi
 
@@ -106,7 +139,7 @@ fi
 if [[ "$GIT_OP" == push ]]; then
   OP="git push"
 else
-  OP="gh pr create"
+  OP="gh pr $GH_PR_OP"
 fi
 
 # gate_notify title body: one away-from-desk notification. approval_notify never
@@ -147,7 +180,7 @@ hold_for_band() {
   stdin_cwd=$(json_field cwd) || return 1
   [[ -n "$stdin_cwd" ]] || return 1
   # Only a live dispatched worker waits (D-10).
-  agent=$(live_worker_agent "$stdin_cwd") || return 1
+  agent=$(live_worker_agent "$stdin_cwd" include-done) || return 1
 
   GATE_TOOL_ID=$(json_field tool_use_id) && gate_hold_id_valid "$GATE_TOOL_ID" \
     || hold_denied "$agent" "no usable tool_use_id, so no hold could be set up"
@@ -180,6 +213,14 @@ hold_for_band() {
 }
 
 hold_for_band
+
+# Still here: no hold was made. A cwd inside a worker worktree must never get the
+# plain ask, because workers run with --permission-mode auto and pass it unseen.
+# Any status that is not live or done (merged, dead), a missing row or an
+# unreadable db is denied. The orchestrator and the main checkout keep the ask.
+if [[ "$(json_field cwd)" == */.claude/worktrees/* ]]; then
+  hold_denied "(unknown)" "this folder is a worker worktree with no live worker row, so no hold could be set up"
+fi
 
 # Surface a native yes/no permission prompt. Yes runs the op, no stops it.
 printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Approve this %s?"}}' "$OP"

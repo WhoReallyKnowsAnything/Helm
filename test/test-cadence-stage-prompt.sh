@@ -17,12 +17,12 @@ SEC=$(awk '/^### Board Stage Dispatch/{p=1} /^### Worker Check-In/{p=0} p' "$DRA
 [ -n "$SEC" ] || { echo "FAIL: ### Board Stage Dispatch is missing in $DRAFT"; echo "Results: 0 passed, 1 failed"; exit 1; }
 
 has "$SEC" 'Cadence stage: skill=' "exact prefix literal"
-for s in context plan execute verify milestone audit health suggest coverage minimalism-review decision-review config land; do
+for s in context plan execute verify milestone audit health suggest coverage minimalism-review decision-review config agile land; do
     has "$SEC" "\`/cadence:cad-$s\`" "allowlist holds /cadence:cad-$s"
 done
-# nothing else: the section names exactly 13 distinct /cadence:cad-<word> skills (5 stage + 7 chip + cad-land)
+# nothing else: the section names exactly 14 distinct /cadence:cad-<word> skills (5 stage + 7 chip + cad-agile + cad-land)
 N=$(printf '%s' "$SEC" | grep -oE '/cadence:cad-[a-z-]+' | sort -u | wc -l | tr -d ' ')
-[ "$N" = 13 ] && pass "exactly 13 distinct skills named" || fail "exactly 13 distinct skills named (got $N)"
+[ "$N" = 14 ] && pass "exactly 14 distinct skills named" || fail "exactly 14 distinct skills named (got $N)"
 has "$SEC" '^[0-9]+(\.[0-9]+)?$' "phase regex"
 has "$SEC" '`p1-1`' "p1-1 label example"
 has "$SEC" 'cad-<stage>-p3`' "p3 label example"
@@ -48,6 +48,14 @@ has "$SEC" '`cad-config` takes no `phase` and one `arg`' "field rule: config"
 has "$SEC" '`cad-coverage` and `cad-minimalism-review` take `phase` and no `arg`' "field rule: coverage and minimalism-review"
 has "$SEC" '`cad-decision-review` takes `phase` and one `arg`' "field rule: decision-review"
 has "$SEC" 'a field the skill does not take, is refused' "unwanted field refused"
+has "$SEC" '`cad-agile` takes no `phase` and an optional `arg`' "field rule: agile"
+has "$SEC" '`--brief .planning/seldon/<slug>`' "agile arg: exact --brief form"
+has "$SEC" '[a-z0-9-]+' "agile arg: slug pattern"
+has "$SEC" 'the label `cad-agile`' "agile label"
+has "$SEC" 'refuses a second `cad-agile` line' "agile: second live worker refused"
+has "$SEC" '--kill "cad-agile"' "agile: --kill offered"
+has "$SEC" 'a line with no `arg` sends the bare skill' "agile send: bare skill with no arg"
+has "$SEC" 'a line with the brief sends `<skill> <arg>`' "agile send: skill and brief"
 for kv in 'workflow.plan_check` = `true' 'workflow.verifier` = `true' 'planning.code_map` = `true' \
           'review.triggers.plan.gate` = `advisory' 'review.triggers.diff.gate` = `off' \
           'review.triggers.risk_surface.gate` = `blocking' 'review.triggers.phase_diff.gate` = `off'; do
