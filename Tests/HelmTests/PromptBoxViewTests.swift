@@ -31,6 +31,12 @@ struct PromptBoxViewTests {
         #expect(taken == ["/mcp", "/login"])
         #expect(PromptBoxView.pick("context", terminalCommands: [], intercept: { taken.append($0) }) == "/context ")
         #expect(taken.count == 2)
+        // Rewrite rows take arguments: a pick fills the draft, a removed command is intercepted for its note.
+        #expect(PromptBoxView.pick("review", terminalCommands: [], intercept: { taken.append($0) }) == "/review ")
+        #expect(PromptBoxView.pick("cost", terminalCommands: [], intercept: { taken.append($0) }) == "/cost ")
+        #expect(taken.count == 2)
+        #expect(PromptBoxView.pick("vim", terminalCommands: [], intercept: { taken.append($0) }) == nil)
+        #expect(taken == ["/mcp", "/login", "/vim"])
     }
 
     @Test func escWithoutAClosureBehavesAsBefore() {

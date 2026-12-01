@@ -90,6 +90,107 @@ struct ProjectLauncherTests {
         #expect(read(rec, "argv").hasPrefix("--gui-folder\n\(dir)\n--resume\n\(id)\n--env-file\n"))
     }
 
+    @Test func aResumeAtUuidGoesAfterTheResumeIdAndBeforeTheEnvFile() throws {
+        let id = "00000000-0000-0000-0000-000000000001"
+        let at = "00000000-0000-0000-0000-000000000003"
+        let (rootLauncher, rootRec) = try stub(tail: "echo root; exit 0")
+        _ = try ProjectLauncher.launchRoot(envText: "PATH=/bin\n", resumeId: id, resumeAt: at, launcher: rootLauncher)
+        let argv = read(rootRec, "argv").split(separator: "\n").map(String.init)
+        #expect(argv.count == 7 && Array(argv.prefix(6)) == ["--gui-root", "--resume", id, "--resume-session-at", at, "--env-file"])
+
+        let (launcher, rec) = try stub(tail: "echo s; exit 0")
+        let dir = try folder()
+        _ = try ProjectLauncher.launch(folder: dir, envText: "PATH=/bin\n", resumeId: id, resumeAt: at, launcher: launcher)
+        #expect(read(rec, "argv").hasPrefix("--gui-folder\n\(dir)\n--resume\n\(id)\n--resume-session-at\n\(at)\n--env-file\n"))
+    }
+
+    @Test func aResumeAtUuidWithNoConversationThrowsAndStartsNothing() throws {
+        let (launcher, rec) = try stub(tail: "echo s; exit 0")
+        #expect(throws: LaunchFailure.self) {
+            try ProjectLauncher.launchRoot(envText: "PATH=/bin\n", resumeAt: "00000000-0000-0000-0000-000000000003", launcher: launcher)
+        }
+        #expect(read(rec, "argv").isEmpty)
+    }
+
+    @Test func aTeleportGoesBeforeTheEnvFileInBothModes() throws {
+        let (rootLauncher, rootRec) = try stub(tail: "echo root; exit 0")
+        _ = try ProjectLauncher.launchRoot(envText: "PATH=/bin\n", claudeFlags: ["--teleport", "abc_123"], launcher: rootLauncher)
+        let argv = read(rootRec, "argv").split(separator: "\n").map(String.init)
+        #expect(argv.count == 5 && Array(argv.prefix(4)) == ["--gui-root", "--teleport", "abc_123", "--env-file"])
+
+        let (launcher, rec) = try stub(tail: "echo s; exit 0")
+        let dir = try folder()
+        _ = try ProjectLauncher.launch(folder: dir, envText: "PATH=/bin\n", claudeFlags: ["--teleport", "abc_123"], launcher: launcher)
+        #expect(read(rec, "argv").hasPrefix("--gui-folder\n\(dir)\n--teleport\nabc_123\n--env-file\n"))
+    }
+
+    @Test func remoteControlFollowsTheResumeId() throws {
+        let id = "00000000-0000-0000-0000-000000000001"
+        let (launcher, rec) = try stub(tail: "echo root; exit 0")
+        _ = try ProjectLauncher.launchRoot(envText: "PATH=/bin\n", resumeId: id, claudeFlags: ["--remote-control"], launcher: launcher)
+        let argv = read(rec, "argv").split(separator: "\n").map(String.init)
+        #expect(Array(argv.prefix(5)) == ["--gui-root", "--resume", id, "--remote-control", "--env-file"])
+    }
+
+    @Test func ideAndChromeGoBeforeTheEnvFileAfterTheResumeId() throws {
+        let id = "00000000-0000-0000-0000-000000000001"
+        let (launcher, rec) = try stub(tail: "echo root; exit 0")
+        _ = try ProjectLauncher.launchRoot(envText: "PATH=/bin\n", resumeId: id, claudeFlags: ["--ide", "--chrome"], launcher: launcher)
+        let argv = read(rec, "argv").split(separator: "\n").map(String.init)
+        #expect(Array(argv.prefix(6)) == ["--gui-root", "--resume", id, "--ide", "--chrome", "--env-file"])
+    }
+
+    @Test func aBadClaudeFlagThrowsBeforeAnythingRuns() throws {
+        let (launcher, rec) = try stub(tail: "echo s; exit 0")
+        let id = "00000000-0000-0000-0000-000000000001"
+        let bad: [[String]] = [["--teleport", "x y"], ["--teleport", "-x"], ["--teleport"], ["--teleport", ""], ["--teleport", "a\n"],
+                               ["--teleport", "a;b"], ["--dangerously-skip-permissions"], ["--teleport", "abc", "--model"], ["--ide", "--dangerously-skip-permissions"], ["--chrome=1"]]
+        for flags in bad {
+            #expect(throws: LaunchFailure.self, "\(flags)") { try ProjectLauncher.launchRoot(envText: "PATH=/bin\n", claudeFlags: flags, launcher: launcher) }
+        }
+        // A teleport starts its own conversation, so it cannot also resume one.
+        #expect(throws: LaunchFailure.self) {
+            try ProjectLauncher.launchRoot(envText: "PATH=/bin\n", resumeId: id, claudeFlags: ["--teleport", "abc"], launcher: launcher)
+        }
+        #expect(!FileManager.default.fileExists(atPath: rec + "/argv"))
+    }
+
+    @Test func exitThreeWithATeleportIsAFailure() throws {
+        let (launcher, _) = try stub(tail: "echo again; exit 3")
+        #expect(throws: LaunchFailure.self) {
+            try ProjectLauncher.launchRoot(envText: "PATH=/bin\n", claudeFlags: ["--teleport", "abc"], launcher: launcher)
+        }
+    }
+
+    @Test func aForkIdFollowsTheResumeId() throws {
+        let id = "00000000-0000-0000-0000-000000000001"
+        let fork = "00000000-0000-0000-0000-000000000002"
+        let (rootLauncher, rootRec) = try stub(tail: "echo root; exit 0")
+        _ = try ProjectLauncher.launchRoot(envText: "PATH=/bin\n", resumeId: id, forkId: fork, launcher: rootLauncher)
+        let argv = read(rootRec, "argv").split(separator: "\n").map(String.init)
+        #expect(argv.count == 7 && Array(argv.prefix(6)) == ["--gui-root", "--resume", id, "--fork-id", fork, "--env-file"])
+
+        let (launcher, rec) = try stub(tail: "echo s; exit 0")
+        let dir = try folder()
+        _ = try ProjectLauncher.launch(folder: dir, envText: "PATH=/bin\n", resumeId: id, forkId: fork, launcher: launcher)
+        #expect(read(rec, "argv").hasPrefix("--gui-folder\n\(dir)\n--resume\n\(id)\n--fork-id\n\(fork)\n--env-file\n"))
+    }
+
+    @Test func aForkWithoutAResumeIdThrowsAndStartsNothing() throws {
+        let (launcher, rec) = try stub(tail: "echo s; exit 0")
+        #expect(throws: LaunchFailure.self) {
+            try ProjectLauncher.launchRoot(envText: "PATH=/bin\n", forkId: "x", launcher: launcher)
+        }
+        #expect(!FileManager.default.fileExists(atPath: rec + "/argv"))
+    }
+
+    @Test func exitThreeWithAForkIsAFailure() throws {
+        let (launcher, _) = try stub(tail: "echo again; exit 3")
+        #expect(throws: LaunchFailure.self) {
+            try ProjectLauncher.launchRoot(envText: "PATH=/bin\n", resumeId: "a", forkId: "b", launcher: launcher)
+        }
+    }
+
     @Test func exitThreeWithAResumeIdIsAFailure() throws {
         let (launcher, _) = try stub(tail: "echo again; exit 3")
         #expect(throws: LaunchFailure.self) {

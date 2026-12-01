@@ -41,7 +41,7 @@ if . "${G%/*}/../lib/session-state.sh" 2>/dev/null; then
 else
   case "$C" in */.claude/worktrees/*) ;; *) exit 0;; esac
 fi
-if [ "$W" = empty ] && [ -n "$L" ] && . "${G%/*}/../lib/question-stages.sh" 2>/dev/null && question_stage_allowed "$A" && [ "$(printf %s "$IN" | node -e "(async()=>{let d=[];for await(let c of process.stdin)d.push(c);try{process.stdout.write(String(JSON.parse(Buffer.concat(d)).tool_name||[]))}catch{}})()" 2>/dev/null)" = AskUserQuestion ]; then
+if [ "$W" = empty ] && [ -n "$L" ] && [ "$(printf %s "$IN" | node -e "(async()=>{let d=[];for await(let c of process.stdin)d.push(c);try{process.stdout.write(String(JSON.parse(Buffer.concat(d)).tool_name||[]))}catch{}})()" 2>/dev/null)" = AskUserQuestion ]; then
   exit 0
 fi
 case $W in missing) M="script is missing";; timed) M="timed out";; empty) M="returned no decision";; *) M="crashed or returned no valid decision";; esac

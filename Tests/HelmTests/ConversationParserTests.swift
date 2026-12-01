@@ -9,6 +9,22 @@ struct ConversationParserTests {
         return parser
     }
 
+    @Test func aHitRateLimitLeavesANoticeAndALaterAllowedClearsIt() throws {
+        let events = try ConversationFixtures.lines("spike-events").filter { $0.contains("rate_limit_event") }
+        let hit = try #require(events.first { $0.contains(#""status":"rejected""#) })
+        let ok = try #require(events.first { $0.contains(#""status":"allowed""#) })
+        var parser = ConversationParser()
+        parser.feed(ok)
+        #expect(parser.rateLimit == nil)
+        parser.feed(hit)
+        #expect(parser.rateLimit == RateLimitNotice(status: "rejected", resetsAt: Date(timeIntervalSince1970: 1793997000)))
+        parser.feed(ok)
+        #expect(parser.rateLimit == nil)
+        var plain = ConversationParser()
+        plain.feed(hit)
+        #expect(plain.items.isEmpty)
+    }
+
     @Test func aSkillInvocationReadsAsSlashNameAndArgsWithNoTagText() throws {
         let items = try fold("command-message").items
         let texts = items.compactMap { item -> String? in
@@ -185,6 +201,35 @@ struct ConversationParserTests {
         #expect(failed.items.isEmpty)
     }
 
+    /// The `response` objects of `spike-group-a.jsonl`, one re-encoded line each.
+    private func spikeResponses() throws -> [String] {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/spike-group-a.jsonl")
+        return try String(contentsOf: file, encoding: .utf8).split(separator: "\n").map { line in
+            let object = try #require(JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+            let response = try #require(object["response"])
+            return String(decoding: try JSONSerialization.data(withJSONObject: response), as: UTF8.self)
+        }
+    }
+
+    @Test func aControlResponseIsReadBackByRequestIdAsBodyOrErrorText() throws {
+        var parser = ConversationParser()
+        parser.feed(try spikeResponses())
+        let export = try #require(parser.controlResponses.first { $0.id == "a-7" })
+        #expect(export.error == nil && export.body?["default_filename"]?.string?.hasSuffix(".txt") == true)
+        #expect(export.body?["text"]?.string?.contains("ready") == true)
+        let failed = try #require(parser.controlResponses.first { $0.id == "a-8" })
+        #expect(failed.body == nil && failed.error == "Claude in Chrome is not connected in this session")
+        #expect(parser.items.isEmpty)
+    }
+
+    @Test func onlyTheNewestTwentyControlResponsesAreKept() {
+        var parser = ConversationParser()
+        for index in 0..<25 {
+            parser.feed(#"{"type":"control_response","response":{"subtype":"success","request_id":"r\#(index)","response":{}}}"#)
+        }
+        #expect(parser.controlResponses.count == 20 && parser.controlResponses.first?.id == "r5" && parser.controlResponses.last?.id == "r24")
+    }
+
     @Test func aBlockedPromptShowsTheHookReasonOnce() throws {
         var parser = ConversationParser()
         parser.feed(try ConversationFixtures.lines("hook-block"))
@@ -284,5 +329,65 @@ struct ConversationParserTests {
         parser.feed("")
         parser.feed(#"{"type":"control_request","request_id":"r","request":{"subtype":"can_use_tool","tool_name":"Edit","input":{}}}"#)
         #expect(parser == ConversationParser())
+    }
+
+    // Plan 8 task 5: `tasks` and `userMarks`, fed from Fixtures/spike-group-b.jsonl and clear-live.jsonl.
+    private func recordedTaskStart() throws -> String {
+        try #require(try ConversationFixtures.lines("spike-group-b").first { $0.contains(#""subtype":"task_started""#) })
+    }
+
+    @Test func aTaskStartedLineYieldsOneTaskWithTheFixturesIdAndDescription() throws {
+        var parser = ConversationParser()
+        parser.feed(try recordedTaskStart())
+        #expect(parser.tasks == [SessionTask(id: "bn17o1czc", title: "Sleep for 120 seconds in background", taskType: "local_bash",
+                                             status: "running", toolUseId: "toolu_01Nfkxmqw94zWQEeUxAuWywd")])
+        // A second start of the same task adds nothing; a bash task is no subagent.
+        parser.feed(try recordedTaskStart())
+        #expect(parser.tasks.count == 1 && parser.subagents.isEmpty)
+    }
+
+    @Test func aLaterTaskUpdatedFlipsTheStatusAndAnUnknownIdChangesNothing() throws {
+        var parser = ConversationParser()
+        parser.feed(try recordedTaskStart())
+        parser.feed(#"{"type":"system","subtype":"task_updated","task_id":"other","patch":{"status":"completed"}}"#)
+        #expect(parser.tasks[0].isRunning)
+        parser.feed(#"{"type":"system","subtype":"task_updated","task_id":"bn17o1czc","patch":{"status":"completed"}}"#)
+        #expect(parser.tasks[0].status == "completed" && !parser.tasks[0].isRunning)
+    }
+
+    @Test func aTaskNotificationEndsTheTaskByItsToolUseId() throws {
+        var parser = ConversationParser()
+        parser.feed(try recordedTaskStart())
+        parser.feed(#"{"type":"system","subtype":"task_notification","tool_use_id":"toolu_01Nfkxmqw94zWQEeUxAuWywd"}"#)
+        #expect(parser.tasks[0].status == "completed")
+    }
+
+    @Test func aLocalAgentTaskStillFillsTheSubagentPanelAndAlsoTasks() {
+        var parser = ConversationParser()
+        parser.feed(#"{"type":"system","subtype":"task_started","task_id":"t1","tool_use_id":"toolu_a","description":"Look","task_type":"local_agent","subagent_type":"Explore"}"#)
+        #expect(parser.subagents.map(\.title) == ["Look"] && parser.subagents[0].type == "Explore" && parser.subagents[0].running)
+        #expect(parser.tasks.map(\.id) == ["t1"] && parser.tasks[0].taskType == "local_agent")
+        parser.feed(#"{"type":"system","subtype":"task_updated","task_id":"t1","patch":{"status":"completed"}}"#)
+        #expect(!parser.subagents[0].running && parser.tasks[0].status == "completed")
+    }
+
+    @Test func aUserLineWithAUuidAddsOneMarkAndANewSessionIdEmptiesBothLists() throws {
+        let lines = try ConversationFixtures.lines("clear-live")
+        let secondSession = try #require(lines.firstIndex { $0.contains("d4f747c4-c41c-42ec-9225-699fa28a244a") })
+        var parser = ConversationParser()
+        parser.feed(Array(lines[..<secondSession]))
+        #expect(parser.userMarks == [UserMark(id: "6cef78e0-f9d9-42ab-b643-f9e28583c637", text: "Reply with the single word first.")])
+        parser.feed(try recordedTaskStart().replacingOccurrences(of: "a221b96c-f7fc-4e80-8d93-9b5a9fc181c2", with: "daf8fa47-4c2e-4b4c-a8bc-98771c886f2a"))
+        #expect(parser.tasks.count == 1)
+        parser.feed(Array(lines[secondSession...]))
+        #expect(parser.tasks.isEmpty)
+        #expect(parser.userMarks.map(\.id) == ["f035c346-6456-4445-842f-6ad9e56efe2f"])
+    }
+
+    @Test func aUserLineWithoutAUuidOrAFromAnotherSessionAddsNoMark() {
+        var parser = ConversationParser()
+        parser.feed(#"{"type":"user","isReplay":true,"message":{"content":"no id"}}"#)
+        parser.feed(#"{"type":"user","isReplay":true,"uuid":"u1","message":{"content":"<cross-session-message from-name=\"x\">hi</cross-session-message>"}}"#)
+        #expect(parser.items.count == 2 && parser.userMarks.isEmpty)
     }
 }

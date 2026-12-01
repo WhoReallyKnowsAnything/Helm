@@ -235,10 +235,9 @@ of a keystroke into the worker's pane. It holds `git push` and
 It holds only dispatched workers: a session with no live worker row (your own
 sessions) gets the immediate native yes/no prompt, as before. The GitHub MCP
 writes (`push_files`, `create_pull_request`, `issue_write`) are not this hook's.
-Every non-git prompt (ExitPlanMode, WebFetch, Write/Edit, MCP dialogs, and
-AskUserQuestion from an unlisted worker) is held or denied by the PermissionRequest
-hook in "The permission hold" below. AskUserQuestion from a listed stage worker
-(`orchestration/lib/question-stages.sh`) goes on to the app as a card.
+Every non-git prompt (ExitPlanMode, WebFetch, Write/Edit, MCP dialogs) is held or
+denied by the PermissionRequest hook in "The permission hold" below.
+AskUserQuestion from any live worker goes on to the app as a card.
 
 **Channel.** The gate writes a pending record per `tool_use_id` under the
 project's `.claude/gate-holds/` and polls for a sibling decision file; the band
@@ -446,10 +445,10 @@ prompt.
   find the worker, so it denies a `cwd` under `/.claude/worktrees/` and prints
   nothing for any other `cwd`.
 - **Questions.** `ExitPlanMode` is denied at once for every worker, with no hold.
-  `AskUserQuestion` is denied at once too, except for a worker whose label is
-  listed in `orchestration/lib/question-stages.sh` (the app shows its question as
-  a card). For that worker the hook prints nothing, never "allow" (a bare allow
+  `AskUserQuestion` goes on to the app as a card for every live worker, whatever
+  its label. The hook prints nothing there, never "allow" (a bare allow
   would run the tool with no human answer), and the wrapper below passes that one
+  empty output through.
   empty output through. Claude Code 2.1.322 accepts only allow and deny from a
   PermissionRequest hook, so "ask" is not used. Every other empty output is still
   a deny. The deny message tells the worker to send the question or the plan to
@@ -528,7 +527,7 @@ start, so restart any session that should use it.
 ```json wrapper-permission-hold
 {
   "type": "command",
-  "command": "bash -c 'G=\"$HOME/Library/Application Support/Helm/orchestration/hooks/permission-hold.sh\"; B=${APPROVAL_HOOK_ALARM_SECS:-660}; IN=$(cat); T=$(mktemp); W=; if [ -x \"$G\" ]; then printf %s \"$IN\" | perl -e \"alarm shift; exec @ARGV\" \"$B\" \"$G\" >\"$T\" 2>/dev/null; rc=$?; if [ $rc -eq 0 ]; then if [ -s \"$T\" ]; then node -e \"(async()=>{let d=[];for await(let c of process.stdin)d.push(c);try{let b=JSON.parse(Buffer.concat(d)).hookSpecificOutput.decision.behavior;process.exit(String(b)===b&&b?0:1)}catch{process.exit(1)}})()\" <\"$T\" 2>/dev/null && { cat \"$T\"; rm -f \"$T\"; exit 0; }; W=crashed; else W=empty; fi; elif [ $rc -eq 142 ]; then W=timed; else W=crashed; fi; else W=missing; fi; rm -f \"$T\"; C=$(printf %s \"$IN\" | node -e \"(async()=>{let d=[];for await(let c of process.stdin)d.push(c);try{process.stdout.write(String(JSON.parse(Buffer.concat(d)).cwd||[]))}catch{}})()\" 2>/dev/null); case \"$C\" in /*) ;; *) exit 0;; esac; if . \"${G%/*}/../lib/session-state.sh\" 2>/dev/null; then L=; d=$C; while :; do if [ -e \"$d/.git\" ] && A=$(cd \"$d\" && live_worker_agent \"$d\" 2>/dev/null); then L=1; break; fi; [ \"$d\" = / ] && break; d=${d%/*}; d=${d:-/}; done; [ -n \"$L\" ] || exit 0; else case \"$C\" in */.claude/worktrees/*) ;; *) exit 0;; esac; fi; if [ \"$W\" = empty ] && [ -n \"$L\" ] && . \"${G%/*}/../lib/question-stages.sh\" 2>/dev/null && question_stage_allowed \"$A\" && [ \"$(printf %s \"$IN\" | node -e \"(async()=>{let d=[];for await(let c of process.stdin)d.push(c);try{process.stdout.write(String(JSON.parse(Buffer.concat(d)).tool_name||[]))}catch{}})()\" 2>/dev/null)\" = AskUserQuestion ]; then exit 0; fi; case $W in missing) M=\"script is missing\";; timed) M=\"timed out\";; empty) M=\"returned no decision\";; *) M=\"crashed or returned no valid decision\";; esac; printf \"{\\042hookSpecificOutput\\042:{\\042hookEventName\\042:\\042PermissionRequest\\042,\\042decision\\042:{\\042behavior\\042:\\042deny\\042,\\042message\\042:\\042The approval hold hook $M, so this call from a live worker is denied. Restore orchestration/hooks/permission-hold.sh and try again.\\042}}}\"; exit 0'",
+  "command": "bash -c 'G=\"$HOME/Library/Application Support/Helm/orchestration/hooks/permission-hold.sh\"; B=${APPROVAL_HOOK_ALARM_SECS:-660}; IN=$(cat); T=$(mktemp); W=; if [ -x \"$G\" ]; then printf %s \"$IN\" | perl -e \"alarm shift; exec @ARGV\" \"$B\" \"$G\" >\"$T\" 2>/dev/null; rc=$?; if [ $rc -eq 0 ]; then if [ -s \"$T\" ]; then node -e \"(async()=>{let d=[];for await(let c of process.stdin)d.push(c);try{let b=JSON.parse(Buffer.concat(d)).hookSpecificOutput.decision.behavior;process.exit(String(b)===b&&b?0:1)}catch{process.exit(1)}})()\" <\"$T\" 2>/dev/null && { cat \"$T\"; rm -f \"$T\"; exit 0; }; W=crashed; else W=empty; fi; elif [ $rc -eq 142 ]; then W=timed; else W=crashed; fi; else W=missing; fi; rm -f \"$T\"; C=$(printf %s \"$IN\" | node -e \"(async()=>{let d=[];for await(let c of process.stdin)d.push(c);try{process.stdout.write(String(JSON.parse(Buffer.concat(d)).cwd||[]))}catch{}})()\" 2>/dev/null); case \"$C\" in /*) ;; *) exit 0;; esac; if . \"${G%/*}/../lib/session-state.sh\" 2>/dev/null; then L=; d=$C; while :; do if [ -e \"$d/.git\" ] && A=$(cd \"$d\" && live_worker_agent \"$d\" 2>/dev/null); then L=1; break; fi; [ \"$d\" = / ] && break; d=${d%/*}; d=${d:-/}; done; [ -n \"$L\" ] || exit 0; else case \"$C\" in */.claude/worktrees/*) ;; *) exit 0;; esac; fi; if [ \"$W\" = empty ] && [ -n \"$L\" ] && [ \"$(printf %s \"$IN\" | node -e \"(async()=>{let d=[];for await(let c of process.stdin)d.push(c);try{process.stdout.write(String(JSON.parse(Buffer.concat(d)).tool_name||[]))}catch{}})()\" 2>/dev/null)\" = AskUserQuestion ]; then exit 0; fi; case $W in missing) M=\"script is missing\";; timed) M=\"timed out\";; empty) M=\"returned no decision\";; *) M=\"crashed or returned no valid decision\";; esac; printf \"{\\042hookSpecificOutput\\042:{\\042hookEventName\\042:\\042PermissionRequest\\042,\\042decision\\042:{\\042behavior\\042:\\042deny\\042,\\042message\\042:\\042The approval hold hook $M, so this call from a live worker is denied. Restore orchestration/hooks/permission-hold.sh and try again.\\042}}}\"; exit 0'",
   "timeout": 900,
   "onFailure": "block"
 }

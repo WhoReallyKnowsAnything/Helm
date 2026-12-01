@@ -15,6 +15,18 @@ enum SettingsFileWriter {
         }
     }
 
+    /// Sets several members in one pass: the file is replaced once with every edit, or not at all.
+    static func setAll(_ edits: [(path: [String], value: String)], in file: String) -> String? {
+        var expected: [(path: [String], value: Any)] = []
+        for edit in edits {
+            guard let parsed = parse(Data(edit.value.utf8)) else { return "Not a JSON value: \(edit.value)" }
+            expected.append((edit.path, parsed))
+        }
+        return write(file) { bytes in try edits.reduce(bytes) { try setting($1.path, to: $1.value, in: $0) } } check: { _, new in
+            expected.allSatisfy { (lookup(new, $0.path) as AnyObject?)?.isEqual($0.value) == true }
+        }
+    }
+
     /// A JSON string literal. `/` stays unescaped, because rules hold paths.
     static func jsonString(_ text: String) -> String {
         let data = try? JSONSerialization.data(withJSONObject: text, options: [.fragmentsAllowed, .withoutEscapingSlashes])

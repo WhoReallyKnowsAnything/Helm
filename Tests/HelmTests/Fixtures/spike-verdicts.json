@@ -1,0 +1,578 @@
+{
+  "status": {
+    "row": 5,
+    "probe": "get_status",
+    "verdict": "validated",
+    "evidence": "success, response keys [sections]",
+    "request": {
+      "subtype": "get_status"
+    }
+  },
+  "artifact-capabilities": {
+    "row": 12,
+    "probe": "binary gate search",
+    "verdict": "validated",
+    "evidence": "no gate name in binary; send when init slash_commands lists it, else note",
+    "gate": "no gate name in binary"
+  },
+  "artifact-diagramming": {
+    "row": 13,
+    "probe": "binary gate search",
+    "verdict": "validated",
+    "evidence": "no gate name in binary",
+    "gate": "no gate name in binary"
+  },
+  "claude-in-chrome": {
+    "row": 14,
+    "probe": "binary gate search",
+    "verdict": "validated",
+    "evidence": "no gate name in binary",
+    "gate": "no gate name in binary"
+  },
+  "motion": {
+    "row": 15,
+    "probe": "binary gate search",
+    "verdict": "validated",
+    "evidence": "no gate name in binary",
+    "gate": "no gate name in binary"
+  },
+  "slides": {
+    "row": 16,
+    "probe": "binary gate search",
+    "verdict": "validated",
+    "evidence": "no gate name in binary",
+    "gate": "no gate name in binary"
+  },
+  "whiteboard": {
+    "row": 17,
+    "probe": "binary gate search",
+    "verdict": "validated",
+    "evidence": "no gate name in binary",
+    "gate": "no gate name in binary"
+  },
+  "ship": {
+    "row": 18,
+    "probe": "binary gate search",
+    "verdict": "validated",
+    "evidence": "no gate name in binary",
+    "gate": "no gate name in binary"
+  },
+  "steward": {
+    "row": 19,
+    "probe": "binary gate search",
+    "verdict": "validated",
+    "evidence": "no gate name in binary",
+    "gate": "no gate name in binary"
+  },
+  "privacy-settings": {
+    "row": 20,
+    "probe": "URL from binary + curl -sIL",
+    "verdict": "validated",
+    "evidence": "final HTTP 403 to curl (bot block); URL string in binary",
+    "url": "https://claude.ai/settings/data-privacy-controls"
+  },
+  "upgrade": {
+    "row": 21,
+    "probe": "URL from binary + curl -sIL",
+    "verdict": "validated",
+    "evidence": "final HTTP 403 to curl (bot block); URL string in binary",
+    "url": "https://claude.ai/upgrade/max?utm_source=claude_code&utm_medium=cli"
+  },
+  "install-slack-app": {
+    "row": 22,
+    "probe": "URL from binary + curl -sIL",
+    "verdict": "validated",
+    "evidence": "final HTTP 200",
+    "url": "https://slack.com/marketplace/A08SF47R6P4-claude"
+  },
+  "install-github-app": {
+    "row": 23,
+    "probe": "URL from binary + curl -sIL",
+    "verdict": "validated",
+    "evidence": "final HTTP 200; binary also names claude.ai/code/onboarding?magic=github-app-setup; gh Actions step not probed (open URL only)",
+    "url": "https://github.com/apps/claude/installations/new"
+  },
+  "radio": {
+    "row": 24,
+    "probe": "URL from binary + curl -sIL",
+    "verdict": "validated",
+    "evidence": "final HTTP 200",
+    "url": "https://clau.de/radio"
+  },
+  "passes": {
+    "row": 25,
+    "probe": "URL from binary + curl -sIL",
+    "verdict": "validated",
+    "evidence": "final HTTP 200; no eligibility field found in binary, so Helm opens the guest-passes article",
+    "url": "https://support.claude.com/en/articles/13456702-claude-code-guest-passes"
+  },
+  "stickers": {
+    "row": 26,
+    "probe": "binary URL search",
+    "verdict": "invalidated",
+    "evidence": "no sticker URL string in binary",
+    "fallback": {
+      "kind": "note",
+      "text": "No stickers page is known to Claude Code 2.1.332"
+    }
+  },
+  "powerup": {
+    "row": 27,
+    "probe": "binary URL search",
+    "verdict": "invalidated",
+    "evidence": "no powerup URL string in binary",
+    "fallback": {
+      "kind": "openURL",
+      "url": "https://code.claude.com/docs/en"
+    }
+  },
+  "mobile": {
+    "row": 28,
+    "probe": "URL from binary + curl -sIL",
+    "verdict": "validated",
+    "evidence": "final HTTP 403 to curl; no App Store or Play Store strings in binary, QR sheet links the claude.ai mobile page",
+    "url": "https://claude.ai/mobile?entrypoint=claude_code_cli"
+  },
+  "desktop": {
+    "row": 29,
+    "probe": "URL from binary + curl -sIL",
+    "verdict": "validated",
+    "evidence": "final HTTP 200; binary has no claude:// handoff scheme beyond the bare prefix, so open the desktop page",
+    "url": "https://clau.de/desktop"
+  },
+  "export": {
+    "row": 35,
+    "probe": "export_conversation",
+    "verdict": "validated",
+    "evidence": "success, response keys [default_filename,text]",
+    "request": {
+      "subtype": "export_conversation"
+    }
+  },
+  "diff": {
+    "row": 41,
+    "probe": "get_workspace_diff",
+    "verdict": "validated",
+    "evidence": "success, response keys [diff]",
+    "request": {
+      "subtype": "get_workspace_diff"
+    }
+  },
+  "rate-limit-options": {
+    "row": 42,
+    "probe": "binary rate_limit_info fields + fixtures",
+    "verdict": "validated",
+    "evidence": "hit status \"rejected\" (\"allowed_warning\" past a warning threshold), ok status \"allowed\"; fields status resetsAt rateLimitType overageStatus unifiedWindows; hit line in spike-events.jsonl is synthetic"
+  },
+  "hooks": {
+    "row": 44,
+    "probe": "get_hooks_listing",
+    "verdict": "validated",
+    "evidence": "success, keys [eventCatalog,events,hooks,policy]",
+    "request": {
+      "subtype": "get_hooks_listing"
+    }
+  },
+  "memory": {
+    "row": 45,
+    "probe": "get_memory_dialog",
+    "verdict": "validated",
+    "evidence": "success, keys [auto_dream,auto_memory,files,folders,memories]",
+    "request": {
+      "subtype": "get_memory_dialog"
+    }
+  },
+  "sandbox": {
+    "row": 46,
+    "probe": "get_sandbox_dialog",
+    "verdict": "validated",
+    "evidence": "success, keys include enabled, mode, locked, restrictions",
+    "request": {
+      "subtype": "get_sandbox_dialog"
+    }
+  },
+  "plugin": {
+    "row": 52,
+    "probe": "claude plugin list --json / --available --json",
+    "verdict": "validated",
+    "evidence": "list keys [enabled,id,installPath,installedAt,lastUpdated,projectEnabled,scope,version]; --available keys [available,installed]",
+    "command": [
+      "claude",
+      "plugin",
+      "list",
+      "--json"
+    ]
+  },
+  "doctor": {
+    "row": 53,
+    "probe": "claude doctor </dev/null",
+    "verdict": "validated",
+    "evidence": "exits 0 with text output (1141 bytes) with stdin closed",
+    "command": [
+      "claude",
+      "doctor"
+    ]
+  },
+  "reload-plugins": {
+    "row": 54,
+    "probe": "reload_plugins",
+    "verdict": "validated",
+    "evidence": "success, keys [agents,commands,error_count,mcpServers,plugins]",
+    "request": {
+      "subtype": "reload_plugins"
+    }
+  },
+  "release-notes": {
+    "row": 55,
+    "probe": "CHANGELOG URL + curl",
+    "verdict": "validated",
+    "evidence": "final HTTP 200",
+    "url": "https://raw.githubusercontent.com/anthropics/claude-code/refs/heads/main/CHANGELOG.md"
+  },
+  "ultrareview": {
+    "row": 56,
+    "probe": "claude ultrareview --help",
+    "verdict": "validated",
+    "evidence": "help exits 0: Usage: claude ultrareview [target] [options]",
+    "command": [
+      "claude",
+      "ultrareview",
+      "<text>"
+    ]
+  },
+  "skills": {
+    "row": 57,
+    "probe": "get_skills_dialog",
+    "verdict": "validated",
+    "evidence": "success, keys [skills]",
+    "request": {
+      "subtype": "get_skills_dialog"
+    }
+  },
+  "branch": {
+    "row": 59,
+    "probe": "--fork-session two real runs",
+    "verdict": "validated",
+    "evidence": "new session_id differs, parent transcript sha unchanged; with --session-id the forked session reports exactly the requested id",
+    "command": [
+      "claude",
+      "-p",
+      "--resume",
+      "<id>",
+      "--fork-session",
+      "--session-id",
+      "<new-uuid>"
+    ]
+  },
+  "fork": {
+    "row": 60,
+    "probe": "--fork-session two real runs",
+    "verdict": "validated",
+    "evidence": "same proof as row 59",
+    "command": [
+      "claude",
+      "-p",
+      "--resume",
+      "<id>",
+      "--fork-session",
+      "--session-id",
+      "<new-uuid>",
+      "<text>"
+    ]
+  },
+  "background": {
+    "row": 62,
+    "probe": "claude --help",
+    "verdict": "validated",
+    "evidence": "--bg, --background listed in --help",
+    "command": [
+      "claude",
+      "--bg",
+      "<text>"
+    ]
+  },
+  "cd": {
+    "row": 63,
+    "probe": "set_cwd",
+    "verdict": "validated",
+    "evidence": "success, keys [changed,cwd,status,transcript_relocated]",
+    "request": {
+      "subtype": "set_cwd",
+      "path": "<dir>"
+    }
+  },
+  "rewind": {
+    "row": 64,
+    "probe": "rewind_files dry_run",
+    "verdict": "validated",
+    "evidence": "success, keys [canRewind,deletions,filesChanged,insertions]; needs user_message_id (user event uuid) and env CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=1",
+    "request": {
+      "subtype": "rewind_files",
+      "user_message_id": "<uuid>",
+      "dry_run": true
+    }
+  },
+  "--resume-session-at": {
+    "row": 64,
+    "probe": "claude --help",
+    "verdict": "invalidated",
+    "evidence": "flag not in --help (11 binary strings, hidden)",
+    "fallback": {
+      "kind": "note",
+      "text": "Rewind uses rewind_files; --resume-session-at is not a documented flag"
+    }
+  },
+  "plan": {
+    "row": 65,
+    "probe": "set_permission_mode plan",
+    "verdict": "validated",
+    "evidence": "success, keys [mode]",
+    "request": {
+      "subtype": "set_permission_mode",
+      "mode": "plan"
+    }
+  },
+  "tasks": {
+    "row": 66,
+    "probe": "stop_task",
+    "verdict": "validated",
+    "evidence": "success; task_id comes from the task_started system event",
+    "request": {
+      "subtype": "stop_task",
+      "task_id": "<id>"
+    }
+  },
+  "subtask": {
+    "row": 67,
+    "probe": "slash command in headless plan-mode session",
+    "verdict": "invalidated",
+    "evidence": "reply \"/subtask isn't available in this environment.\"",
+    "fallback": {
+      "kind": "note",
+      "text": "/subtask has no Helm form: Claude Code answers it as unavailable outside its own terminal; ask Claude to use a subagent"
+    }
+  },
+  "workflows": {
+    "row": 68,
+    "probe": "slash command in headless session",
+    "verdict": "invalidated",
+    "evidence": "reply \"/workflows isn't available in this environment.\"; no task_type recorded",
+    "fallback": {
+      "kind": "note",
+      "text": "/workflows has no Helm form: Claude Code answers it as unavailable outside its own terminal, and Helm sees no workflow run events"
+    }
+  },
+  "bug": {
+    "row": 69,
+    "probe": "submit_feedback (empty payload)",
+    "verdict": "validated",
+    "evidence": "subtype accepted; empty request errored on missing description; binary fields: description, surface, draft_id, type, title, area, attach_transcript, save_locally; no consent field exists",
+    "request": {
+      "subtype": "submit_feedback",
+      "description": "<text>"
+    }
+  },
+  "feedback": {
+    "row": 70,
+    "probe": "submit_feedback (empty payload)",
+    "verdict": "validated",
+    "evidence": "same as row 69",
+    "request": {
+      "subtype": "submit_feedback",
+      "description": "<text>"
+    }
+  },
+  "remote-control": {
+    "row": 71,
+    "probe": "--help + binary string, not sent",
+    "verdict": "validated",
+    "evidence": "--remote-control [name] in --help; remote_control request (fields enabled, name, reattach_session_id, keep_session_on_exit) validated from binary alone, not sent",
+    "command": [
+      "claude",
+      "--remote-control"
+    ],
+    "request": {
+      "subtype": "remote_control",
+      "enabled": true
+    }
+  },
+  "teleport": {
+    "row": 72,
+    "probe": "claude --help",
+    "verdict": "validated",
+    "evidence": "--teleport [session] in --help; no listing command for cloud sessions found",
+    "command": [
+      "claude",
+      "--teleport",
+      "<id>"
+    ],
+    "url": "https://claude.ai/code"
+  },
+  "web-setup": {
+    "row": 73,
+    "probe": "slash command in headless session",
+    "verdict": "invalidated",
+    "evidence": "reply \"/web-setup isn't available in this environment.\"",
+    "fallback": {
+      "kind": "openURL",
+      "url": "https://claude.ai/code/onboarding?magic=github-app-setup"
+    },
+    "url": "https://claude.ai/code/onboarding?magic=github-app-setup"
+  },
+  "remote-env": {
+    "row": 74,
+    "probe": "slash command in headless session",
+    "verdict": "invalidated",
+    "evidence": "reply \"/remote-env isn't available in this environment.\"",
+    "fallback": {
+      "kind": "openURL",
+      "url": "https://claude.ai/code/onboarding?magic=env-setup"
+    },
+    "url": "https://claude.ai/code/onboarding?magic=env-setup"
+  },
+  "autofix-pr": {
+    "row": 75,
+    "probe": "slash command in headless session",
+    "verdict": "invalidated",
+    "evidence": "reply \"/autofix-pr isn't available in this environment.\"",
+    "fallback": {
+      "kind": "note",
+      "text": "/autofix-pr has no Helm form: Claude Code answers it as unavailable outside its own terminal, so Helm cannot start a PR fix session"
+    }
+  },
+  "artifacts": {
+    "row": 76,
+    "probe": "slash command in headless session",
+    "verdict": "invalidated",
+    "evidence": "reply \"/artifacts isn't available in this environment.\"",
+    "fallback": {
+      "kind": "note",
+      "text": "/artifacts has no Helm form: Claude Code answers it as unavailable outside its own terminal, so Helm cannot list artifacts"
+    }
+  },
+  "design-login": {
+    "row": 77,
+    "probe": "claude_authenticate binary string, not sent",
+    "verdict": "validated",
+    "evidence": "subtype in binary (fields loginWithClaudeAi, consoleProfile); not sent because loginWithClaudeAi defaults true",
+    "request": {
+      "subtype": "claude_authenticate",
+      "loginWithClaudeAi": true
+    }
+  },
+  "chrome": {
+    "row": 78,
+    "probe": "get_chrome_browsers",
+    "verdict": "validated",
+    "evidence": "request accepted; error \"Claude in Chrome is not connected in this session\"; --chrome in --help",
+    "request": {
+      "subtype": "get_chrome_browsers"
+    }
+  },
+  "ide": {
+    "row": 79,
+    "probe": "claude --help; ls ~/.claude/ide",
+    "verdict": "validated",
+    "evidence": "--ide in --help; ~/.claude/ide had no files at probe time, so the IDE status source is lock files there (unconfirmed)",
+    "command": [
+      "claude",
+      "--ide"
+    ]
+  },
+  "share": {
+    "row": 69,
+    "probe": "submit_feedback (empty payload)",
+    "verdict": "validated",
+    "evidence": "subtype accepted; empty request errored on missing description; binary fields: description, surface, draft_id, type, title, area, attach_transcript, save_locally; no consent field exists",
+    "request": {
+      "subtype": "submit_feedback",
+      "description": "<text>"
+    }
+  },
+  "checkup": {
+    "row": 53,
+    "probe": "claude doctor </dev/null",
+    "verdict": "validated",
+    "evidence": "exits 0 with text output (1141 bytes) with stdin closed",
+    "command": [
+      "claude",
+      "doctor"
+    ]
+  },
+  "bg": {
+    "row": 62,
+    "probe": "claude --help",
+    "verdict": "validated",
+    "evidence": "--bg, --background listed in --help",
+    "command": [
+      "claude",
+      "--bg",
+      "<text>"
+    ]
+  },
+  "tp": {
+    "row": 72,
+    "probe": "claude --help",
+    "verdict": "validated",
+    "evidence": "--teleport [session] in --help; no listing command for cloud sessions found",
+    "command": [
+      "claude",
+      "--teleport",
+      "<id>"
+    ],
+    "url": "https://claude.ai/code"
+  },
+  "bashes": {
+    "row": 66,
+    "probe": "stop_task",
+    "verdict": "validated",
+    "evidence": "success; task_id comes from the task_started system event",
+    "request": {
+      "subtype": "stop_task",
+      "task_id": "<id>"
+    }
+  },
+  "checkpoint": {
+    "row": 64,
+    "probe": "rewind_files dry_run",
+    "verdict": "validated",
+    "evidence": "success, keys [canRewind,deletions,filesChanged,insertions]; needs user_message_id (user event uuid) and env CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=1",
+    "request": {
+      "subtype": "rewind_files",
+      "user_message_id": "<uuid>",
+      "dry_run": true
+    }
+  },
+  "undo": {
+    "row": 64,
+    "probe": "rewind_files dry_run",
+    "verdict": "validated",
+    "evidence": "success, keys [canRewind,deletions,filesChanged,insertions]; needs user_message_id (user event uuid) and env CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=1",
+    "request": {
+      "subtype": "rewind_files",
+      "user_message_id": "<uuid>",
+      "dry_run": true
+    }
+  },
+  "ios": {
+    "row": 28,
+    "probe": "URL from binary + curl -sIL",
+    "verdict": "validated",
+    "evidence": "final HTTP 403 to curl; no App Store or Play Store strings in binary, QR sheet links the claude.ai mobile page",
+    "url": "https://claude.ai/mobile?entrypoint=claude_code_cli"
+  },
+  "android": {
+    "row": 28,
+    "probe": "URL from binary + curl -sIL",
+    "verdict": "validated",
+    "evidence": "final HTTP 403 to curl; no App Store or Play Store strings in binary, QR sheet links the claude.ai mobile page",
+    "url": "https://claude.ai/mobile?entrypoint=claude_code_cli"
+  },
+  "app": {
+    "row": 29,
+    "probe": "URL from binary + curl -sIL",
+    "verdict": "validated",
+    "evidence": "final HTTP 200; binary has no claude:// handoff scheme beyond the bare prefix, so open the desktop page",
+    "url": "https://clau.de/desktop"
+  }
+}

@@ -68,9 +68,48 @@ struct Subagent: Equatable, Identifiable {
     var items: [ConversationItem] = []
 }
 
+/// One background task of the session, from its `task_*` events (any `task_type`): the sheets of `/tasks` and `/workflows` list them.
+struct SessionTask: Equatable, Identifiable {
+    /// The event's `task_id`, which `stop_task` takes.
+    let id: String
+    var title = ""
+    var taskType = ""
+    /// `running` from `task_started`, then the `patch.status` of `task_updated` or the `task_notification` status.
+    var status = "running"
+    var toolUseId: String?
+
+    var isRunning: Bool { status == "running" }
+}
+
+/// A user message the parser turned into a `.user` item, with its log `uuid`: `rewind_files` takes it as `user_message_id`.
+struct UserMark: Equatable, Identifiable {
+    let id: String
+    let text: String
+}
+
+/// The answer to one control request, read back by its id: the success body, or the error text.
+struct ControlResponse: Equatable {
+    let id: String
+    let body: JSONValue?
+    let error: String?
+}
+
+/// A hit rate limit (D-47): its status and when it resets, if the event says.
+struct RateLimitNotice: Equatable {
+    let status: String
+    let resetsAt: Date?
+}
+
 struct ConversationParser: Equatable {
+    /// The newest control responses, oldest first, bounded to `maxControlResponses`.
+    private(set) var controlResponses: [ControlResponse] = []
+    static let maxControlResponses = 20
     private(set) var items: [ConversationItem] = []
     private(set) var subagents: [Subagent] = []
+    /// Every `task_*` task of any type, oldest first.
+    private(set) var tasks: [SessionTask] = []
+    /// The user messages shown as `.user` items that carry a `uuid`, oldest first.
+    private(set) var userMarks: [UserMark] = []
     private var children: [String: ConversationParser] = [:]
     private var taskTools: [String: String] = [:]
     /// Agent calls launched in the background: their tool_result is only the launch ack, so it must not end them.
@@ -89,6 +128,8 @@ struct ConversationParser: Equatable {
     private(set) var mcpServers: [McpServer] = []
     private(set) var terminalSlashCommands: [String] = []
     private(set) var turnRunning = false
+    /// The newest `rate_limit_event` when it says the limit was hit; nil once a later event says work can go on.
+    private(set) var rateLimit: RateLimitNotice?
     /// How many times the log cleared the conversation, so the store can drop its echo rows.
     private(set) var clearCount = 0
     /// The log timestamp of the user line that started the running turn. Nil when idle or when the line has none.
@@ -103,7 +144,7 @@ struct ConversationParser: Equatable {
             if let previous = sessionId, previous != session {
                 // A new session_id is how /clear shows in the log; a --resume keeps the id (resume-live.jsonl).
                 items = []; toolIndex = [:]; textBlocks = [:]; turnHadText = false
-                subagents = []; children = [:]; taskTools = [:]; backgrounded = []
+                subagents = []; children = [:]; taskTools = [:]; backgrounded = []; tasks = []; userMarks = []
                 turnRunning = false; turnStartedAt = nil; clearCount += 1
             }
             sessionId = session
@@ -119,14 +160,25 @@ struct ConversationParser: Equatable {
         case "stream_event": foldStream(object)
         case "result": foldResult(object)
         case "control_response": foldControlResponse(object)
+        case "rate_limit_event": foldRateLimit(object)
         default: break
         }
+    }
+
+    /// SPIKE.md row 42: a hit limit has status `rejected`; any other status (`allowed`, `allowed_warning`) means work can go on.
+    private mutating func foldRateLimit(_ object: [String: Any]) {
+        guard let info = object["rate_limit_info"] as? [String: Any], let status = info["status"] as? String else { return }
+        rateLimit = status == "rejected"
+            ? RateLimitNotice(status: status, resetsAt: (info["resetsAt"] as? Double).map { Date(timeIntervalSince1970: $0) })
+            : nil
     }
 
     /// A `set_model` success is silent in the log, so it gets its own status line. A local reply just before it already says so.
     /// An `mcp_status` success replaces the init's server list, so `/mcp` fills before the first message.
     private mutating func foldControlResponse(_ object: [String: Any]) {
-        guard let response = object["response"] as? [String: Any], response["subtype"] as? String == "success" else { return }
+        guard let response = object["response"] as? [String: Any] else { return }
+        record(response)
+        guard response["subtype"] as? String == "success" else { return }
         if let servers = (response["response"] as? [String: Any])?["mcpServers"] as? [[String: Any]] {
             mcpServers = Self.servers(servers)
             return
@@ -135,6 +187,16 @@ struct ConversationParser: Equatable {
         if case .status(_, let text)? = items.last, text.hasPrefix("Set model to"), text.contains(full) { return }
         let alias = ControlLineWriter.models.first { !$0.contains("[") && full.contains($0) }
         append(.status(id: nextId("l"), text: "Set model to " + (alias.map { "\($0) (\(full))" } ?? full)))
+    }
+
+    private mutating func record(_ response: [String: Any]) {
+        guard let id = response["request_id"] as? String else { return }
+        switch response["subtype"] as? String {
+        case "success": controlResponses.append(ControlResponse(id: id, body: response["response"].map(JSONValue.init), error: nil))
+        case "error": controlResponses.append(ControlResponse(id: id, body: nil, error: response["error"] as? String ?? "Request failed"))
+        default: return
+        }
+        if controlResponses.count > Self.maxControlResponses { controlResponses.removeFirst(controlResponses.count - Self.maxControlResponses) }
     }
 
     /// A subagent's own message folds like a main one, into a parser of its own, so the main items stay clean.
@@ -160,7 +222,9 @@ struct ConversationParser: Equatable {
         if let index = subagents.firstIndex(where: { $0.id == id }) { subagents[index].running = false }
     }
 
+    /// Records the event in `tasks`, then runs the subagent panel's own fold, unchanged.
     private mutating func foldTask(_ object: [String: Any]) {
+        foldSessionTask(object)
         switch object["subtype"] as? String {
         case "task_started":
             guard let id = object["tool_use_id"] as? String, object["task_type"] as? String ?? "local_agent" == "local_agent" else { return }
@@ -174,6 +238,26 @@ struct ConversationParser: Equatable {
             if status == "completed", let task = object["task_id"] as? String, let id = taskTools[task] { finishSubagent(id) }
         case "task_notification":
             if let id = object["tool_use_id"] as? String { finishSubagent(id) }
+        default: break
+        }
+    }
+
+    /// Field names are those of Fixtures/spike-group-b.jsonl (`task_started`) and the subagent fold above (`task_updated`
+    /// `patch.status`, `task_notification` `tool_use_id`).
+    private mutating func foldSessionTask(_ object: [String: Any]) {
+        switch object["subtype"] as? String {
+        case "task_started":
+            guard let id = object["task_id"] as? String, !tasks.contains(where: { $0.id == id }) else { return }
+            tasks.append(SessionTask(id: id, title: object["description"] as? String ?? "", taskType: object["task_type"] as? String ?? "",
+                                     toolUseId: object["tool_use_id"] as? String))
+        case "task_updated":
+            guard let id = object["task_id"] as? String, let index = tasks.firstIndex(where: { $0.id == id }),
+                  let status = (object["patch"] as? [String: Any])?["status"] as? String else { return }
+            tasks[index].status = status
+        case "task_notification":
+            let id = object["task_id"] as? String, toolUse = object["tool_use_id"] as? String
+            guard let index = tasks.firstIndex(where: { $0.id == id || (toolUse != nil && $0.toolUseId == toolUse) }) else { return }
+            tasks[index].status = object["status"] as? String ?? "completed"
         default: break
         }
     }
@@ -268,6 +352,7 @@ struct ConversationParser: Equatable {
                 append(.status(id: nextId("x"), text: relayed))
             } else {
                 append(.user(id: nextId("u"), text: Self.skillLine(text)))
+                if let uuid = object["uuid"] as? String { userMarks.append(UserMark(id: uuid, text: Self.skillLine(text))) }
             }
         }
     }

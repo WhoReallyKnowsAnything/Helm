@@ -14,6 +14,8 @@ struct PromptBoxView: View {
     var onEscape: (() -> Void)?
     /// The note set's extra names from init (D-06).
     var terminalCommands: [String] = []
+    /// Init's `slash_commands`: a gated skill sends only when listed.
+    var slashCommands: [String] = []
     /// Takes a picked native or note command as `/name`, so Send's rule handles it (D-05).
     var onIntercept: (String) -> Void = { _ in }
     /// True while a question or permission card is shown: the card keeps the keyboard, the field does not claim it.
@@ -208,13 +210,14 @@ struct PromptBoxView: View {
     }
 
     /// The pick rule, apart from the view so a test fires it without a key event. Nil: the pick went to `intercept`, keep the draft.
-    static func pick(_ name: String, terminalCommands: [String], intercept: (String) -> Void) -> String? {
-        guard SlashMenu.action(for: "/" + name, terminalCommands: terminalCommands) == .send else { intercept("/" + name); return nil }
+    static func pick(_ name: String, terminalCommands: [String], slashCommands: [String] = [], intercept: (String) -> Void) -> String? {
+        let takesArguments = SlashMenu.routes[name.lowercased()]?.takesArguments == true
+        guard takesArguments || SlashMenu.action(for: "/" + name, terminalCommands: terminalCommands, slashCommands: slashCommands) == .send else { intercept("/" + name); return nil }
         return SlashMenu.pick(name)
     }
 
     private func choose(_ name: String) {
-        if let draft = Self.pick(name, terminalCommands: terminalCommands, intercept: onIntercept) { text = draft }
+        if let draft = Self.pick(name, terminalCommands: terminalCommands, slashCommands: slashCommands, intercept: onIntercept) { text = draft }
     }
 
     private func handle(_ key: KeyEquivalent) -> KeyPress.Result {

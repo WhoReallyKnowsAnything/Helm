@@ -11,8 +11,15 @@ final class ConversationStore: ObservableObject {
     @Published private(set) var cwd = ""
     @Published private(set) var sessionId: String?
     @Published private(set) var mcpServers: [McpServer] = []
+    /// Newest control responses by request id (bounded in the parser).
+    @Published private(set) var controlResponses: [ControlResponse] = []
     @Published private(set) var subagents: [Subagent] = []
+    /// Every background task the `task_*` events named, for `/tasks` and `/workflows`.
+    @Published private(set) var tasks: [SessionTask] = []
+    /// The session's user messages with their log ids, for `/rewind`.
+    @Published private(set) var userMarks: [UserMark] = []
     @Published private(set) var terminalSlashCommands: [String] = []
+    @Published private(set) var rateLimit: RateLimitNotice?
     @Published private(set) var turnRunning = false
     /// When the running turn started: the log timestamp, else the app clock at first sight. Nil when idle.
     @Published private(set) var turnStartedAt: Date?
@@ -152,9 +159,13 @@ final class ConversationStore: ObservableObject {
             if cwd != folded.cwd { cwd = folded.cwd }
             if sessionId != folded.sessionId { sessionId = folded.sessionId }
             if mcpServers != folded.mcpServers { mcpServers = folded.mcpServers }
+            if controlResponses != folded.controlResponses { controlResponses = folded.controlResponses }
             self.folded = folded.subagents
             publishSubagents()
+            if tasks != folded.tasks { tasks = folded.tasks }
+            if userMarks != folded.userMarks { userMarks = folded.userMarks }
             if terminalSlashCommands != folded.terminalSlashCommands { terminalSlashCommands = folded.terminalSlashCommands }
+            if rateLimit != folded.rateLimit { rateLimit = folded.rateLimit }
             if turnRunning != folded.turnRunning { turnRunning = folded.turnRunning }
             // shortcut: a log without timestamps starts the count when the app first sees the turn (about a second late); upgrade if the log gains a timestamp.
             let start = folded.turnRunning ? (folded.turnStartedAt ?? turnStartedAt ?? Date()) : nil

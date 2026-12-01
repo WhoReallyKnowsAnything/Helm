@@ -132,4 +132,21 @@ struct SettingsFileWriterTests {
         #expect(SettingsFileWriter.removeRule("Bash(nope)", from: "ask", in: file) != nil)
         #expect(Self.bytes(file) == before)
     }
+
+    @Test func setAllAddsEveryKeyInOrderOrNone() throws {
+        let file = try Self.tempCopy()
+        let before = Self.bytes(file)
+        #expect(SettingsFileWriter.setAll([(["env", "A"], "\"1\""), (["env", "B"], "\"2\"")], in: file) == nil)
+        #expect(Self.onlyInserted(before, Self.bytes(file), ",\n    \"A\": \"1\",\n    \"B\": \"2\""))
+        #expect(Self.json(file) != nil)
+
+        let one = try Self.tempCopy(#"{"model":"opus"}"#)
+        #expect(SettingsFileWriter.setAll([(["env", "A"], "\"1\""), (["env", "B"], "\"2\"")], in: one) == nil)
+        #expect(String(decoding: Self.bytes(one), as: UTF8.self).hasPrefix(#"{"model":"opus","env":{"A":"1","B":"2"}"#))
+
+        let broken = try Self.tempCopy(#"{"env": 3}"#)
+        let brokenBefore = Self.bytes(broken)
+        #expect(SettingsFileWriter.setAll([(["env", "A"], "\"1\""), (["env", "B"], "\"2\"")], in: broken) != nil)
+        #expect(Self.bytes(broken) == brokenBefore)
+    }
 }

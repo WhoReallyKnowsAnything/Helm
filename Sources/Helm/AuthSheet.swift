@@ -60,21 +60,9 @@ enum AuthFlow {
         text.split(whereSeparator: \.isNewline).last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.map(String.init)
     }
 
-    /// The real runner: `claude` from the user's shell PATH (EnvironmentCapture), stdin from /dev/null, off the main actor.
+    /// The real runner, through the shared `ClaudeCLI` lookup. Login waits for the browser, so it gets a long timeout.
     static let claude: Runner = { arguments in
-        try await Task.detached {
-            let env = Dictionary(try EnvironmentCapture.capture().map { ($0.name, $0.value) }, uniquingKeysWith: { _, last in last })
-            guard let path = (env["PATH"] ?? "").split(separator: ":").map({ "\($0)/claude" })
-                .first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
-                throw EnvironmentCaptureFailure(reason: "claude is not on the PATH of your shell.")
-            }
-            // Login waits for the browser, so it gets a long timeout.
-            let timeout: TimeInterval = arguments.contains("login") ? 600 : 30
-            let result = ProcessRunner.run(path, arguments, environment: env, timeout: timeout)
-            if let reason = result.startError { throw EnvironmentCaptureFailure(reason: reason) }
-            if result.timedOut { throw EnvironmentCaptureFailure(reason: "claude \(arguments.joined(separator: " ")) did not finish in time.") }
-            return (result.status, result.stdout, result.stderr)
-        }.value
+        try await ClaudeCLI.claude(arguments, nil, arguments.contains("login") ? 600 : 30)
     }
 }
 

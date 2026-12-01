@@ -12,40 +12,66 @@ struct SlashMenuTests {
 
     @Test func aBareSlashListsTheAllowedBuiltInsSkillsAndPluginCommands() throws {
         let init_ = try recorded()
-        let names = SlashMenu.entries(slashCommands: init_.commands, skills: init_.skills, text: "/")
-        for name in ["config", "mcp", "permissions", "resume", "context", "model", "effort", "compact", "review",
-                     "superpowers:brainstorm", "deploy-check"] {
-            #expect(names.contains(name))
+        let names = SlashMenu.entries(slashCommands: init_.commands, text: "/")
+        #expect(names.contains("config") && names.contains("mcp"))
+        // The bare list is capped at 50 and sorted, so later names are checked by their own prefix.
+        for name in ["permissions", "resume", "context", "model", "effort", "compact", "review"] {
+            #expect(SlashMenu.entries(slashCommands: init_.commands, text: "/" + name).contains(name), "\(name)")
         }
-        for name in ["agents", "clear"] { #expect(!names.contains(name)) }
+        // The bare list is capped at 50, so names late in the sort are checked by their own prefix.
+        for name in ["superpowers:brainstorm", "deploy-check"] {
+            #expect(SlashMenu.entries(slashCommands: init_.commands, text: "/" + name).contains(name))
+        }
+    }
+
+    @Test func mcpPromptsAndFormerlyHiddenBuiltInsAppear() {
+        let cmds = ["clear", "usage", "recap", "init", "mcp__srv__prompt", "doctor", "vim", "color"]
+        let names = SlashMenu.entries(slashCommands: cmds, terminalCommands: ["doctor", "color"], text: "/")
+        // The bare list is capped at 50 and sorted, so late names are checked by their own prefix.
+        #expect(names.contains("clear"))
+        for name in ["recap", "init", "mcp__srv__prompt"] {
+            #expect(SlashMenu.entries(slashCommands: cmds, terminalCommands: ["doctor", "color"], text: "/\(name)").contains(name))
+        }
+        // `doctor` is a Native sheet (plan 6), so it beats init's terminal list too.
+        #expect(SlashMenu.entries(slashCommands: cmds, terminalCommands: ["doctor", "color"], text: "/doctor").contains("doctor"))
+        // Table names beat init's terminal list (plan 4), so a routed `color` stays in the menu.
+        #expect(names.contains("color"))
+        for name in ["usage", "vim"] {
+            #expect(SlashMenu.entries(slashCommands: cmds, terminalCommands: ["doctor", "color"], text: "/\(name)").contains(name))
+        }
     }
 
     @Test func aPrefixFiltersAndKeepsConfig() throws {
         let init_ = try recorded()
-        let names = SlashMenu.entries(slashCommands: init_.commands, skills: init_.skills, text: "/con")
-        #expect(names == ["config", "context"])
+        let names = SlashMenu.entries(slashCommands: init_.commands, text: "/con")
+        // `remote-control` holds "con" mid-name, so it follows the prefix matches.
+        #expect(names == ["config", "context", "continue", "remote-control"])
     }
 
     @Test func prefixMatchesComeBeforeContainsMatches() {
-        let names = SlashMenu.entries(slashCommands: ["a:ctx", "context", "compact"], skills: [], text: "/ctx")
+        let names = SlashMenu.entries(slashCommands: ["a:ctx", "context", "compact"], text: "/ctx")
         #expect(names == ["a:ctx"])
-        #expect(SlashMenu.allowedBuiltIns == ["context", "model", "effort", "compact"])
-        #expect(SlashMenu.entries(slashCommands: ["a:con", "context"], skills: [], text: "/con") == ["config", "context", "a:con"])
+        #expect(SlashMenu.entries(slashCommands: ["a:con", "context"], text: "/con") == ["config", "context", "continue", "a:con", "remote-control"])
     }
 
     @Test func plainTextAndTextWithASpaceOpenNoMenu() throws {
         let init_ = try recorded()
-        #expect(SlashMenu.entries(slashCommands: init_.commands, skills: init_.skills, text: "hello").isEmpty)
-        #expect(SlashMenu.entries(slashCommands: init_.commands, skills: init_.skills, text: "/context run").isEmpty)
+        #expect(SlashMenu.entries(slashCommands: init_.commands, text: "hello").isEmpty)
+        #expect(SlashMenu.entries(slashCommands: init_.commands, text: "/context run").isEmpty)
     }
 
-    @Test func anEmptyInitGivesOnlyTheNativeCommands() {
-        #expect(SlashMenu.entries(slashCommands: [], skills: [], text: "/") == ["config", "login", "logout", "mcp", "permissions", "resume", "status"])
+    @Test func anEmptyInitGivesTheNativeAndRoutedCommands() {
+        let expected = Set(SlashMenu.Native.allCases.map(\.rawValue)).union(SlashMenu.routes.keys)
+        // The table plus the native sheets pass the 50 cap, so the bare list is a capped subset; each name is found by its own prefix.
+        let names = SlashMenu.entries(slashCommands: [], text: "/")
+        #expect(names.count == min(SlashMenu.maxEntries, expected.count) && Set(names).isSubset(of: expected))
+        for name in expected { #expect(SlashMenu.entries(slashCommands: [], text: "/" + name).contains(name), "\(name)") }
+        #expect(names.contains("cost") && names.contains("mcp"))
     }
 
     @Test func theListIsCappedAt50() {
         let many = (0..<221).map { "plugin:cmd\($0)" }
-        #expect(SlashMenu.entries(slashCommands: many, skills: [], text: "/").count == 50)
+        #expect(SlashMenu.entries(slashCommands: many, text: "/").count == 50)
     }
 
     @Test func pickingReplacesWhatWasTyped() {
@@ -65,9 +91,17 @@ struct SlashMenuTests {
     }
 
     @Test func interactiveOnlyCommandsGiveTheNote() {
-        #expect(SlashMenu.action(for: "/vim") == .note("/vim is not available in headless sessions"))
-        #expect(SlashMenu.action(for: "/doctor") == .send)
-        #expect(SlashMenu.action(for: "/doctor", terminalCommands: ["doctor"]) == .note("/doctor is not available in headless sessions"))
+        #expect(SlashMenu.action(for: "/output-style-new") == .note("/output-style-new is not available in headless sessions"))
+        #expect(SlashMenu.action(for: "/vim") == .note("/vim was removed from Claude Code; Helm's prompt box has no Vim mode"))
+        #expect(SlashMenu.action(for: "/doctor") == .native(.doctor))
+        #expect(SlashMenu.action(for: "/doctor", terminalCommands: ["doctor"]) == .native(.doctor))
+    }
+
+    @Test func commandsThatBreakHeadlessGiveTheNoteAndStayOutOfTheMenu() {
+        for name in ["heapdump", "usage-credits", "extra-usage", "design-consent", "design-revoke"] {
+            #expect(SlashMenu.action(for: "/\(name)") == .note("/\(name) is not available in headless sessions"))
+            #expect(!SlashMenu.entries(slashCommands: [name], text: "/").contains(name))
+        }
     }
 
     @Test func everythingElseSends() {

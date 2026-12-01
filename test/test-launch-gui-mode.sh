@@ -138,7 +138,7 @@ if wait_claude; then
     [[ "$ARGS" == "$want" ]] && pass "AC1: claude gets the headless flags, --name dashboard-proj-alpha, the opus model, the drafting prompt file and no positional prompt" || fail "AC1: claude args: $(echo "$ARGS" | tr '\n' ' ')"
     claude_has_env 'CLAUDE_GUI=1' && ! claude_env | grep -q '^CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=' && pass "AC1: the dashboard process holds the marker and not the alternate-screen flag" || fail "AC1: markers missing from the claude environment"
     # the launcher's additions win over the file's TERM and CLAUDE_IN_TMUX
-    if claude_has_env 'TERM=xterm-256color' && claude_has_env 'CLAUDE_IN_TMUX=1' && claude_has_env 'ANTHROPIC_BASE_URL=http://localhost:4444' && ! claude_env | grep -q '^TMUX='; then
+    if claude_has_env 'TERM=xterm-256color' && claude_has_env 'CLAUDE_IN_TMUX=1' && claude_has_env 'ANTHROPIC_BASE_URL=http://127.0.0.1:8787' && ! claude_env | grep -q '^TMUX='; then
         pass "launcher additions win: TERM, CLAUDE_IN_TMUX, ANTHROPIC_BASE_URL set and no TMUX"
     else
         fail "launcher additions: $(claude_env | grep -E '^(TERM|CLAUDE_IN_TMUX|ANTHROPIC_BASE_URL|TMUX)=' | tr '\n' ' ')"

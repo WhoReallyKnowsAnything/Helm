@@ -11,16 +11,25 @@ enum ResumeTarget: Equatable {
         return .folder(folder)
     }
 
-    /// Captures the environment and runs the launcher with the id, all off the main actor, as `RestoreModel.press` does.
-    func relaunch(id: String) async throws {
+    /// The launch itself: target, resume id, fork id, resume-at uuid and claude flags. Tests pass a recorder so no environment is captured.
+    typealias Launch = @Sendable (ResumeTarget, String?, String?, String?, [String]) throws -> Void
+
+    /// Captures the environment and runs the launcher, as `RestoreModel.press` does.
+    static let launchStep: Launch = { target, id, forkId, resumeAt, claudeFlags in
+        let envText = EnvironmentCapture.fileText(try EnvironmentCapture.capture())
+        switch target {
+        case .root: _ = try ProjectLauncher.launchRoot(envText: envText, resumeId: id, forkId: forkId, resumeAt: resumeAt, claudeFlags: claudeFlags)
+        case .folder(let folder):
+            _ = try ProjectLauncher.launch(folder: folder, envText: envText, resumeId: id, forkId: forkId, resumeAt: resumeAt, claudeFlags: claudeFlags)
+        }
+    }
+
+    /// Runs the launcher off the main actor. `id` is nil for a teleport, which starts its own conversation. `claudeFlags` are the
+    /// launcher's allow-listed claude flags (plan 9); none by default.
+    func relaunch(id: String?, forkId: String? = nil, resumeAt: String? = nil, claudeFlags: [String] = [],
+                  launch: @escaping Launch = ResumeTarget.launchStep) async throws {
         let target = self
-        try await Task.detached {
-            let envText = EnvironmentCapture.fileText(try EnvironmentCapture.capture())
-            switch target {
-            case .root: _ = try ProjectLauncher.launchRoot(envText: envText, resumeId: id)
-            case .folder(let folder): _ = try ProjectLauncher.launch(folder: folder, envText: envText, resumeId: id)
-            }
-        }.value
+        try await Task.detached { try launch(target, id, forkId, resumeAt, claudeFlags) }.value
     }
 }
 

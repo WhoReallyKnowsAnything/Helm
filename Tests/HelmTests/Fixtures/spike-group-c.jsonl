@@ -1,0 +1,8 @@
+{"sent":true,"request":{"subtype":"submit_feedback"},"response":{"type":"control_response","response":{"subtype":"error","request_id":"c-1","error":"undefined is not an object (evaluating 'r.length')"}}}
+{"fork":{"parent":"0b5715a9-a4d6-4400-8e4f-fe86f9e67227","forked":"7eeb3398-aa24-46ba-abde-6ec949d02f86","forked_with_session_id":"2dc845e8-fe7f-4289-b749-e3a230630903","requested":"2dc845e8-fe7f-4289-b749-e3a230630903","parent_unchanged":true}}
+{"slash":"subtask","result":"success|/subtask isn't available in this environment. "}
+{"slash":"workflows","result":"success|/workflows isn't available in this environment. "}
+{"slash":"web-setup","result":"success|/web-setup isn't available in this environment. "}
+{"slash":"remote-env","result":"success|/remote-env isn't available in this environment. "}
+{"slash":"autofix-pr","result":"success|/autofix-pr isn't available in this environment. "}
+{"slash":"artifacts","result":"success|/artifacts isn't available in this environment. "}

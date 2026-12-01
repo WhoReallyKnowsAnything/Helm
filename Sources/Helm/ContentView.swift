@@ -71,10 +71,19 @@ struct ContentView: View {
     private var selectedWorker: String? { nav.workerLabel }
     @AppStorage("sidebarWidth") private var sidebarWidth = 260.0
 
+    /// `/focus` (D-42): true while only the conversation shows. `focusLayout` decides what that hides.
+    @State private var focusOn = false
+    private var focusLayout: FocusMode {
+        let conversation: Bool = { switch nav.screen { case .terminal, .root: true; default: false } }()
+        return FocusMode.layout(on: focusOn, showsConversation: conversation)
+    }
+
     var body: some View {
         HStack(spacing: Space.none) {
-            sidebar.frame(width: min(max(sidebarWidth, 200), 600))
-            KitSplitter(size: $sidebarWidth, range: 200...600)
+            if focusLayout.showsSidebar {
+                sidebar.frame(width: min(max(sidebarWidth, 200), 600))
+                KitSplitter(size: $sidebarWidth, range: 200...600)
+            }
             main
         }
         .background(Ink.background)
@@ -497,7 +506,7 @@ struct ContentView: View {
             }
         } else if let id = selection {
             VStack(spacing: Space.none) {
-                if projectFolder != nil || nav.canGoBack { dispatchBar(id) }
+                if (projectFolder != nil || nav.canGoBack) && focusLayout.showsDispatchBar { dispatchBar(id) }
                 // The tree or one terminal fills the area, never both (D-02).
                 switch nav.screen {
                 case .tree:
@@ -598,7 +607,7 @@ struct ContentView: View {
                         ShellPane(folder: folder).id("shell-\(folder)-\(shellEpoch)").frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
-                if nav.showsDispatchBar(hasFolder: projectFolder != nil) {
+                if nav.showsDispatchBar(hasFolder: projectFolder != nil) && focusLayout.showsPromptBar {
                     DispatchPromptBar(base: id, onOpenSheet: { dispatchOpen = true }, onSent: { nav = nav.showingTree() }).id(id)
                 }
             }
@@ -643,7 +652,14 @@ struct ContentView: View {
             // The host keys its live view by out-log path, so each node gets a fresh conversation view.
             conversation: ConversationHost(path: outLogPath(), inboxPath: inboxPath(), ended: gone(id),
                                            nodeKey: selectedWorker ?? WorkerTree.orchestratorKey, requests: requests,
-                                           resume: ResumeTarget.choose(root: isRoot(id), worker: selectedWorker, folder: projectFolder)))
+                                           resume: ResumeTarget.choose(root: isRoot(id), worker: selectedWorker, folder: projectFolder),
+                                           close: closeAction(id), toggleFocus: { focusOn.toggle(); return focusOn }))
+    }
+
+    /// `/exit` and `/quit`: the dispatch bar's Close for the selected project row. Nil in a worker view or with no row.
+    private func closeAction(_ id: String) -> (() -> Void)? {
+        guard selectedWorker == nil, let row = store.rows.first(where: { $0.id == id }) else { return nil }
+        return { closer.ask(row, in: store.snapshot) }
     }
 
     /// The selected node's inbox: the worker row's path or the dashboard's. Nil disables the prompt box.

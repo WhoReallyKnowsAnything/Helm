@@ -7,6 +7,37 @@ enum ControlLineWriter {
         case interrupt
         case setModel = "set_model"
         case mcpStatus = "mcp_status"
+        // The rest are the `validated` verdicts of Tests/HelmTests/Fixtures/spike-verdicts.json (D-03).
+        case getStatus = "get_status"
+        case exportConversation = "export_conversation"
+        case getWorkspaceDiff = "get_workspace_diff"
+        case getHooksListing = "get_hooks_listing"
+        case getMemoryDialog = "get_memory_dialog"
+        case getSandboxDialog = "get_sandbox_dialog"
+        case reloadPlugins = "reload_plugins"
+        case getSkillsDialog = "get_skills_dialog"
+        case setCwd = "set_cwd"
+        case rewindFiles = "rewind_files"
+        case setPermissionMode = "set_permission_mode"
+        case stopTask = "stop_task"
+        case submitFeedback = "submit_feedback"
+        case remoteControl = "remote_control"
+        case claudeAuthenticate = "claude_authenticate"
+        case getChromeBrowsers = "get_chrome_browsers"
+
+        /// The extra request fields the verdict records for this subtype; any other name is refused.
+        var fields: Set<String> {
+            switch self {
+            case .setCwd: ["path"]
+            case .rewindFiles: ["user_message_id", "dry_run"]
+            case .setPermissionMode: ["mode"]
+            case .stopTask: ["task_id"]
+            case .submitFeedback: ["description", "surface", "draft_id", "type", "title", "area", "attach_transcript", "save_locally"]
+            case .remoteControl: ["enabled", "name", "reattach_session_id", "keep_session_on_exit"]
+            case .claudeAuthenticate: ["loginWithClaudeAi", "consoleProfile"]
+            default: []
+            }
+        }
     }
 
     /// The names in `.planning/phases/3/MODELS.md` (ACCEPTED lines), in picker order.
@@ -17,6 +48,21 @@ enum ControlLineWriter {
     static func interruptLine(id: String = "app-" + UUID().uuidString) -> Data? { line(.interrupt, model: nil, id: id) }
 
     static func mcpStatusLine() -> Data? { line(.mcpStatus, model: nil) }
+
+    /// A control request of `subtype` with `fields`; nil when a field name is not one the verdict records for it.
+    static func requestLine(_ subtype: Subtype, fields: [String: Any] = [:], id: String = "app-" + UUID().uuidString) -> Data? {
+        guard Set(fields.keys).isSubset(of: subtype.fields) else { return nil }
+        var request = fields
+        request["subtype"] = subtype.rawValue
+        let object: [String: Any] = ["type": "control_request", "request_id": id, "request": request]
+        return try? JSONSerialization.data(withJSONObject: object)
+    }
+
+    /// Blocks; callers run it off the main actor. A refused field name writes nothing.
+    static func appendRequest(_ subtype: Subtype, fields: [String: Any] = [:], id: String = "app-" + UUID().uuidString, inbox: String) -> InboxDelivery.Outcome {
+        guard let line = requestLine(subtype, fields: fields, id: id) else { return .refused("Unknown request field. Nothing was sent.") }
+        return write(line, inbox: inbox)
+    }
 
     static func setModelLine(_ model: String) -> Data? {
         models.contains(model) ? line(.setModel, model: model) : nil

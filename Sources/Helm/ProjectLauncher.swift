@@ -30,21 +30,62 @@ enum ProjectLauncher {
     static let launcherPath = OrchestratorPaths.orchestratorRepo + "/orchestration/launch-claude.sh"
 
     static func launch(
-        folder: String, envText: String, resumeId: String? = nil, launcher: String = launcherPath, timeout: TimeInterval = 60
+        folder: String, envText: String, resumeId: String? = nil, forkId: String? = nil, resumeAt: String? = nil, claudeFlags: [String] = [],
+        launcher: String = launcherPath, timeout: TimeInterval = 60
     ) throws -> LaunchResult {
-        try run(flags: ["--gui-folder", folder] + resumeFlags(resumeId), workingFolder: folder, envText: envText,
-                launcher: launcher, timeout: timeout, resuming: resumeId != nil)
+        try run(flags: ["--gui-folder", folder] + (try startFlags(resumeId, forkId, resumeAt, claudeFlags)), workingFolder: folder, envText: envText,
+                launcher: launcher, timeout: timeout, resuming: resumeId != nil || claudeFlags.contains(teleportFlag))
     }
 
     /// A plain solo session in the home folder: no orchestration, the default model (`--gui-root`).
     static func launchRoot(
-        envText: String, resumeId: String? = nil, launcher: String = launcherPath, timeout: TimeInterval = 60
+        envText: String, resumeId: String? = nil, forkId: String? = nil, resumeAt: String? = nil, claudeFlags: [String] = [],
+        launcher: String = launcherPath, timeout: TimeInterval = 60
     ) throws -> LaunchResult {
-        try run(flags: ["--gui-root"] + resumeFlags(resumeId), workingFolder: NSHomeDirectory(), envText: envText,
-                launcher: launcher, timeout: timeout, resuming: resumeId != nil)
+        try run(flags: ["--gui-root"] + (try startFlags(resumeId, forkId, resumeAt, claudeFlags)), workingFolder: NSHomeDirectory(), envText: envText,
+                launcher: launcher, timeout: timeout, resuming: resumeId != nil || claudeFlags.contains(teleportFlag))
     }
 
-    private static func resumeFlags(_ id: String?) -> [String] { id.map { ["--resume", $0] } ?? [] }
+    static let teleportFlag = "--teleport"
+    static let ideFlag = "--ide"
+    static let chromeFlag = "--chrome"
+
+    /// The claude flags of this launcher's allow-list (the script checks the same set): `--remote-control`, `--ide` and
+    /// `--chrome` alone, and `--teleport <id>`, whose id has letters, digits, `_` and `-` only and does not start with `-`. Anything else throws,
+    /// so a bad value never reaches `Process`. Flag spellings are the `command` of SPIKE.md rows 71, 72 and 79; `--chrome` is row 78's `--help` evidence.
+    static func claudeFlagArguments(_ flags: [String]) throws -> [String] {
+        var index = 0
+        while index < flags.count {
+            switch flags[index] {
+            case "--remote-control", ideFlag, chromeFlag: index += 1
+            case teleportFlag:
+                guard index + 1 < flags.count, flags[index + 1].range(of: #"^[A-Za-z0-9_][A-Za-z0-9_-]*\z"#, options: .regularExpression) != nil else {
+                    throw LaunchFailure(reason: "A cloud session id has letters, digits, _ and - only, and does not start with -")
+                }
+                index += 2
+            default: throw LaunchFailure(reason: "\(flags[index]) is not a flag the launcher takes")
+            }
+        }
+        return flags
+    }
+
+    /// The resume flags, then the claude flags. A teleport starts its own conversation, so it excludes a resume id.
+    private static func startFlags(_ id: String?, _ forkId: String?, _ resumeAt: String?, _ claudeFlags: [String]) throws -> [String] {
+        let extra = try claudeFlagArguments(claudeFlags)
+        if id != nil, extra.contains(teleportFlag) { throw LaunchFailure(reason: "A teleport starts its own conversation, so it cannot resume one") }
+        return try resumeFlags(id, forkId, resumeAt) + extra
+    }
+
+    /// A fork copies the conversation `id`, so it needs one; thrown before the env folder is made.
+    /// `resumeAt` is the message uuid claude resumes up to (`--resume-session-at`); it too needs a conversation.
+    private static func resumeFlags(_ id: String?, _ forkId: String?, _ resumeAt: String?) throws -> [String] {
+        guard let id else {
+            if forkId != nil { throw LaunchFailure(reason: "A fork needs a conversation to copy") }
+            if resumeAt != nil { throw LaunchFailure(reason: "Resuming at a message needs a conversation") }
+            return []
+        }
+        return ["--resume", id] + (forkId.map { ["--fork-id", $0] } ?? []) + (resumeAt.map { ["--resume-session-at", $0] } ?? [])
+    }
 
     static let createTimeout: TimeInterval = 120
 

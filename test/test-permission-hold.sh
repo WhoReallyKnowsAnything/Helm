@@ -54,7 +54,7 @@ LIVE_WT="$FIX/.claude/worktrees/live"
 DONE_WT="$FIX/.claude/worktrees/finished"
 git -C "$FIX" worktree add -q -b session/live "$LIVE_WT" 2>/dev/null
 git -C "$FIX" worktree add -q -b session/finished "$DONE_WT" 2>/dev/null
-QLABELS="cad-context-p3 cad-context-p1-1 cad-context-p3x cad-execute-p1 cad-context-p3- xcad-context-p3 cad-plan-p4 cad-plan-p1-1 cad-plan-p4x cad-execute-p4 cad-verify-p3 cad-execute-p1-1 cad-execute-p4x cad-milestone-p1 cad-milestone-p3 cad-milestone-p3x"
+QLABELS="cad-context-p3 cad-context-p1-1 cad-context-p3x cad-execute-p1 cad-context-p3- xcad-context-p3 cad-plan-p4 cad-plan-p1-1 cad-plan-p4x cad-execute-p4 cad-verify-p3 cad-execute-p1-1 cad-execute-p4x cad-milestone-p1 cad-milestone-p3 cad-milestone-p3x inventory-interactive-only-slash-command"
 for QL in $QLABELS; do git -C "$FIX" worktree add -q -b "session/$QL" "$FIX/.claude/worktrees/$QL" 2>/dev/null; done
 mkdir -p "$LIVE_WT/sub"
 git -C "$LIVE_WT" init -q "$LIVE_WT/vendor/nested"
@@ -234,65 +234,46 @@ check "deadline: the notification names the worker and carries no op text" \
     bash -c "grep -q live '$OSA_LOG' && ! grep -q example.com '$OSA_LOG'"
 check "deadline: no pending record is left" [ -z "$(ph_pending)" ]
 
-# --- D-04: the two question tools are denied at once, with no hold ---
+# --- D-04: ExitPlanMode is denied at once, with no hold ---
 ph_reset
 Q_IN='{"questions":[{"question":"Which one?","options":[]}]}'
-for TOOL in AskUserQuestion ExitPlanMode; do
-    T0=$(now_ms)
-    ph_run "$(ph_payload "$LIVE_WT" "$TOOL" "$Q_IN")"
-    ELAPSED=$(( $(now_ms) - T0 ))
-    check "$TOOL (live worker): a deny with a SendMessage instruction, exit 0" \
-        bash -c "$(declare -f is_deny); is_deny '$PH_OUT' && printf '%s' '$PH_OUT' | jq -e '.hookSpecificOutput.decision.message | test(\"SendMessage\")' >/dev/null; [ $PH_RC = 0 ]"
-    check "$TOOL (live worker): answered in under 1 s ($ELAPSED ms), no pending record" [ "$ELAPSED" -lt 1000 -a -z "$(ph_pending)" ]
-    ph_run "$(ph_payload "$PLAIN" "$TOOL" "$Q_IN")"
-    check "$TOOL (not a live worker): no output, exit 0" is_silent
+qwt() { echo "$FIX/.claude/worktrees/$1"; }
+T0=$(now_ms)
+ph_run "$(ph_payload "$LIVE_WT" ExitPlanMode "$Q_IN")"
+ELAPSED=$(( $(now_ms) - T0 ))
+check "ExitPlanMode (live worker): a deny with a SendMessage instruction, exit 0" \
+    bash -c "$(declare -f is_deny); is_deny '$PH_OUT' && printf '%s' '$PH_OUT' | jq -e '.hookSpecificOutput.decision.message | test(\"SendMessage\")' >/dev/null; [ $PH_RC = 0 ]"
+check "ExitPlanMode (live worker): answered in under 1 s ($ELAPSED ms), no pending record" [ "$ELAPSED" -lt 1000 -a -z "$(ph_pending)" ]
+ph_run "$(ph_payload "$PLAIN" ExitPlanMode "$Q_IN")"
+check "ExitPlanMode (not a live worker): no output, exit 0" is_silent
+for QL in cad-context-p3 cad-plan-p4 cad-verify-p3 cad-execute-p1 cad-milestone-p3; do
+    ph_run "$(ph_payload "$(cd "$(qwt $QL)" && pwd -P)" ExitPlanMode "$Q_IN")"
+    check "ExitPlanMode ($QL): deny" bash -c "$(declare -f is_deny); is_deny '$PH_OUT'"
 done
 
-# --- D-01 amendment: a listed stage worker may ask. The PermissionRequest schema
-#     of Claude Code 2.1.322 has only allow and deny, so the lifted case prints
-#     nothing (the registered wrapper passes that through for it) and never "allow". ---
-qwt() { echo "$FIX/.claude/worktrees/$1"; }
-for QL in cad-context-p3 cad-context-p1-1 cad-plan-p4 cad-plan-p1-1 cad-verify-p3 cad-execute-p1 cad-execute-p4 cad-execute-p1-1 cad-milestone-p3; do
-    ph_reset
-    ph_run "$(ph_payload "$(cd "$(qwt $QL)" && pwd -P)" AskUserQuestion "$Q_IN")"
-    check "AskUserQuestion ($QL): no output, exit 0, no pending record" bash -c "[ '$PH_RC' = 0 ] && [ -z '$PH_OUT' ] && [ -z '$(ph_pending)' ]"
-done
-for QL in cad-execute-p4x cad-milestone-p3x cad-context-p3x cad-plan-p4x live; do
-    D=$(qwt $QL); [ "$QL" = live ] && D="$LIVE_WT"
-    ph_run "$(ph_payload "$(cd "$D" && pwd -P)" AskUserQuestion "$Q_IN")"
-    check "AskUserQuestion ($QL): deny with the SendMessage message" \
-        bash -c "$(declare -f is_deny); is_deny '$PH_OUT' && printf '%s' '$PH_OUT' | jq -e '.hookSpecificOutput.decision.message | test(\"SendMessage\")' >/dev/null"
-done
-ph_run "$(ph_payload "$(cd "$(qwt cad-context-p3)" && pwd -P)" ExitPlanMode "$Q_IN")"
-check "ExitPlanMode (cad-context-p3): deny" bash -c "$(declare -f is_deny); is_deny '$PH_OUT'"
-ph_run "$(ph_payload "$(cd "$(qwt cad-plan-p4)" && pwd -P)" ExitPlanMode "$Q_IN")"
-check "ExitPlanMode (cad-plan-p4): deny" bash -c "$(declare -f is_deny); is_deny '$PH_OUT'"
-ph_run "$(ph_payload "$(cd "$(qwt cad-verify-p3)" && pwd -P)" ExitPlanMode "$Q_IN")"
-check "ExitPlanMode (cad-verify-p3): deny" bash -c "$(declare -f is_deny); is_deny '$PH_OUT'"
-ph_run "$(ph_payload "$(cd "$(qwt cad-execute-p1)" && pwd -P)" ExitPlanMode "$Q_IN")"
-check "ExitPlanMode (cad-execute-p1): deny" bash -c "$(declare -f is_deny); is_deny '$PH_OUT'"
-ph_run "$(ph_payload "$(cd "$(qwt cad-milestone-p3)" && pwd -P)" ExitPlanMode "$Q_IN")"
-check "ExitPlanMode (cad-milestone-p3): deny" bash -c "$(declare -f is_deny); is_deny '$PH_OUT'"
+# --- AskUserQuestion from every live worker, whatever its label, is passed on to
+#     the app as a card. The PermissionRequest schema of Claude Code 2.1.322 has
+#     only allow and deny, so this case prints nothing (the registered wrapper
+#     passes that through for it) and never "allow". ---
 NOALLOW_OK=1
-for QL in cad-context-p3 cad-context-p1-1 cad-execute-p1 cad-context-p3x live cad-context-p3- xcad-context-p3 cad-plan-p4 cad-plan-p1-1 cad-plan-p4x cad-execute-p4 cad-verify-p3 cad-execute-p1-1 cad-execute-p4x cad-milestone-p1 cad-milestone-p3 cad-milestone-p3x; do
+for QL in cad-context-p3 cad-context-p1-1 cad-plan-p4 cad-verify-p3 cad-execute-p1 cad-milestone-p3 cad-milestone-p3x cad-context-p3x xcad-context-p3 inventory-interactive-only-slash-command live; do
     D=$(qwt $QL); [ "$QL" = live ] && D="$LIVE_WT"
+    ph_reset
+    T0=$(now_ms)
     ph_run "$(ph_payload "$(cd "$D" && pwd -P)" AskUserQuestion "$Q_IN")"
+    ELAPSED=$(( $(now_ms) - T0 ))
+    check "AskUserQuestion ($QL): no output, exit 0, no pending record, under 1 s" \
+        bash -c "[ '$PH_RC' = 0 ] && [ -z '$PH_OUT' ] && [ -z '$(ph_pending)' ] && [ '$ELAPSED' -lt 1000 ]"
     case "$PH_OUT" in *'"behavior":"allow"'*) NOALLOW_OK=""; echo "allow printed for $QL" ;; esac
 done
 ph_run "$(ph_payload "$PLAIN" AskUserQuestion "$Q_IN")"
+check "AskUserQuestion (not a live worker): no output, exit 0" is_silent
 case "$PH_OUT" in *'"behavior":"allow"'*) NOALLOW_OK="" ;; esac
 check "AskUserQuestion: no label ever gets an allow" [ -n "$NOALLOW_OK" ]
-# Without question-stages.sh the case is not lifted, and other prompts are not denied by the load.
-CPY="$SCRATCH/copy/orchestration"; mkdir -p "$CPY/hooks" "$CPY/lib"
-cp "$REPO_ROOT"/orchestration/hooks/permission-hold.sh "$CPY/hooks/"
-for F in "$REPO_ROOT"/orchestration/lib/*; do [ "$(basename "$F")" = question-stages.sh ] || cp "$F" "$CPY/lib/"; done
-ph_run "$(ph_payload "$(cd "$(qwt cad-context-p3)" && pwd -P)" AskUserQuestion "$Q_IN")" "" "$CPY/hooks/permission-hold.sh"
-check "no question-stages.sh: AskUserQuestion from cad-context-p3 is denied with SendMessage" \
-    bash -c "$(declare -f is_deny); is_deny '$PH_OUT' && printf '%s' '$PH_OUT' | jq -e '.hookSpecificOutput.decision.message | test(\"SendMessage\")' >/dev/null"
+# Other prompts still take the hold path.
 ph_reset
-ph_run "$(ph_payload "$LIVE_WT" WebFetch "$(jq -nc --arg u "$OP" '{url:$u}')")" 1 "$CPY/hooks/permission-hold.sh"
-check "no question-stages.sh: another tool still takes the hold path (deadline deny, not a load deny)" \
-    bash -c "grep -q '1 seconds' <<< '$PH_OUT' && ! grep -q 'could not be loaded' <<< '$PH_OUT'"
+ph_run "$(ph_payload "$LIVE_WT" WebFetch "$(jq -nc --arg u "$OP" '{url:$u}')")" 1
+check "another tool still takes the hold path (deadline deny)" grep -q '1 seconds' <<< "$PH_OUT"
 
 # --- anyone else gets no output ---
 for CASE in "a directory outside any repo|$PLAIN" "the dashboard checkout|$FIX" "a done row's worktree|$DONE_WT"; do

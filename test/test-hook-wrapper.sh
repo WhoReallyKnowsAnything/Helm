@@ -261,7 +261,7 @@ if [ "$W_RC" = 0 ] && [ "$W_OUT" = "$ALLOW_SHAPE" ]; then
 else
     fail "permission wrapper: allow pass-through differs: rc=$W_RC out='$W_OUT'"
 fi
-# Empty hook output: passed through only for AskUserQuestion from a listed stage worker.
+# Empty hook output: passed through only for AskUserQuestion, from any live worker.
 QW="$FIX/.claude/worktrees"
 PW_EMPTY=$(pl_layout emptyq 'exit 0')
 pw_run "$PW_EMPTY" "$QW/cad-context-p3" "$(pw_payload "$QW/cad-context-p3" AskUserQuestion)"
@@ -272,10 +272,15 @@ pw_run "$PW_EMPTY" "$QW/cad-execute-p1" "$(pw_payload "$QW/cad-execute-p1" AskUs
 [ "$W_RC" = 0 ] && [ -z "$W_OUT" ] && pass "permission wrapper: empty output for AskUserQuestion from cad-execute-p1 is passed through" || fail "permission wrapper: execute empty pass-through: rc=$W_RC out='$W_OUT'"
 pw_run "$PW_EMPTY" "$QW/cad-milestone-p3" "$(pw_payload "$QW/cad-milestone-p3" AskUserQuestion)"
 [ "$W_RC" = 0 ] && [ -z "$W_OUT" ] && pass "permission wrapper: empty output for AskUserQuestion from cad-milestone-p3 is passed through" || fail "permission wrapper: milestone empty pass-through: rc=$W_RC out='$W_OUT'"
-pw_run "$PW_EMPTY" "$QW/cad-milestone-p3x" "$(pw_payload "$QW/cad-milestone-p3x" AskUserQuestion)"
-printf '%s' "$W_OUT" | grep -q 'no decision' && pass "permission wrapper: empty output, AskUserQuestion, unlisted label: deny" || fail "permission wrapper: unlisted empty: '$W_OUT'"
+for QL in cad-milestone-p3x "$LIVE_WT"; do
+    case "$QL" in /*) QD="$QL" ;; *) QD="$QW/$QL" ;; esac
+    pw_run "$PW_EMPTY" "$QD" "$(pw_payload "$QD" AskUserQuestion)"
+    [ "$W_RC" = 0 ] && [ -z "$W_OUT" ] && pass "permission wrapper: empty output for AskUserQuestion from any label (${QD##*/}) is passed through" || fail "permission wrapper: non-stage label empty pass-through (${QD##*/}): rc=$W_RC out='$W_OUT'"
+done
 pw_run "$PW_EMPTY" "$QW/cad-context-p3" "$(pw_payload "$QW/cad-context-p3" WebFetch)"
 printf '%s' "$W_OUT" | grep -q 'no decision' && pass "permission wrapper: empty output, other tool, listed label: deny" || fail "permission wrapper: other tool empty: '$W_OUT'"
+pw_run "$PW_EMPTY" "$LIVE_WT" "$(pw_payload "$LIVE_WT" ExitPlanMode)"
+printf '%s' "$W_OUT" | grep -q 'no decision' && pass "permission wrapper: empty output, ExitPlanMode: deny" || fail "permission wrapper: ExitPlanMode empty: '$W_OUT'"
 # A hook that prints nothing for a cwd that is not a live worker (the native prompt shows).
 pw_run "$(pl_layout quiet 'exit 0')" "$PLAIN" "$(pw_payload "$PLAIN")"
 [ "$W_RC" = 0 ] && [ -z "$W_OUT" ] && pass "permission wrapper: a quiet hook for a non-worker stays quiet" || fail "permission wrapper: quiet pass-through: rc=$W_RC out='$W_OUT'"

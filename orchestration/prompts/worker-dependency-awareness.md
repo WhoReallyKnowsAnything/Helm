@@ -16,19 +16,9 @@ Commit after each finished step, not only at the end of the task. A step is fini
 
 ## Questions and Permission Prompts
 
-`ExitPlanMode` is denied for every worker, because nobody watches your pane. Your label is your worktree folder name (see `--mark-done`). If your label has the form `cad-<stage>-p<N>` and `<stage>` is in `QUESTION_STAGES`, ask the user with `AskUserQuestion` in the normal Cadence way. The app shows your question as a card. Wait for the answer with no deadline and no retry loop.
+`ExitPlanMode` is denied for every worker, because nobody watches your pane. Every worker asks the user with `AskUserQuestion`, whatever its label. The app shows your question as a card. Wait for the answer with no deadline and no retry loop. Never send a question to the user as plain text or with `SendMessage` when `AskUserQuestion` can carry it. Ask at most 4 questions in one call. Split a bigger set into several calls.
 
-Read `QUESTION_STAGES` once, at the start. Run exactly this to find the file:
-
-```bash
-PROJECT_ROOT=$(cd "$(git rev-parse --git-common-dir)/.." && pwd)
-ORCH_ROOT=$(cat "$PROJECT_ROOT/.claude/orchestrator-root" 2>/dev/null)
-[ -n "$ORCH_ROOT" ] && echo "$ORCH_ROOT/orchestration/lib/question-stages.sh"
-```
-
-If `.claude/orchestrator-root` is missing or empty, the block prints nothing. Then do not guess a path and do not use `AskUserQuestion`. Send the question with `SendMessage` instead.
-
-Every other worker sends questions and plans to the orchestrator with `SendMessage` and waits for the reply. Any other permission prompt is held and answered by the human from the orchestrator. Wait for that answer. Do not retry the call in a loop.
+Use `SendMessage` only for completion reports, blocking reports that are not questions, and plans. Any other permission prompt is held and answered by the human from the orchestrator. Wait for that answer. Do not retry the call in a loop.
 
 ## Your Orchestrator's Name
 

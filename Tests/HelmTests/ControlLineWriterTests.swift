@@ -29,8 +29,26 @@ struct ControlLineWriterTests {
         return try #require(object as? NSDictionary)
     }
 
-    @Test func onlyInterruptSetModelAndMcpStatusSubtypesExist() {
-        #expect(ControlLineWriter.Subtype.allCases.map(\.rawValue) == ["interrupt", "set_model", "mcp_status"])
+    @Test func onlyTheValidatedSubtypesExist() {
+        #expect(ControlLineWriter.Subtype.allCases.map(\.rawValue) == [
+            "interrupt", "set_model", "mcp_status", "get_status", "export_conversation", "get_workspace_diff", "get_hooks_listing",
+            "get_memory_dialog", "get_sandbox_dialog", "reload_plugins", "get_skills_dialog", "set_cwd", "rewind_files",
+            "set_permission_mode", "stop_task", "submit_feedback", "remote_control", "claude_authenticate", "get_chrome_browsers",
+        ])
+    }
+
+    @Test func aRequestLineCarriesTheVerdictFieldsAndRefusesOthers() throws {
+        let line = try decoded(ControlLineWriter.requestLine(.stopTask, fields: ["task_id": "t1"], id: "app-x"))
+        #expect(line["type"] as? String == "control_request" && line["request_id"] as? String == "app-x")
+        #expect(line["request"] as? NSDictionary == ["subtype": "stop_task", "task_id": "t1"])
+        let bare = try decoded(ControlLineWriter.requestLine(.exportConversation))
+        #expect((bare["request"] as? NSDictionary)?["subtype"] as? String == "export_conversation")
+        #expect(ControlLineWriter.requestLine(.stopTask, fields: ["bogus": 1]) == nil)
+        #expect(ControlLineWriter.requestLine(.getWorkspaceDiff, fields: ["path": "x"]) == nil)
+        let inbox = tempInbox()
+        guard case .refused = ControlLineWriter.appendRequest(.stopTask, fields: ["bogus": 1], inbox: inbox) else { Issue.record("sent"); return }
+        #expect(try String(contentsOfFile: inbox, encoding: .utf8).isEmpty)
+        #expect(ControlLineWriter.appendRequest(.getWorkspaceDiff, inbox: inbox) == .sent)
     }
 
     @Test func noEmittedLineHoldsAnAnswerKey() throws {

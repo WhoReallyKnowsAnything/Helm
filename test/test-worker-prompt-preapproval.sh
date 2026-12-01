@@ -101,25 +101,9 @@ for TERM_IN_SECTION in AskUserQuestion ExitPlanMode SendMessage; do
 done
 
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-source "$REPO_ROOT/orchestration/lib/question-stages.sh"
-printf '%s' "$QUESTIONS" | grep -qF 'QUESTION_STAGES' && pass "questions section names QUESTION_STAGES" || fail "questions section does not name QUESTION_STAGES"
-HARD=""
-for S in "${QUESTION_STAGES[@]}"; do printf '%s' "$QUESTIONS" | grep -qF "cad-$S" && HARD="$HARD $S"; done
-[ -z "$HARD" ] && pass "questions section hard-codes no listed stage" || fail "questions section hard-codes stage(s):$HARD"
+printf '%s' "$QUESTIONS" | grep -qiE 'QUESTION_STAGES|question-stages|cad-<stage>' && fail "questions section still gates AskUserQuestion on a stage label" || pass "questions section has no stage-label gate"
+printf '%s' "$QUESTIONS" | grep -qF 'Every worker asks the user with `AskUserQuestion`' && pass "questions section tells every worker to use AskUserQuestion" || fail "questions section does not tell every worker to use AskUserQuestion"
 printf '%s' "$QUESTIONS" | grep -qF 'ExitPlanMode` is denied' && pass "questions section says ExitPlanMode is denied" || fail "questions section lost the ExitPlanMode deny"
-BARE=$(printf '%s\n' "$QUESTIONS" | grep -o '[^ ]*question-stages\.sh' | grep -vc '^\$ORCH_ROOT/\|"\$ORCH_ROOT/' )
-[ "$BARE" = 0 ] && pass "every question-stages.sh path starts with \$ORCH_ROOT/" || fail "$BARE bare question-stages.sh mention(s)"
-BLOCK=$(printf '%s\n' "$QUESTIONS" | awk '/^```bash/{f=1;next} f&&/^```/{exit} f')
-QT=$(mktemp -d); QT=$(cd "$QT" && pwd -P)
-git -C "$QT" init -q -b main && git -C "$QT" -c user.email=t@e -c user.name=t commit -q --allow-empty -m s
-mkdir -p "$QT/.claude/worktrees"; git -C "$QT" worktree add -q -b session/w "$QT/.claude/worktrees/w" 2>/dev/null
-echo "$REPO_ROOT" > "$QT/.claude/orchestrator-root"
-OUT=$(cd "$QT/.claude/worktrees/w" && bash -c "$BLOCK")
-[ -n "$OUT" ] && grep -q QUESTION_STAGES "$OUT" 2>/dev/null && pass "the block resolves a path that holds QUESTION_STAGES" || fail "the block did not resolve the list (got '$OUT')"
-rm -f "$QT/.claude/orchestrator-root"
-OUT=$(cd "$QT/.claude/worktrees/w" && bash -c "$BLOCK")
-[ -z "$OUT" ] && pass "with no pointer file the block prints no path" || fail "block printed '$OUT' with no pointer"
-rm -rf "$QT"
 
 VERIFY=$(awk '/^## /{p=(index($0,"cad-verify-p")>0)} p' "$PROMPT")
 [ -n "$VERIFY" ] && pass "has a section keyed on cad-verify-p" || fail "missing a section keyed on cad-verify-p"

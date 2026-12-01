@@ -99,23 +99,17 @@ hold_denied() {
 
 tool_name=$(json_field tool_name) && [[ -n "$tool_name" ]] \
   || hold_denied "the tool name could not be read, so no hold could be set up"
-# D-04: a worker cannot ask the user or leave plan mode on its own, and nobody
-# watches its pane. Deny at once, with no hold and no wait; the message is what the
+# D-04: a worker cannot leave plan mode on its own, and nobody watches its pane.
+# ExitPlanMode is denied at once, with no hold and no wait; the message is what the
 # model reads, so it says what to do instead.
-# Lifted for AskUserQuestion only, and only for a listed stage worker (see
-# lib/question-stages.sh): the app shows its question as a card. The hook prints
-# NOTHING there, never "allow" (that would run the tool with no human answer), so the
-# request reaches the session's stdio prompt. Claude Code 2.1.322 accepts only allow
-# and deny from a PermissionRequest hook, so "ask" is not available. The
-# registration wrapper passes this one empty output through (docs/approval-relay-setup.md).
-# The library is sourced outside LIB_OK: if it is missing the question stays denied.
-source "$LIB_DIR/question-stages.sh" 2>/dev/null
+# AskUserQuestion is lifted for every live worker whatever its label: the app shows
+# its question as a card. The hook prints NOTHING there, never "allow" (that would
+# run the tool with no human answer), so the request reaches the session's stdio
+# prompt. Claude Code 2.1.322 accepts only allow and deny from a PermissionRequest
+# hook, so "ask" is not available. The registration wrapper passes this one empty
+# output through (docs/approval-relay-setup.md).
 case "$tool_name" in
   AskUserQuestion)
-    if declare -F question_stage_allowed >/dev/null && question_stage_allowed "$agent"; then
-      exit 0
-    fi
-    permission_deny "Workers cannot use $tool_name. Send the question or the plan to the orchestrator with SendMessage, and wait for the answer."
     exit 0 ;;
   ExitPlanMode)
     permission_deny "Workers cannot use $tool_name. Send the question or the plan to the orchestrator with SendMessage, and wait for the answer."

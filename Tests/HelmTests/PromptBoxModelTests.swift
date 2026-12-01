@@ -58,7 +58,7 @@ struct PromptBoxModelTests {
         await model.send("/mcp")
         #expect(size() == 0 && !model.sent && model.command == .mcp)
         await model.send("/vim")
-        #expect(size() == 0 && model.message == "/vim is not available in headless sessions")
+        #expect(size() == 0 && model.message == "/vim was removed from Claude Code; Helm's prompt box has no Vim mode")
         await model.send("/agents")
         let lines = try String(contentsOfFile: inbox, encoding: .utf8).split(separator: "\n")
         #expect(lines.count == 1 && model.sent)

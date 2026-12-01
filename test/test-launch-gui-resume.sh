@@ -219,6 +219,108 @@ T list-windows -t "=$FIX_BASE" -F '#{window_name}' 2>/dev/null | grep -qx w1 && 
 [[ "$(cat "$FIX/.claude/orchestrator-session-id" 2>/dev/null)" == "$B" ]] && pass "T4: orchestrator-session-id holds $B" \
     || fail "T4: orchestrator-session-id not updated"
 
+# ---- Phase 1 plan 8: --resume-session-at (claude flag route) ---------------
+C="cccccccc-cccc-cccc-cccc-cccccccccccc"
+AT="dddddddd-dddd-dddd-dddd-dddddddddddd"
+reset_all
+run_launcher --gui-root --resume "$A" --resume-session-at "$AT" --env-file "$ENVFILE"
+for ((i = 0; i < 150; i++)); do [[ "$(stub_count)" -ge 1 ]] && break; sleep 0.1; done
+f="$(ls "$CLAUDELOG"/args.* 2>/dev/null | head -n 1)"
+if [[ "$RC" -eq 0 && -n "$f" && "$(tr '\0' '\n' <"$f" | tail -n 4 | paste -sd' ' -)" == "--resume $A --resume-session-at $AT" ]]; then
+    pass "T5: root --resume-session-at starts claude with both flags in its argv"
+else
+    fail "T5: rc=$RC stderr: $(head -3 "$ERR")"
+fi
+check_rejected_flag() { # name args...
+    local name="$1"; shift
+    reset_all
+    run_launcher "$@"
+    sleep 0.3
+    if [[ "$RC" -ne 0 && -s "$ERR" && "$(stub_count)" == 0 && -z "$(sessions)" ]]; then
+        pass "T5: $name exits non-zero, no claude, no session"
+    else
+        fail "T5: $name rc=$RC claudes=$(stub_count) sessions='$(sessions)' stderr: $(head -2 "$ERR")"
+    fi
+}
+check_rejected_flag "a flag outside the allow-list" --gui-root --resume "$A" --dangerously-skip-permissions --env-file "$ENVFILE"
+check_rejected_flag "a malformed uuid" --gui-root --resume "$A" --resume-session-at "not-a-uuid" --env-file "$ENVFILE"
+check_rejected_flag "a capital-letter uuid" --gui-root --resume "$A" --resume-session-at "DDDDDDDD-dddd-dddd-dddd-dddddddddddd" --env-file "$ENVFILE"
+check_rejected_flag "--resume-session-at with no value" --gui-root --resume "$A" --env-file "$ENVFILE" --resume-session-at
+check_rejected_flag "--resume-session-at with no --resume" --gui-root --resume-session-at "$AT" --env-file "$ENVFILE"
+
+# ---- Phase 1 plan 9: --remote-control and --teleport (claude flag route) ----
+wait_tail() { # n joined: a stub argv whose last n args joined by spaces equal joined
+    local n="$1" want="$2" i f
+    for ((i = 0; i < 150; i++)); do
+        for f in "$CLAUDELOG"/args.*; do
+            [[ -e "$f" ]] || continue
+            [[ "$(tr '\0' '\n' <"$f" | tail -n "$n" | paste -sd' ' -)" == "$want" ]] && return 0
+        done
+        sleep 0.1
+    done
+    return 1
+}
+reset_all
+run_launcher --gui-root --remote-control --env-file "$ENVFILE"
+if [[ "$RC" -eq 0 ]] && wait_tail 1 "--remote-control"; then
+    pass "T6: root --remote-control starts claude with the flag in its argv"
+else
+    fail "T6: --remote-control rc=$RC stderr: $(head -3 "$ERR")"
+fi
+reset_all
+run_launcher --gui-root --teleport abc_123 --env-file "$ENVFILE"
+if [[ "$RC" -eq 0 ]] && wait_tail 2 "--teleport abc_123"; then
+    pass "T6: root --teleport abc_123 starts claude with --teleport abc_123"
+else
+    fail "T6: --teleport rc=$RC stderr: $(head -3 "$ERR")"
+fi
+[[ ! -s "$ROOT_OUT" ]] && pass "T6: a teleport start leaves the out log empty" || fail "T6: out log: $(head -c 300 "$ROOT_OUT")"
+# a running base session: --teleport restarts its dashboard (exit 0), like --resume does
+run_launcher --gui-root --teleport def-456 --env-file "$ENVFILE"
+if [[ "$RC" -eq 0 && "$(last_line)" == "$ROOT_BASE" ]] && wait_tail 2 "--teleport def-456"; then
+    pass "T6: --teleport on a running session restarts the dashboard with the new id"
+else
+    fail "T6: teleport restart rc=$RC stderr: $(head -3 "$ERR")"
+fi
+run_launcher --gui-root --resume "$A" --remote-control --env-file "$ENVFILE"
+if [[ "$RC" -eq 0 ]] && wait_tail 3 "--resume $A --remote-control"; then
+    pass "T6: --resume with --remote-control restarts claude with both"
+else
+    fail "T6: resume + remote-control rc=$RC stderr: $(head -3 "$ERR")"
+fi
+check_rejected_flag "--teleport with a space in the id" --gui-root --teleport "x y" --env-file "$ENVFILE"
+check_rejected_flag "--teleport with a leading dash" --gui-root --teleport -x --env-file "$ENVFILE"
+check_rejected_flag "--teleport with no value" --gui-root --env-file "$ENVFILE" --teleport
+check_rejected_flag "--teleport with --resume" --gui-root --resume "$A" --teleport abc --env-file "$ENVFILE"
+check_rejected_flag "--teleport with --gui-new" --gui-new newproj --github skip --teleport abc --env-file "$ENVFILE"
+check_rejected_flag "--remote-control with --gui-new" --gui-new newproj --github skip --remote-control --env-file "$ENVFILE"
+
+# ---- Phase 1 plan 10: --ide and --chrome (claude flag route) ----
+reset_all
+run_launcher --gui-root --ide --env-file "$ENVFILE"
+if [[ "$RC" -eq 0 ]] && wait_tail 1 "--ide"; then
+    pass "T7: root --ide starts claude with the flag in its argv"
+else
+    fail "T7: --ide rc=$RC stderr: $(head -3 "$ERR")"
+fi
+reset_all
+run_launcher --gui-root --chrome --env-file "$ENVFILE"
+if [[ "$RC" -eq 0 ]] && wait_tail 1 "--chrome"; then
+    pass "T7: root --chrome starts claude with the flag in its argv"
+else
+    fail "T7: --chrome rc=$RC stderr: $(head -3 "$ERR")"
+fi
+reset_all
+run_launcher --gui-root --resume "$A" --remote-control --ide --chrome --env-file "$ENVFILE"
+if [[ "$RC" -eq 0 ]] && wait_tail 5 "--resume $A --remote-control --ide --chrome"; then
+    pass "T7: --resume with --remote-control --ide --chrome keeps the order in argv"
+else
+    fail "T7: all flags rc=$RC stderr: $(head -3 "$ERR")"
+fi
+check_rejected_flag "--ide with --gui-new" --gui-new newproj --github skip --ide --env-file "$ENVFILE"
+check_rejected_flag "--chrome with --gui-new" --gui-new newproj --github skip --chrome --env-file "$ENVFILE"
+check_rejected_flag "an unlisted flag next to --ide" --gui-root --ide --dangerously-skip-permissions --env-file "$ENVFILE"
+
 echo ""
 if [[ "$FAILS" -eq 0 ]]; then echo "ALL PASS"; exit 0; fi
 echo "$FAILS FAILED"
