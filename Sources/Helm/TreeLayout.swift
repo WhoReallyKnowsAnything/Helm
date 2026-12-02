@@ -216,14 +216,6 @@ enum TreeLayout {
         }
     }
 
-    /// The tallest the card stack under a node of `size` may be drawn: what is left of the canvas under the node, never less
-    /// than `minCardsHeight`. A taller stack scrolls inside this height, so its buttons can reach the screen.
-    static func cardsMaxHeight(size: CGSize, canvas: CGSize) -> CGFloat {
-        max(minCardsHeight, canvas.height - size.height - 2 * margin)
-    }
-
-    static let minCardsHeight: CGFloat = 120
-
     /// Keeps the node and the hold cards under it (`cardsHeight`) inside the canvas.
     static func clamp(_ point: CGPoint, to canvas: CGSize, size: CGSize = nodeSize, cardsHeight: CGFloat = 0) -> CGPoint {
         CGPoint(x: min(max(point.x, 0), max(0, canvas.width - size.width)),

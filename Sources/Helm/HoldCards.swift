@@ -16,21 +16,33 @@ struct HoldCards: View {
 
     /// Oldest hold first (D-13). The hold key is the identity, so a card keeps its place when another one goes.
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
+        VStack(alignment: .leading, spacing: Space.sm) {
             ForEach(holds, id: \.key) { hold in
                 let state = card(hold)
+                let note = hold == holds.first ? queueNote : nil
                 ApprovalCard(stateLine: state.stateLine, outcome: state.outcome, text: state.command, title: hold.title) {
-                    if state.showsButtons {
-                        // The pair sits side by side when the card is wide enough, else stacked. A label never wraps.
-                        KitButtonPair {
-                            decideButton("Approve", .allow, hold: hold, enabled: state.enabled && onScreen)
-                            decideButton("Deny", .deny, hold: hold, enabled: state.enabled)
+                    VStack(alignment: .leading, spacing: Space.sm) {
+                        if let note {
+                            Text(note).kitType(.meta).foregroundStyle(Ink.muted)
+                                .reportFrame(ApprovalCard<EmptyView>.queueNoteID)
+                        }
+                        if state.showsButtons {
+                            // The pair sits side by side when the card is wide enough, else stacked. A label never wraps.
+                            KitButtonPair {
+                                decideButton("Approve", .allow, hold: hold, enabled: state.enabled && onScreen)
+                                decideButton("Deny", .deny, hold: hold, enabled: state.enabled)
+                            }
+                            .reportFrame(ApprovalCard<EmptyView>.buttonRowID)
                         }
                     }
                 }
             }
         }
     }
+
+    /// "1 of N" when this card is the first of a stack (D-19). Drawn inside the card above the decision row, so the
+    /// next card's buttons never land under the spot just clicked when the note goes away with the second-to-last card.
+    var queueNote: String? = nil
 
     /// Built from the hold key it is drawn with (D-06). No keyboard shortcut and no default action: with several holds
     /// on screen a shortcut could fire on the wrong one. Focus and the space key are the keyboard path.
@@ -166,6 +178,10 @@ struct ApprovalCard<Decision: View>: View {
     /// Identifiers the render tests use to check Show All sits below the decision buttons.
     static var decisionID: String { "card-decision" }
     static var showAllID: String { "card-showall" }
+    /// The decision buttons alone, without a queue note above them.
+    static var buttonRowID: String { "card-buttons" }
+    /// The "1 of N" note above the decision buttons.
+    static var queueNoteID: String { "card-queue-note" }
 }
 
 /// The frames of the title and the command text in the card text's space. Nothing in the app reads it; a render test

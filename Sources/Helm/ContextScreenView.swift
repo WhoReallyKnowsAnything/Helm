@@ -86,7 +86,7 @@ struct ContextScreenView: View {
             RequestCards(entries: entries, card: requests.card(for:), onAnswer: requests.answer,
                          question: QuestionBinding(requests), stamp: requests.stamp)
         case .workerEnded, .waitingForMerge, .starting:
-            VStack(alignment: .leading, spacing: Space.xs) {
+            VStack(alignment: .leading, spacing: Space.sm) {
                 ForEach(entries) { entry in
                     if let card = ContextCardState.card(for: entry, state: state) {
                         KitHoldCard(stateLine: card.stateLine, outcome: card.outcome) {

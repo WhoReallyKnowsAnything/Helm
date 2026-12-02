@@ -362,13 +362,15 @@ struct ConversationHost: View {
                 .onChange(of: store.subagents.running.count) { _, count in
                     showSubagents = SubagentPanel.isOpen(showSubagents, running: count)
                 }
-                if let limit = store.rateLimit, limit != dismissedLimit {
-                    RateLimitCard(notice: limit, onDismiss: { dismissedLimit = limit })
+                VStack(spacing: Space.sm) {
+                    if let limit = store.rateLimit, limit != dismissedLimit {
+                        RateLimitCard(notice: limit, onDismiss: { dismissedLimit = limit })
+                    }
+                    if case .finished(let text, let status)? = ultrareview.states[store.cwd] {
+                        UltrareviewCard(text: text, status: status, onDismiss: { ultrareview.dismiss(store.cwd) })
+                    }
+                    BtwCard(state: btw.states[store.cwd], onDismiss: { btw.dismiss(store.cwd) })
                 }
-                if case .finished(let text, let status)? = ultrareview.states[store.cwd] {
-                    UltrareviewCard(text: text, status: status, onDismiss: { ultrareview.dismiss(store.cwd) })
-                }
-                BtwCard(state: btw.states[store.cwd], onDismiss: { btw.dismiss(store.cwd) })
                 if let remoteLink {
                     HStack(spacing: Space.sm) {
                         Button("Open \(remoteLink.host() ?? remoteLink.absoluteString)") { SystemWorkspace().open(remoteLink) }.buttonStyle(.kit)

@@ -97,8 +97,8 @@ struct KitButtonPair<Content: View>: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: Space.xs) { content() }
-            VStack(alignment: .leading, spacing: Space.xs) { content() }
+            HStack(spacing: Space.sm) { content() }
+            VStack(alignment: .leading, spacing: Space.sm) { content() }
         }
     }
 }

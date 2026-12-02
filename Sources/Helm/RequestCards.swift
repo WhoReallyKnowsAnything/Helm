@@ -12,6 +12,8 @@ struct RequestCards: View {
     var question = QuestionBinding.none
     /// `RequestStore.stamp`. A changed value makes SwiftUI run the body again.
     var stamp = 0
+    /// "1 of N" when this card is the first of a stack (D-19), drawn above the decision row inside the card.
+    var queueNote: String? = nil
     /// Called for Escape on a focused card (D-08): the bar passes the node's interrupt, the tree passes nil.
     var onEscape: (() -> Void)?
 
@@ -19,29 +21,38 @@ struct RequestCards: View {
     func press(_ entry: RequestStore.Entry, allow: Bool) { onAnswer(entry.key, allow, .denyButton) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
+        let firstKey = entries.first?.key
+        return VStack(alignment: .leading, spacing: Space.sm) {
             ForEach(entries) { entry in
                 let state = card(entry)
+                let note = entry.key == firstKey ? queueNote : nil
                 if question.questions(entry).isEmpty {
-                    permissionCard(entry, state)
+                    permissionCard(entry, state, note: note)
                 } else {
                     QuestionCard(entry: entry, state: state, binding: question,
                                  onDecline: { key in
                                     if let confirm = question.onDecline { confirm(key) } else { onAnswer(key, false, .declineButton) }
-                                 }, onScreen: onScreen, onEscape: onEscape, stamp: stamp)
+                                 }, onScreen: onScreen, onEscape: onEscape, stamp: stamp, queueNote: note)
                 }
             }
         }
     }
 
-    private func permissionCard(_ entry: RequestStore.Entry, _ state: RequestStore.Card) -> some View {
+    private func permissionCard(_ entry: RequestStore.Entry, _ state: RequestStore.Card, note: String?) -> some View {
         let high = question.highlight(entry.key)
         return ApprovalCard(stateLine: state.stateLine, outcome: state.outcome, text: state.command,
                             title: entry.request.title, fullText: entry.request.text) {
-            if state.showsButtons {
-                KitButtonPair {
-                    answerButton(Self.title("Allow", highlighted: high == 0), allow: true, entry: entry, enabled: state.enabled && onScreen)
-                    answerButton(Self.title("Deny", highlighted: high == 1), allow: false, entry: entry, enabled: state.enabled)
+            VStack(alignment: .leading, spacing: Space.sm) {
+                if let note {
+                    Text(note).kitType(.meta).foregroundStyle(Ink.muted)
+                        .reportFrame(ApprovalCard<EmptyView>.queueNoteID)
+                }
+                if state.showsButtons {
+                    KitButtonPair {
+                        answerButton(Self.title("Allow", highlighted: high == 0), allow: true, entry: entry, enabled: state.enabled && onScreen)
+                        answerButton(Self.title("Deny", highlighted: high == 1), allow: false, entry: entry, enabled: state.enabled)
+                    }
+                    .reportFrame(ApprovalCard<EmptyView>.buttonRowID)
                 }
             }
         }

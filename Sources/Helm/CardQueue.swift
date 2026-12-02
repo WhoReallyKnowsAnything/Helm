@@ -1,0 +1,25 @@
+import Foundation
+
+/// One card of a node's stack, in draw order: holds oldest first, then requests oldest first.
+enum StackCard: Equatable {
+    case hold(GateHold)
+    case request(RequestStore.Entry)
+}
+
+/// The one-at-a-time queue of a card stack. The view draws only `first`; the note says where it sits in the stack.
+/// It never sorts: callers pass holds and requests in the order the stores gave them, so a new card appends at the end.
+struct CardQueue<Item> {
+    let items: [Item]
+
+    var first: Item? { items.first }
+    var count: Int { items.count }
+    /// "1 of N" while more cards wait. Nil for one card: there is nothing to count.
+    var note: String? { count > 1 ? "1 of \(count)" : nil }
+}
+
+extension CardQueue where Item == StackCard {
+    /// Holds first (oldest first), then requests (oldest first), as the bar and the tree draw them.
+    init(holds: [GateHold], requests: [RequestStore.Entry]) {
+        self.init(items: holds.map(StackCard.hold) + requests.map(StackCard.request))
+    }
+}

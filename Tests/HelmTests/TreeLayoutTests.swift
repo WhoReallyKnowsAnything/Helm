@@ -392,18 +392,18 @@ struct TreeLayoutTests {
         #expect(TreeLayout.cardsOnScreen(key: "w0", positions: positions, sizes: sizes, cardsHeights: ["w0": 100], canvas: canvas))
     }
 
-    @Test func aCardStackTallerThanTheCanvasIsCappedSoItsButtonsStayOnScreen() {
+    /// One card at a time: the measured height is the one visible card, with no cap. A tall card pushes its node up
+    /// the canvas so the card stays on screen, and a taller one is simply off screen (the tree never scrolls it).
+    @Test func oneVisibleCardHeightDrivesTheOnScreenMath() {
         let s = store()
         let canvas = CGSize(width: 600, height: 500)
         let sizes = TreeLayout.sizes(keys: keys(1), project: "/p/a", in: s)
-        let natural: CGFloat = 1500
-        let cap = TreeLayout.cardsMaxHeight(size: sizes["w0"]!, canvas: canvas)
-        #expect(cap < natural && cap > 0)
-        let shown = ["w0": min(natural, cap)]
+        let natural: CGFloat = 140
+        let shown = ["w0": natural]
         let positions = TreeLayout.resolved(keys: keys(1), project: "/p/a", canvas: canvas, cardsHeights: shown, in: s)
         #expect(TreeLayout.cardsOnScreen(key: "w0", positions: positions, sizes: sizes, cardsHeights: shown, canvas: canvas))
-        // Uncapped, the same stack is off screen.
-        let tall = ["w0": natural]
+        // No cap clamps the card: a card taller than the canvas is not on screen.
+        let tall = ["w0": CGFloat(1500)]
         let uncapped = TreeLayout.resolved(keys: keys(1), project: "/p/a", canvas: canvas, cardsHeights: tall, in: s)
         #expect(!TreeLayout.cardsOnScreen(key: "w0", positions: uncapped, sizes: sizes, cardsHeights: tall, canvas: canvas))
     }

@@ -37,7 +37,7 @@ struct ExecuteScreenView: View {
             RequestCards(entries: entries, card: requests.card(for:), onAnswer: requests.answer,
                          question: QuestionBinding(requests).withTypedAnswers(requests), stamp: requests.stamp)
         case .workerEnded, .waitingForMerge, .starting:
-            VStack(alignment: .leading, spacing: Space.xs) {
+            VStack(alignment: .leading, spacing: Space.sm) {
                 ForEach(entries) { entry in
                     if let card = ContextCardState.card(for: entry, state: cardState) {
                         KitHoldCard(stateLine: card.stateLine, outcome: card.outcome) {

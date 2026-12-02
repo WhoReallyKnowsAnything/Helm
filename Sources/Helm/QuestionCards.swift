@@ -116,6 +116,8 @@ struct QuestionCard: View {
     var onEscape: (() -> Void)?
     /// `RequestStore.stamp`, so a pick redraws a mounted card.
     var stamp = 0
+    /// "1 of N" when this card is the first of a stack (D-19), drawn above the decision row inside the card.
+    var queueNote: String? = nil
 
     /// What a click does. A test calls these without a click.
     func pick(_ question: String, _ label: String) { binding.onPick(entry.key, question, label) }
@@ -141,7 +143,7 @@ struct QuestionCard: View {
         KitHoldCard(stateLine: state.stateLine, outcome: state.outcome) {
             VStack(alignment: .leading, spacing: Space.sm) {
                 ForEach(questions, id: \.text) { question in
-                    VStack(alignment: .leading, spacing: Space.xs) {
+                    VStack(alignment: .leading, spacing: Space.sm) {
                         if let header = question.headerDisplay {
                             Text(header).kitType(.section).foregroundStyle(Ink.text)
                         }
@@ -157,16 +159,23 @@ struct QuestionCard: View {
                 }
             }
         } decision: {
-            if state.showsButtons {
-                KitButtonPair {
-                    Button { send() } label: { Text("Send") }
-                        .buttonStyle(.kit)
-                        .disabled(!(binding.canSend(entry) && onScreen))
-                        .accessibilityLabel("Send answers \(entry.request.toolName)")
-                    Button { decline() } label: { Text(binding.declineArmed(entry.key) ? "Confirm Decline" : "Decline") }
-                        .buttonStyle(.kit)
-                        .disabled(!state.enabled)
-                        .accessibilityLabel("Decline \(entry.request.toolName)")
+            VStack(alignment: .leading, spacing: Space.sm) {
+                if let queueNote {
+                    Text(queueNote).kitType(.meta).foregroundStyle(Ink.muted)
+                        .reportFrame(ApprovalCard<EmptyView>.queueNoteID)
+                }
+                if state.showsButtons {
+                    KitButtonPair {
+                        Button { send() } label: { Text("Send") }
+                            .buttonStyle(.kit)
+                            .disabled(!(binding.canSend(entry) && onScreen))
+                            .accessibilityLabel("Send answers \(entry.request.toolName)")
+                        Button { decline() } label: { Text(binding.declineArmed(entry.key) ? "Confirm Decline" : "Decline") }
+                            .buttonStyle(.kit)
+                            .disabled(!state.enabled)
+                            .accessibilityLabel("Decline \(entry.request.toolName)")
+                    }
+                    .reportFrame(ApprovalCard<EmptyView>.buttonRowID)
                 }
             }
         }
@@ -179,7 +188,7 @@ struct QuestionCard: View {
     func useTyped(_ question: String, _ text: String) { binding.onType?(entry.key, question, text) }
 
     private func typedField(_ question: QuestionInput.Question) -> some View {
-        HStack(spacing: Space.xs) {
+        HStack(spacing: Space.sm) {
             TextField("", text: Binding(get: { typed[question.text] ?? "" }, set: { typed[question.text] = $0 }),
                       prompt: Text("or type your own answer"))
                 .disabled(!state.enabled)

@@ -118,31 +118,30 @@ struct WorkerTreeView: View {
                 }
                 // Siblings of the nodes, not part of nodeView: a node has its own tap, drag and resize gestures. A hold whose
                 // label has no drawn node draws nothing (D-16), because the cards come from the tree's own worker nodes.
-                // The request cards sit in the same stack, after the hold cards, so one measured height covers both.
+                // The holds and the requests of a node share one queue, holds first (oldest), then requests (oldest),
+                // and only the first card is drawn. The measured height is that one card.
                 ForEach(tree.nodes.filter { hasCards($0) }, id: \.key) { node in
-                    let cards = node.kind == .worker ? holds.filter { $0.label == node.key } : []
+                    let queue = CardQueue(holds: node.kind == .worker ? holds.filter { $0.label == node.key } : [],
+                                          requests: requests.filter { $0.nodeKey == node.key })
                     let origin = positions[node.key] ?? .zero
                     let size = sizes[node.key] ?? TreeLayout.nodeSize
                     // Text under a clipped or covered card does not count as shown, so no button arms from it.
                     let onScreen = TreeLayout.cardsOnScreen(key: node.key, positions: positions, sizes: sizes,
                                                             cardsHeights: liveCardHeights(for: tree), canvas: geo.size)
-                    // A stack taller than the canvas scrolls, so its Send button can reach the screen.
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: Space.xs) {
-                            if !cards.isEmpty {
-                                HoldCards(holds: cards, card: card, onDecide: onDecide, onScreen: onScreen)
-                            }
-                            let asked = requests.filter { $0.nodeKey == node.key }
-                            if !asked.isEmpty {
-                                RequestCards(entries: asked, card: requestCard,
-                                             onAnswer: onRequestAnswer, onScreen: onScreen, question: questionBinding, stamp: requestStamp)
-                            }
+                    // One card at a time (D-19). The measured height is this one card, so the tree math moves rows by it.
+                    VStack(alignment: .leading, spacing: Space.sm) {
+                        switch queue.first {
+                        case .hold(let hold)?:
+                            HoldCards(holds: [hold], card: card, onDecide: onDecide, onScreen: onScreen, queueNote: queue.note)
+                        case .request(let request)?:
+                            RequestCards(entries: [request], card: requestCard, onAnswer: onRequestAnswer,
+                                         onScreen: onScreen, question: questionBinding, stamp: requestStamp,
+                                         queueNote: queue.note)
+                        case nil:
+                            EmptyView()
                         }
-                        .frame(width: size.width, alignment: .leading)
                     }
-                    .frame(maxHeight: TreeLayout.cardsMaxHeight(size: size, canvas: geo.size))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: size.width)
+                    .frame(width: size.width, alignment: .leading)
                     .heightReader { cardHeights[node.key] = $0 }
                     .offset(x: origin.x, y: origin.y + size.height) // grid: ok places the cards under their node
                     // After the cards, so it is above them. The card area has no gesture of its own; this drag resizes the node only.

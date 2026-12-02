@@ -203,7 +203,7 @@ struct PlanReviewView: View {
             RequestCards(entries: entries, card: requests.card(for:), onAnswer: requests.answer,
                          question: QuestionBinding(requests), stamp: requests.stamp)
         case .workerEnded, .waitingForMerge, .starting:
-            VStack(alignment: .leading, spacing: Space.xs) {
+            VStack(alignment: .leading, spacing: Space.sm) {
                 ForEach(Array(text.heldCards.enumerated()), id: \.offset) { _, card in
                     KitHoldCard(stateLine: card.stateLine, outcome: card.outcome) {
                         HoldCommandText(text: card.command)

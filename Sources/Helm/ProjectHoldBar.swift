@@ -9,7 +9,24 @@ struct ProjectHoldBar {
         var requests: [RequestStore.Entry] = []
     }
 
+    /// One card of the bar's global queue, with the worker whose section title it draws.
+    struct BarCard: Equatable {
+        let worker: String
+        let card: StackCard
+    }
+
     let entries: [Entry]
+    /// The stores' own order: holds oldest first globally, then requests in session order. `entries` groups and sorts
+    /// by worker for the model, but the queue must not, or a new hold of an earlier-alphabetical worker would jump ahead.
+    private let holdsInOrder: [GateHold]
+    private let requestsInOrder: [RequestStore.Entry]
+
+    /// One queue for the whole bar: holds oldest first, then requests, all workers together. The bar draws only
+    /// `queue.first`, so several workers still show exactly one card (D-19).
+    var queue: CardQueue<BarCard> {
+        CardQueue(items: holdsInOrder.map { BarCard(worker: $0.label, card: .hold($0)) }
+            + requestsInOrder.map { BarCard(worker: $0.nodeKey, card: .request($0)) })
+    }
 
     init?(holds: [GateHold], requests: [RequestStore.Entry] = [], root: Bool) {
         let holds = root ? [] : holds
@@ -19,10 +36,13 @@ struct ProjectHoldBar {
             Entry(worker: worker, holds: holds.filter { $0.label == worker },
                   requests: requests.filter { $0.nodeKey == worker })
         }
+        holdsInOrder = holds
+        requestsInOrder = requests
     }
 }
 
-/// The bounded bar above the pane. It draws the shared cards, so a click decides only the hold or request of its own card.
+/// The bar above the pane. It draws one shared card at a time for the whole project (D-19), so a click decides only
+/// the hold or request of its own card. The stack sizes to its one card: no scroll box and no height cap.
 struct ProjectHoldBarView: View {
     let bar: ProjectHoldBar
     let card: (GateHold) -> HoldStore.Card
@@ -37,26 +57,23 @@ struct ProjectHoldBarView: View {
     var onRequestEscape: ((_ worker: String) -> Void)?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.sm) {
-                ForEach(bar.entries, id: \.worker) { entry in
-                    VStack(alignment: .leading, spacing: Space.xs) {
-                        Text(verbatim: entry.worker).kitType(.section).foregroundStyle(Ink.textSecondary)
-                        if !entry.holds.isEmpty {
-                            HoldCards(holds: entry.holds, card: card, onDecide: onDecide)
-                        }
-                        if !entry.requests.isEmpty {
-                            RequestCards(entries: entry.requests, card: requestCard, onAnswer: onRequestAnswer,
-                                         question: questionBinding, stamp: requestStamp,
-                                         onEscape: onRequestEscape.map { escape in { escape(entry.worker) } })
-                        }
+        let queue = bar.queue
+        return VStack(alignment: .leading, spacing: Space.sm) {
+            if let first = queue.first {
+                VStack(alignment: .leading, spacing: Space.sm) {
+                    Text(verbatim: first.worker).kitType(.section).foregroundStyle(Ink.textSecondary)
+                    switch first.card {
+                    case .hold(let hold):
+                        HoldCards(holds: [hold], card: card, onDecide: onDecide, queueNote: queue.note)
+                    case .request(let request):
+                        RequestCards(entries: [request], card: requestCard, onAnswer: onRequestAnswer,
+                                     question: questionBinding, stamp: requestStamp, queueNote: queue.note,
+                                     onEscape: onRequestEscape.map { escape in { escape(first.worker) } })
                     }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Space.sm)
         }
-        .frame(maxHeight: Metric.opTextMaxHeight * 2)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Space.sm)
     }
 }
