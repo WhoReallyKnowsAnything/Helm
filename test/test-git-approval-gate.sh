@@ -9,6 +9,14 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOOK="$SCRIPT_DIR/../orchestration/hooks/git-approval-gate.sh"
 
+# Stub osascript first on PATH so deadline denials never post real notifications,
+# and drop any ntfy topic so no phone push leaves a test run.
+unset APPROVAL_NTFY_TOPIC_URL
+STUB_BIN="$(mktemp -d)"
+printf '#!/bin/bash\nexit 0\n' > "$STUB_BIN/osascript"
+chmod +x "$STUB_BIN/osascript"
+export PATH="$STUB_BIN:$PATH"
+
 PASS_COUNT=0
 FAIL_COUNT=0
 
@@ -88,7 +96,7 @@ expect blocked 'git commit --no-verify -m x'
 # Cadence >= 4.5 in a Cadence project: its git-guard already asks on gh pr create,
 # so the gate stays out of the way. git push is held everywhere.
 TMP_ROOT=$(mktemp -d)
-trap 'rm -rf "$TMP_ROOT"' EXIT
+trap 'rm -rf "$TMP_ROOT" "$STUB_BIN"' EXIT
 mkdir -p "$TMP_ROOT/proj/.planning" "$TMP_ROOT/proj/sub/deep" "$TMP_ROOT/bare"
 
 GATE_CADENCE_VERSION=4.5.1 expect pass 'gh pr create --title x' "$TMP_ROOT/proj"

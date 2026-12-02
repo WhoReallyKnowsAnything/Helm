@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationDidFinishLaunching(_ notification: Notification) {
         // First: nothing may run an orchestrator script before the runtime copy is current.
         OrchestratorRuntime.syncBundled()
+        ErgoProxyLauncher.start()
         AlertNotifier.center?.delegate = self
         AlertNotifier.requestAuthorization()
     }

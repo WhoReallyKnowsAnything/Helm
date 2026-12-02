@@ -69,8 +69,11 @@ _build_launch_cmd() {
         echo "dispatch-task.sh: worker rules file not built for '$label'; launching without the rules-in-system-prompt setup" >&2
     fi
     # env -u TMUX: see launch-claude.sh -- Claude Code drops to 256-colour with TMUX set
-    local claude_cmd pipeline
-    claude_cmd="env -u TMUX CLAUDE_IN_TMUX=1${env_rules} claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages --model $(_sq_quote "$model")${effort_flag} --permission-mode auto --permission-prompt-tool stdio --name $(_sq_quote "$label") --append-system-prompt-file $(_sq_quote "$script_dir/orchestration/prompts/worker-dependency-awareness.md")${orch_flag}${resume_flag}"
+    local claude_cmd pipeline model_flags=" --model $(_sq_quote "$model")"
+    if [[ "$model" == ergo ]]; then # opt-in; ergo-route.sh owns it (delete the file to remove)
+        source "$script_dir/orchestration/lib/ergo-route.sh" 2>/dev/null && model_flags="$(ergo_launch_flags)" || return 1
+    fi
+    claude_cmd="env -u TMUX CLAUDE_IN_TMUX=1${env_rules} claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages${model_flags}${effort_flag} --permission-mode auto --permission-prompt-tool stdio --name $(_sq_quote "$label") --append-system-prompt-file $(_sq_quote "$script_dir/orchestration/prompts/worker-dependency-awareness.md")${orch_flag}${resume_flag}"
     pipeline="$(tmux_headless_cmd "$inbox" "$out" "$claude_cmd")" || return 1
     printf '%s' "cd $(_sq_quote "$session_dir") && command -v lean-ctx &>/dev/null && lean-ctx session task $(_sq_quote "$label"); claude update >/dev/null 2>&1 || true; ${pipeline}"
 }
@@ -917,8 +920,11 @@ if [[ -z "${_title//[[:space:]]/}" ]]; then
     exit 1
 fi
 
+_ergo_model="" # opt-in model: set only while ergo-route.sh exists
+_ergo_route="$(dirname "${BASH_SOURCE[0]}")/ergo-route.sh"
+if [[ -f "$_ergo_route" ]]; then source "$_ergo_route"; _ergo_model=ergo; ergo_dispatch_check "${DISPATCH_MODEL:-}" || exit 1; fi
 case "${DISPATCH_MODEL:-}" in
-    ""|haiku|sonnet|opus) ;;
+    ""|haiku|sonnet|opus|"$_ergo_model") ;;
     *)
         echo "dispatch-task.sh: invalid DISPATCH_MODEL '${DISPATCH_MODEL}' (expected haiku, sonnet, or opus)" >&2
         exit 1
