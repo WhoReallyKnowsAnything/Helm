@@ -38,6 +38,39 @@ struct RequestSessionsTests {
         #expect(sessions.map(\.nodeKey) == ["/p/a|w1"])
     }
 
+    @Test func anotherProjectsDashboardIsFollowedAndTaggedWithItsFolder() {
+        let state = WorkerState(rows: [], dashboardInboxPath: "/tmp/d.in", dashboardOutPath: "/tmp/d.out")
+        let sessions = RequestSessions.others(["/p/a": state], excluding: "/p/b")
+        #expect(sessions.map(\.nodeKey) == ["/p/a|" + WorkerTree.orchestratorKey])
+        #expect(sessions.map(\.project) == ["/p/a"])
+    }
+
+    @Test func aPendingDashboardRequestInAnotherProjectIsCountedThenClearedWhenAnswered() async throws {
+        let out = try log(ask + "\n")
+        defer { try? FileManager.default.removeItem(atPath: out) }
+        let state = WorkerState(rows: [], dashboardInboxPath: "/tmp/in.jsonl", dashboardOutPath: out)
+        let store = RequestStore()
+        store.setSessions(RequestSessions.others(["/p/a": state], excluding: "/p/b"))
+        try await wait { !store.entries.isEmpty }
+        #expect(store.pendingByProject == ["/p/a": 1])
+        let answer = #"{"type":"control_response","response":{"subtype":"success","request_id":"q1","response":{"behavior":"allow"}}}"#
+        let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: out))
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data((answer + "\n").utf8))
+        try handle.close()
+        try await wait { store.entries.isEmpty }
+        #expect(store.pendingByProject.isEmpty)
+    }
+
+    @Test func theSelectedProjectsLiveRequestsAreCountedForItsOwnRow() async throws {
+        let out = try log(ask + "\n")
+        defer { try? FileManager.default.removeItem(atPath: out) }
+        let store = RequestStore()
+        store.setSessions([.init(nodeKey: WorkerTree.orchestratorKey, outPath: out, inboxPath: "/tmp/in.jsonl", live: true)])
+        try await wait { !store.entries.isEmpty }
+        #expect(store.pendingOwn == 1)
+    }
+
     private func home() throws -> String {
         let dir = NSTemporaryDirectory() + "gui-test-home-" + UUID().uuidString.prefix(8).lowercased()
         try FileManager.default.createDirectory(atPath: dir + "/.claude/sessions/dashboard", withIntermediateDirectories: true)

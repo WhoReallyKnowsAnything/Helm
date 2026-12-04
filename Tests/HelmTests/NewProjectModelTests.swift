@@ -203,13 +203,12 @@ private final class Log: @unchecked Sendable {
         #expect(log.count("ready") == 1)
     }
 
-    @Test func theSameProjectLaunchesNothingAndSelectsOnce() async {
+    @Test func theSameProjectStartsANewSessionInsteadOfSelectingTheOldOne() async {
         let log = Log()
         let model = model(log, firstClaim: .sameProject)
         await model.start(folder: "/tmp/proj")
-        #expect(log.count("launch") == 0)
-        #expect(log.count("capture") == 0)
-        #expect(log.count("select") == 1)
+        #expect(log.all == ["check", "name", "claim", "capture", "launch", "refresh", "ready", "refresh", "select:proj"])
+        #expect(model.startedBase == "proj")
         #expect(model.reason == nil)
     }
 
@@ -231,12 +230,13 @@ private final class Log: @unchecked Sendable {
         #expect(model.startedBase == "proj")
     }
 
-    @Test func aRunningRootSessionIsSelectedNotLaunchedAgain() async {
+    @Test func aRunningRootSessionStartsANewRootSession() async {
         let log = Log()
         let model = model(log, firstClaim: .sameProject)
         await model.startRoot()
-        #expect(log.count("launchRoot") == 0)
-        #expect(log.all.last == "select:proj")
+        #expect(log.all == ["name", "claim", "capture", "launchRoot", "refresh", "ready", "refresh", "select:proj"])
+        #expect(model.startedBase == "proj")
+        #expect(model.reason == nil)
     }
 
     @Test func aRootLaunchFailureShowsTheReason() async {

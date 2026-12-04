@@ -32,8 +32,8 @@ struct NewProjectView: View {
             baseName: { try ProjectSession.baseName(for: $0) },
             claim: { base, folder in try ProjectSession.claim(base: base, folder: folder) },
             capture: { EnvironmentCapture.fileText(try EnvironmentCapture.capture()) },
-            launch: { folder, envText in try ProjectLauncher.launch(folder: folder, envText: envText) },
-            launchRoot: { envText in try ProjectLauncher.launchRoot(envText: envText) },
+            launch: { folder, envText in try ProjectLauncher.launch(folder: folder, envText: envText, newConversation: true) },
+            launchRoot: { envText in try ProjectLauncher.launchRoot(envText: envText, newConversation: true) },
             createProject: { name, github, envText in
                 try ProjectLauncher.newProject(name: name, github: github, envText: envText)
             },

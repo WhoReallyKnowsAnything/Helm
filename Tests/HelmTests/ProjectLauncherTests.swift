@@ -317,4 +317,34 @@ struct ProjectLauncherTests {
             try ProjectLauncher.launch(folder: try folder(), envText: "PATH=/bin\n", launcher: launcher)
         }
     }
+
+    // Opening a project from Select project / Root session always starts a new
+    // empty conversation: the opt-in `--new-conversation` flag.
+    @Test func newConversationGoesBeforeTheEnvFileInBothModes() throws {
+        let (rootLauncher, rootRec) = try stub(tail: "echo root; exit 0")
+        _ = try ProjectLauncher.launchRoot(envText: "PATH=/bin\n", newConversation: true, launcher: rootLauncher)
+        let argv = read(rootRec, "argv").split(separator: "\n").map(String.init)
+        #expect(Array(argv.prefix(3)) == ["--gui-root", "--new-conversation", "--env-file"])
+
+        let (launcher, rec) = try stub(tail: "echo s; exit 0")
+        let dir = try folder()
+        _ = try ProjectLauncher.launch(folder: dir, envText: "PATH=/bin\n", newConversation: true, launcher: launcher)
+        #expect(read(rec, "argv").hasPrefix("--gui-folder\n\(dir)\n--new-conversation\n--env-file\n"))
+    }
+
+    @Test func aNewConversationWithAResumeIdThrowsAndStartsNothing() throws {
+        let (launcher, rec) = try stub(tail: "echo s; exit 0")
+        #expect(throws: LaunchFailure.self) {
+            try ProjectLauncher.launchRoot(
+                envText: "PATH=/bin\n", resumeId: "00000000-0000-0000-0000-000000000001", newConversation: true, launcher: launcher)
+        }
+        #expect(!FileManager.default.fileExists(atPath: rec + "/argv"))
+    }
+
+    @Test func exitThreeWithANewConversationIsAFailure() throws {
+        let (launcher, _) = try stub(tail: "echo again; exit 3")
+        #expect(throws: LaunchFailure.self) {
+            try ProjectLauncher.launch(folder: try folder(), envText: "PATH=/bin\n", newConversation: true, launcher: launcher)
+        }
+    }
 }

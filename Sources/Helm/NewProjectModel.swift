@@ -115,14 +115,13 @@ final class NewProjectModel: ObservableObject {
     func cancelInit() { initOffer = nil }
 
     /// D-10, before anything is captured or launched, and before an init is offered. True when the name is free.
-    /// The same project does not launch: its running row is selected instead. Anything else stops with a reason.
+    /// The same project launches too: the open path starts a new conversation (never the old one). Anything else stops.
     private func nameIsFree(_ folder: String) async throws -> Bool {
         let baseName = self.baseName, claim = self.claim
         let base = try await off { try baseName(folder) }
         let found = try await off { try claim(base, folder) }
         switch found {
-        case .free: return true
-        case .sameProject: await selectWhenListed(base)
+        case .free, .sameProject: return true
         case .inUse: reason = "Cannot start: " + (found.inUseText ?? "")
         }
         return false

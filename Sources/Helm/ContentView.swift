@@ -413,6 +413,7 @@ struct ContentView: View {
         for window in store.snapshot.windows where window.name == "dashboard" {
             if let n = pending[window.path] { counts[window.session, default: 0] += n }
         }
+        if let selection, requests.pendingOwn > 0 { counts[selection, default: 0] += requests.pendingOwn }
         return counts
     }
 

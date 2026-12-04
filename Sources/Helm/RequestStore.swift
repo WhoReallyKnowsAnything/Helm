@@ -180,6 +180,9 @@ final class RequestStore: ObservableObject {
         entries.reduce(into: [:]) { if !$1.project.isEmpty { $0[$1.project, default: 0] += 1 } }
     }
 
+    /// Live open requests of the selected project, for its own sidebar row.
+    var pendingOwn: Int { currentEntries.filter(\.live).count }
+
     func card(for entry: Entry) -> Card {
         let outcome = outcomes[entry.key]
         let shows = entry.live && outcome?.final != true

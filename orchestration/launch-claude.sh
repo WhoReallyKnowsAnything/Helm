@@ -38,6 +38,12 @@ set +o posix
 # gets the conversation's user and assistant records (stream-json shape) and one
 # result line. A running base session is not reused: only its dashboard pane
 # restarts (exit 0), and its other windows keep running.
+# --new-conversation (with --gui-root or --gui-folder only, never with --resume,
+# --fork-id, --resume-session-at or --teleport) is the app's open path: every
+# launch starts a NEW empty conversation, so it ignores a stored session id and
+# never takes the exit-3 reuse branch. A running base session keeps its windows,
+# but its dashboard pane restarts on a fresh --session-id (exit 0) and the out log
+# and inbox are emptied. The old transcript stays on disk for /resume.
 # --fork-id <uuid> (with --resume only) makes that restart a fork: claude runs
 # `--resume <id> --fork-session --session-id <uuid>`, the out log is seeded with the
 # parent's records under <uuid> as session_id, and --gui-folder stores <uuid> in
@@ -246,13 +252,14 @@ create_notion_project_row() {
 GUI_MODE=false
 _gui_folder="" _gui_env="" _gui_folder_set=false _gui_env_set=false _gui_root=false
 _gui_new="" _gui_github="" _gui_new_set=false _gui_resume="" _gui_resume_set=false _resume_id=""
-_gui_fork="" _gui_fork_set=false _fork_id=""
+_gui_fork="" _gui_fork_set=false _fork_id="" _fresh_id=""
 # claude flags the app may pass (Phase 1 plan 8): the allow-list is this option set; any other `--option` in GUI mode exits 1
 _gui_at="" _gui_at_set=false _at_id="" _gui_unknown=""
 # Phase 1 plan 9: --remote-control (no value) and --teleport <id> join the same allow-list
 _gui_rc_set=false _gui_tp="" _gui_tp_set=false _tp_id=""
 # Phase 1 plan 10: --ide and --chrome (no value) join the same allow-list
 _gui_ide_set=false _gui_chrome_set=false
+_gui_new_conversation=false
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --gui-root) _gui_root=true ;;
@@ -266,12 +273,13 @@ while [[ $# -gt 0 ]]; do
         --remote-control) _gui_rc_set=true ;;
         --ide) _gui_ide_set=true ;;
         --chrome) _gui_chrome_set=true ;;
+        --new-conversation) _gui_new_conversation=true ;;
         --teleport) _gui_tp_set=true; _gui_tp="${2-}"; [[ $# -gt 1 ]] && shift ;;
         --*) _gui_unknown="$1" ;;
     esac
     shift
 done
-if [[ "$_gui_folder_set" == true || "$_gui_env_set" == true || "$_gui_root" == true || "$_gui_new_set" == true || "$_gui_resume_set" == true || "$_gui_fork_set" == true || "$_gui_at_set" == true || "$_gui_rc_set" == true || "$_gui_tp_set" == true ]]; then
+if [[ "$_gui_folder_set" == true || "$_gui_env_set" == true || "$_gui_root" == true || "$_gui_new_set" == true || "$_gui_resume_set" == true || "$_gui_fork_set" == true || "$_gui_at_set" == true || "$_gui_rc_set" == true || "$_gui_tp_set" == true || "$_gui_new_conversation" == true ]]; then
     GUI_MODE=true
     _gui_fail() { echo "Error: $1" >&2; exit 1; }
     if [[ "$_gui_new_set" == true ]]; then
@@ -324,6 +332,11 @@ if [[ "$_gui_folder_set" == true || "$_gui_env_set" == true || "$_gui_root" == t
     fi
     if [[ "$_gui_ide_set" == true || "$_gui_chrome_set" == true ]]; then
         [[ "$_gui_new_set" == false ]] || _gui_fail "--ide and --chrome are valid with --gui-root or --gui-folder only"
+    fi
+    if [[ "$_gui_new_conversation" == true ]]; then
+        [[ "$_gui_new_set" == false && "$_gui_resume_set" == false && "$_gui_fork_set" == false \
+            && "$_gui_at_set" == false && "$_gui_tp_set" == false ]] \
+            || _gui_fail "--new-conversation is valid with --gui-root or --gui-folder only, and not with --resume"
     fi
     if [[ "$_gui_tp_set" == true ]]; then
         [[ "$_gui_new_set" == false && "$_gui_resume_set" == false && "$_gui_at_set" == false ]] \
@@ -524,6 +537,10 @@ _state_root="$TARGET_DIR"
 if [[ "$GUI_MODE" == true ]] && _gui_common="$(command git -C "$TARGET_DIR" rev-parse --git-common-dir 2>/dev/null)"; then
     _state_root="$(cd "$TARGET_DIR" && cd "$_gui_common/.." && pwd)"
 fi
+# --new-conversation: the id of the fresh conversation, generated before any state write.
+if [[ "$_gui_new_conversation" == true ]]; then
+    _fresh_id="$(uuidgen | tr 'A-Z' 'a-z')"
+fi
 
 # Initialize state store once per invocation (D-02/D-03 guarded by ORCHESTRATION_MODE)
 if [[ "$ORCHESTRATION_MODE" == true ]]; then
@@ -588,7 +605,11 @@ if [[ "$ORCHESTRATION_MODE" == true ]]; then
         _sid="$(cat "$_sid_file" 2>/dev/null)"
         _slug="$(cd "$TARGET_DIR" && pwd -P | sed 's/[^A-Za-z0-9]/-/g')"
         # fork: the copy's transcript does not exist yet, so the stored-id check would replace the id
-        if [[ -n "$_fork_id" ]]; then
+        if [[ -n "$_fresh_id" ]]; then
+            # --new-conversation: ignore the stored id, pin a new one, and seed like a first launch.
+            echo "$_fresh_id" > "$_sid_file" || { echo "Error: could not write $_sid_file" >&2; exit 1; }
+            CONV_ARG="--session-id $_fresh_id"
+        elif [[ -n "$_fork_id" ]]; then
             SEED_PROMPT=""
         elif [[ "$_sid" =~ ^[0-9a-f-]{36}$ && -s "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$_slug/$_sid.jsonl" ]]; then
             CONV_ARG="--resume $_sid"
@@ -601,6 +622,8 @@ if [[ "$ORCHESTRATION_MODE" == true ]]; then
     fi
 fi
 [[ "$ROOT_MODE" == true && -n "$_resume_id" ]] && CONV_ARG="--resume $_resume_id"
+# --new-conversation: fresh id for root/solo, and the orchestration branch above pins the same id.
+[[ -n "$_fresh_id" ]] && CONV_ARG="--session-id $_fresh_id"
 # fork: the argv the `branch` entry of spike-verdicts.json records
 [[ -n "$_fork_id" ]] && CONV_ARG="--resume $_resume_id --fork-session --session-id $_fork_id"
 [[ -n "$_at_id" ]] && CONV_ARG="$CONV_ARG --resume-session-at $_at_id"
@@ -696,6 +719,38 @@ _resume_reset() {
     : > "$_sf_out" && : > "$_sf_inbox" && { [[ -z "$_resume_seed" ]] || printf '%s\n' "$_resume_seed" >> "$_sf_out"; } \
         || { echo "Error: could not reset the session files in $_sf_dir" >&2; exit 1; }
 }
+# --new-conversation on a running base: stop only the dashboard claude, empty the
+# log and inbox, and start a fresh conversation in the same pane. Other windows
+# (workers) keep running. The transcript of the old conversation stays on disk.
+_new_conversation_restart_dashboard() {
+    local pane="=$BASE_SESSION:=dashboard" old i
+    old="$(tmux display-message -p -t "$pane" '#{pane_pid}' 2>/dev/null)"
+    [[ "$old" =~ ^[0-9]+$ ]] || _gui_fail "tmux session '$BASE_SESSION' has no dashboard window"
+    tmux respawn-pane -k -t "$pane" 'exec sleep 2147483647' 2>/dev/null \
+        || _gui_fail "could not stop the dashboard pane of '$BASE_SESSION'"
+    for ((i = 0; i < 100; i++)); do kill -0 -- "-$old" 2>/dev/null || break; sleep 0.1; done
+    kill -0 -- "-$old" 2>/dev/null && _gui_fail "the old dashboard claude did not stop (process group $old)"
+    session_files_create "$_state_root" dashboard \
+        || _gui_fail "could not create session files in $_sf_dir"
+    _resume_reset
+    # Same seed as a first launch (a new conversation, not the old one).
+    if [[ -n "$SEED_PROMPT" ]]; then
+        source "$SCRIPT_DIR/lib/stream-json.sh" \
+            && stream_json_user_line "$SEED_PROMPT" >> "$_sf_inbox" \
+            || _gui_fail "could not write the seed prompt to $_sf_inbox"
+    fi
+    _write_tmp_claude
+    local text rec
+    text="respawn-pane -k -t $(_tmux_dq "$pane") -c $(_tmux_dq "${TARGET_DIR//#/##}")"
+    while IFS= read -r -d '' rec; do
+        [[ "${rec%%=*}" =~ ^ITERM_[A-Za-z0-9_]*$ ]] || text="$text -e $(_tmux_dq "$rec")"
+    done < <(env_file_records "$_gui_env")
+    text="$text -e CLAUDE_GUI=1 $(_tmux_dq "bash '$TMP_CLAUDE'")"
+    printf '%s\n' "$text" | (_tmux_client "$(type -P tmux)" "$_gui_env" "${TMUX_TMPDIR+x}" "${TMUX_TMPDIR-}" "${ORCH_TMUX_SOCKET-}") 2>/dev/null \
+        || { rm -f "$TMP_CLAUDE"; _gui_fail "could not restart the dashboard pane of '$BASE_SESSION'"; }
+    echo "  Started a new conversation in tmux session '$BASE_SESSION'"
+    _gui_restarted=true
+}
 # --resume on a running base session: restart only its dashboard pane. A placeholder
 # replaces the old pipeline first, so the old claude is gone before the reset, and
 # the new tail starts after it. Other windows keep running.
@@ -731,7 +786,9 @@ declare -F session_files_paths >/dev/null || source "$SCRIPT_DIR/lib/session-sta
 { read -r _sf_dir; read -r _sf_inbox; read -r _sf_out; } < <(session_files_paths "$_state_root" dashboard) \
     || { echo "Error: could not resolve session file paths" >&2; exit 1; }
 if tmux has-session -t "=$BASE_SESSION" 2>/dev/null; then
-    if [[ -n "$_resume_id" || -n "$_tp_id" ]]; then
+    if [[ -n "$_fresh_id" ]]; then
+        _new_conversation_restart_dashboard
+    elif [[ -n "$_resume_id" || -n "$_tp_id" ]]; then
         _resume_restart_dashboard
     else
         echo "  Reusing existing tmux session '$BASE_SESSION'"
@@ -741,7 +798,7 @@ else
     # New base session: claude is not running, so the inbox can be emptied (D-09)
     session_files_create "$_state_root" dashboard && session_files_empty_inbox "$_state_root" dashboard \
         || { echo "Error: could not create session files in $_sf_dir" >&2; exit 1; }
-    [[ -n "$_resume_id" || -n "$_tp_id" ]] && _resume_reset
+    [[ -n "$_resume_id" || -n "$_tp_id" || -n "$_fresh_id" ]] && _resume_reset
     # Seed (D-07): first inbox line of a new conversation only; --resume leaves SEED_PROMPT empty
     if [[ -n "$SEED_PROMPT" ]]; then
         source "$SCRIPT_DIR/lib/stream-json.sh" \

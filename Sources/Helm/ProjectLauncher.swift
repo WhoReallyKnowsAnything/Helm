@@ -30,20 +30,25 @@ enum ProjectLauncher {
     static let launcherPath = OrchestratorPaths.orchestratorRepo + "/orchestration/launch-claude.sh"
 
     static func launch(
-        folder: String, envText: String, resumeId: String? = nil, forkId: String? = nil, resumeAt: String? = nil, claudeFlags: [String] = [],
+        folder: String, envText: String, resumeId: String? = nil, forkId: String? = nil, resumeAt: String? = nil,
+        claudeFlags: [String] = [], newConversation: Bool = false,
         launcher: String = launcherPath, timeout: TimeInterval = 60
     ) throws -> LaunchResult {
-        try run(flags: ["--gui-folder", folder] + (try startFlags(resumeId, forkId, resumeAt, claudeFlags)), workingFolder: folder, envText: envText,
-                launcher: launcher, timeout: timeout, resuming: resumeId != nil || claudeFlags.contains(teleportFlag))
+        try run(
+            flags: ["--gui-folder", folder] + (try startFlags(resumeId, forkId, resumeAt, claudeFlags, newConversation)),
+            workingFolder: folder, envText: envText, launcher: launcher, timeout: timeout,
+            resuming: resumeId != nil || claudeFlags.contains(teleportFlag), startingNew: newConversation)
     }
 
     /// A plain solo session in the home folder: no orchestration, the default model (`--gui-root`).
     static func launchRoot(
         envText: String, resumeId: String? = nil, forkId: String? = nil, resumeAt: String? = nil, claudeFlags: [String] = [],
-        launcher: String = launcherPath, timeout: TimeInterval = 60
+        newConversation: Bool = false, launcher: String = launcherPath, timeout: TimeInterval = 60
     ) throws -> LaunchResult {
-        try run(flags: ["--gui-root"] + (try startFlags(resumeId, forkId, resumeAt, claudeFlags)), workingFolder: NSHomeDirectory(), envText: envText,
-                launcher: launcher, timeout: timeout, resuming: resumeId != nil || claudeFlags.contains(teleportFlag))
+        try run(
+            flags: ["--gui-root"] + (try startFlags(resumeId, forkId, resumeAt, claudeFlags, newConversation)),
+            workingFolder: NSHomeDirectory(), envText: envText, launcher: launcher, timeout: timeout,
+            resuming: resumeId != nil || claudeFlags.contains(teleportFlag), startingNew: newConversation)
     }
 
     static let teleportFlag = "--teleport"
@@ -70,9 +75,17 @@ enum ProjectLauncher {
     }
 
     /// The resume flags, then the claude flags. A teleport starts its own conversation, so it excludes a resume id.
-    private static func startFlags(_ id: String?, _ forkId: String?, _ resumeAt: String?, _ claudeFlags: [String]) throws -> [String] {
+    private static func startFlags(
+        _ id: String?, _ forkId: String?, _ resumeAt: String?, _ claudeFlags: [String], _ newConversation: Bool
+    ) throws -> [String] {
         let extra = try claudeFlagArguments(claudeFlags)
         if id != nil, extra.contains(teleportFlag) { throw LaunchFailure(reason: "A teleport starts its own conversation, so it cannot resume one") }
+        if newConversation {
+            guard id == nil, forkId == nil, resumeAt == nil, !extra.contains(teleportFlag) else {
+                throw LaunchFailure(reason: "A new conversation cannot resume, fork or teleport another one")
+            }
+            return ["--new-conversation"] + extra
+        }
         return try resumeFlags(id, forkId, resumeAt) + extra
     }
 
@@ -103,7 +116,7 @@ enum ProjectLauncher {
     /// `creating` is the project name of a `--gui-new` call: it maps exit 4, and reads the folder and warnings.
     private static func run(
         flags: [String], workingFolder: String, envText: String, launcher: String, timeout: TimeInterval,
-        creating: String? = nil, resuming: Bool = false
+        creating: String? = nil, resuming: Bool = false, startingNew: Bool = false
     ) throws -> LaunchResult {
         let fm = FileManager.default
         let dir = NSTemporaryDirectory() + "orchestrator-gui-env-\(UUID().uuidString)"
@@ -128,6 +141,7 @@ enum ProjectLauncher {
         if let creating, result.status == 4 { throw ProjectExists(name: creating) }
         // A launcher without --resume support only reuses the running session, so exit 3 means nothing restarted.
         if resuming, result.status == 3 { throw LaunchFailure(reason: "The launcher did not restart the session (exit 3).\n" + output) }
+        if startingNew, result.status == 3 { throw LaunchFailure(reason: "The launcher reused the old conversation instead of starting a new one.\n" + output) }
         guard result.status == 0 || result.status == 3 else {
             let stderr = result.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
             let stdout = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
