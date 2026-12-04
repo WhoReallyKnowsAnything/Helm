@@ -348,7 +348,7 @@ struct ConversationParser: Equatable {
             if !turnRunning { turnStartedAt = Self.date(object["timestamp"]) }
             finishStream(); turnHadText = false; turnRunning = true
             let text = typed.joined(separator: "\n")
-            if let relayed = Self.crossSession(text) {
+            if let relayed = Self.crossSession(text) ?? Self.taskNotification(text) {
                 append(.status(id: nextId("x"), text: relayed))
             } else {
                 append(.user(id: nextId("u"), text: Self.skillLine(text)))
@@ -371,6 +371,24 @@ struct ConversationParser: Equatable {
               let nameClose = text.range(of: "\"", range: nameOpen.upperBound..<headEnd.lowerBound) else { return nil }
         let body = text[headEnd.upperBound..<close.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
         return "from \(text[nameOpen.upperBound..<nameClose.lowerBound]): \(body)"
+    }
+
+    /// `<summary> · N tools · 5m 14s` for a message that is only a `<task-notification>` block (summary, else status, else nil).
+    static func taskNotification(_ raw: String) -> String? {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.hasPrefix("<task-notification>"), text.hasSuffix("</task-notification>") else { return nil }
+        func tag(_ name: String) -> String? {
+            guard let open = text.range(of: "<\(name)>"), let close = text.range(of: "</\(name)>", range: open.upperBound..<text.endIndex) else { return nil }
+            let inner = text[open.upperBound..<close.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+            return inner.isEmpty ? nil : inner
+        }
+        guard var line = tag("summary") ?? tag("status") else { return nil }
+        if let tools = tag("tool_uses").flatMap(Int.init) { line += " · \(tools) tool\(tools == 1 ? "" : "s")" }
+        if let ms = tag("duration_ms").flatMap(Int.init) {
+            let seconds = ms / 1000
+            line += " · " + (seconds >= 60 ? "\(seconds / 60)m \(seconds % 60)s" : "\(seconds)s")
+        }
+        return line
     }
 
     /// `from subagent <id>: <report>` for a tag-first `<agent-message from="id">` hand-back; drops the harness frame line and the report's 2-space indent.

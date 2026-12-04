@@ -187,8 +187,10 @@ final class RequestStore: ObservableObject {
         let outcome = outcomes[entry.key]
         let shows = entry.live && outcome?.final != true
         let enabled = shows && !running.contains(entry.key)
+        // Buttons say what the card waits for, so a card that shows them draws no state line above them.
+        let line = entry.live ? entry.request.reason : "session ended"
         return Card(
-            command: entry.request.shown, stateLine: entry.live ? entry.request.reason : "session ended",
+            command: entry.request.shown, stateLine: shows ? nil : line,
             outcome: outcome?.text, showsButtons: shows, enabled: enabled)
     }
 

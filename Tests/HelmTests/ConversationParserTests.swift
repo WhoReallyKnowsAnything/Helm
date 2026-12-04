@@ -64,6 +64,40 @@ struct ConversationParserTests {
         #expect(ConversationParser.crossSession("see <cross-session-message from=\"x\" from-name=\"p\">b</cross-session-message>") == nil)
     }
 
+    private let notification = "<task-notification>\n<task-id>abc</task-id>\n<status>completed</status>\n<summary>Agent \"Widen card gap\" finished</summary>\n<usage><total_tokens>9000</total_tokens><tool_uses>25</tool_uses><duration_ms>314000</duration_ms></usage>\n</task-notification>"
+
+    @Test func aWholeMessageTaskNotificationReadsAsOneCompactLine() {
+        #expect(ConversationParser.taskNotification(notification) == "Agent \"Widen card gap\" finished · 25 tools · 5m 14s")
+        #expect(ConversationParser.taskNotification("<task-notification><summary>Done</summary><usage><tool_uses>1</tool_uses><duration_ms>42000</duration_ms></usage></task-notification>") == "Done · 1 tool · 42s")
+    }
+
+    @Test func aTaskNotificationWithoutSummaryOrUsageFallsBackSafely() {
+        #expect(ConversationParser.taskNotification("<task-notification><summary>Done</summary></task-notification>") == "Done")
+        #expect(ConversationParser.taskNotification("<task-notification><status>failed</status></task-notification>") == "failed")
+        #expect(ConversationParser.taskNotification("<task-notification>junk</task-notification>") == nil)
+        #expect(ConversationParser.taskNotification("<task-notification><summary>Done</summary><usage><tool_uses>x</tool_uses></usage>") == nil)
+    }
+
+    @Test func aTaskNotificationMentionedInsideTextStaysAUserRow() {
+        #expect(ConversationParser.taskNotification("what is a " + notification + " block?") == nil)
+        var parser = ConversationParser()
+        parser.feed(#"{"type":"user","isReplay":true,"message":{"content":"explain <task-notification>"}}"#)
+        guard case .user(_, let text) = parser.items[0] else { Issue.record("not a user row"); return }
+        #expect(text == "explain <task-notification>")
+        parser.feed(#"{"type":"user","isReplay":true,"message":{"content":"<task-notification><summary>Done</summary></task-notification>"}}"#)
+        guard case .status(_, let line) = parser.items[1] else { Issue.record("not a status row"); return }
+        #expect(line == "Done")
+    }
+
+    @Test func aReplayedTaskNotificationWithOriginDrawsOneCompactLine() {
+        let body = "<task-notification>\\n<task-id>abc</task-id>\\n<status>completed</status>\\n<summary>Agent \\\"Widen card gap\\\" finished</summary>\\n<note>A note.</note>\\n<result>Report delivered as a message.\\n</result>\\n<usage><subagent_tokens>57059</subagent_tokens><tool_uses>25</tool_uses><duration_ms>314404</duration_ms></usage>\\n</task-notification>"
+        var parser = ConversationParser()
+        parser.feed(#"{"type":"user","message":{"role":"user","content":"\#(body)"},"session_id":"s1","parent_tool_use_id":null,"uuid":"u1","timestamp":"2026-12-04T21:41:25.251Z","isReplay":true,"origin":{"kind":"task-notification","producer":"session-task","runId":"r1"}}"#)
+        #expect(parser.items.count == 1)
+        guard case .status(_, let line)? = parser.items.first else { Issue.record("not a status row: \(parser.items)"); return }
+        #expect(line == "Agent \"Widen card gap\" finished · 25 tools · 5m 14s")
+    }
+
     @Test func theTurnStartIsTheFirstUserLinesTimestampUntilTheResultClearsIt() {
         let user = { (ts: String) in #"{"type":"user","isReplay":true,"timestamp":"\#(ts)","message":{"content":"hi"}}"# }
         var parser = ConversationParser()

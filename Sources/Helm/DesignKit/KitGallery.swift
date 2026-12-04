@@ -92,8 +92,8 @@ struct KitGallery: View {
         KitPart("Dot grid") { _ in
             KitDotGrid().background(Ink.background).frame(width: Space.xxxl * 12, height: Space.xxxl * 4)
         },
-        KitPart("Hold card") { _ in holdCard(stateLine: "waiting for your decision", outcome: nil, buttonsOff: false, buttons: true) },
-        KitPart("Hold card, deciding") { _ in holdCard(stateLine: "waiting for your decision", outcome: nil, buttonsOff: true, buttons: true) },
+        KitPart("Hold card") { _ in holdCard(stateLine: nil, outcome: nil, buttonsOff: false, buttons: true) },
+        KitPart("Hold card, deciding") { _ in holdCard(stateLine: nil, outcome: nil, buttonsOff: true, buttons: true) },
         KitPart("Hold card, decided") { _ in holdCard(stateLine: nil, outcome: "Approved", buttonsOff: false, buttons: false) },
         KitPart("Sheet frame") { _ in sheetFrames(failure: nil, progress: nil) },
         KitPart("Sheet frame, failure line") { _ in sheetFrames(failure: "The branch is not up to date with main.", progress: nil) },

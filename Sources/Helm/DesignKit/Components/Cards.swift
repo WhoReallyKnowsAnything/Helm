@@ -71,7 +71,7 @@ struct KitHoldCard<Command: View, Decision: View>: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Metric.corner)
         VStack(alignment: .leading, spacing: Space.xs) {
-            command
+            command.padding(.bottom, Space.xs)
             if let stateLine {
                 Text(stateLine).kitType(.meta).foregroundStyle(Ink.muted)
             }

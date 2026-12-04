@@ -366,6 +366,7 @@ enum TranscriptText {
                 let font = fontFor(type, strong: intent.contains(.stronglyEmphasized), italic: intent.contains(.emphasized))
                 var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: colour]
                 if intent.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+                if intent.contains(.stronglyEmphasized), !intent.contains(.code) { attributes[.foregroundColor] = accent }
                 if let link = run.link {
                     attributes[.link] = link
                     attributes[.foregroundColor] = accent
@@ -600,6 +601,8 @@ struct TranscriptTextView: NSViewRepresentable {
         storage.beginEditing()
         storage.replaceCharacters(in: NSRange(location: start, length: storage.length - start), with: tail)
         storage.endEditing()
+        // A replaced row is laid out in full, so its block never draws from a half-laid-out range (a row cut at its table).
+        textView.layoutManager?.ensureLayout(forCharacterRange: NSRange(location: start, length: storage.length - start))
         let location = min(selection.location, storage.length)
         textView.setSelectedRange(NSRange(location: location, length: min(selection.length, storage.length - location)))
         if pin { scroll.scrollToBottom() }

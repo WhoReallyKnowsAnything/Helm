@@ -43,7 +43,8 @@ struct RequestStoreTests {
         let entry = try #require(store.entries.first)
         #expect(entry.key == "request:a:r1")
         #expect(store.card(for: entry).command.hasPrefix("Bash "))
-        #expect(store.card(for: entry).stateLine == "why")
+        // A card with decision buttons draws no state line above them, even when the request carries a reason.
+        #expect(store.card(for: entry).showsButtons && store.card(for: entry).stateLine == nil)
 
         #expect(store.card(for: entry).enabled)
         store.answer(entry.key, allow: true)
@@ -94,6 +95,20 @@ struct RequestStoreTests {
         let card = store.card(for: try #require(store.entries.first))
         #expect(!card.showsButtons && !card.enabled)
         #expect(card.stateLine == "session ended")
+    }
+
+    @Test func aCardKeepsItsReasonOnlyWhenItShowsNoButtons() async throws {
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let a = node(dir, "a", log: request + "\n")
+        let store = RequestStore()
+        store.setSessions([a.session])
+        try await wait { store.entries.count == 1 }
+        let entry = try #require(store.entries.first)
+        store.answer(entry.key, allow: true)
+        try await wait { store.card(for: entry).outcome != nil }
+        let decided = store.card(for: entry)
+        #expect(!decided.showsButtons && decided.stateLine == "why")
     }
 
     private func questionLog() throws -> String {
