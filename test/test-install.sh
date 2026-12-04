@@ -82,7 +82,11 @@ bash "$INSTALL" >/dev/null 2>&1
 [ "$(hashes)" = "$H1" ] && pass "second run leaves wrappers and plist byte-identical" || fail "second run changed wrappers or plist"
 [ "$(shasum "$S")" = "$S1" ] && pass "second run leaves settings byte-identical" || fail "second run changed settings"
 LINES=$(grep -c . "$LOG")
-{ [ "$LINES" -eq 4 ] && sed -n '1p;3p' "$LOG" | grep -q "^bootout gui/[0-9]* $PL\$" && sed -n '2p;4p' "$LOG" | grep -q "^bootstrap gui/[0-9]* $PL\$"; } \
+# Each run: bootout+bootstrap of the blocked-sweep plist, then of the cache-ping plist (44c15110).
+PING="${PL%blocked-sweep.plist}cache-ping.plist"
+{ [ "$LINES" -eq 8 ] \
+  && sed -n '1p;5p' "$LOG" | grep -q "^bootout gui/[0-9]* $PL\$" && sed -n '2p;6p' "$LOG" | grep -q "^bootstrap gui/[0-9]* $PL\$" \
+  && sed -n '3p;7p' "$LOG" | grep -q "^bootout gui/[0-9]* $PING\$" && sed -n '4p;8p' "$LOG" | grep -q "^bootstrap gui/[0-9]* $PING\$"; } \
   && pass "launchctl got bootout then bootstrap with the plist path" || fail "launchctl log wrong: $(cat "$LOG")"
 
 # --- settings content ---

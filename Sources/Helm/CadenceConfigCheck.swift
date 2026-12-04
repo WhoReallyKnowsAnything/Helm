@@ -59,7 +59,22 @@ struct CadenceConfigCheck: Equatable {
         if first.status != 0, !first.stdout.contains("\"ok\"") {
             return .failure(.init(reason: "Cadence config failed (exit \(first.status)): \(first.stderr.prefix(200))"))
         }
-        return parse(first.stdout, retry: { get(ownKeys).stdout })
+        var result = parse(first.stdout, retry: { get(ownKeys).stdout })
+        if case .success(var check) = result {
+            let git = ProcessRunner.run(
+                "/usr/bin/git", ["config", "--local", "--get", "cadence.publishForVerification"],
+                environment: ["PATH": OrchestratorPaths.searchPath, "HOME": NSHomeDirectory()],
+                workingFolder: project, timeout: timeoutSeconds)
+            if let warning = publishWarning(gitOutput: git.stdout) { check.warnings.append(warning) }
+            result = .success(check)
+        }
+        return result
+    }
+
+    /// `/cad-verify` can push through `git-publish.mjs verify-publish` when this key is `true`. The approval gate cannot see that subprocess.
+    static func publishWarning(gitOutput: String) -> String? {
+        gitOutput.trimmingCharacters(in: .whitespacesAndNewlines) == "true"
+            ? "cadence.publishForVerification is true: verify pushes go around Helm's approval gate." : nil
     }
 
     /// A project with no `roles` block makes the 9-key call fail on a role key alone: `retry` asks for the 7 keys, and the reviewer shows "unknown".

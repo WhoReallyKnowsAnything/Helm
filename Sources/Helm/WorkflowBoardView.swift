@@ -24,6 +24,7 @@ struct WorkflowBoardView: View {
     var agileState: WorkflowOverlay.State?
     var onAgile: (String) -> Void = { _ in }
     @State private var brief = ""
+    @State private var question = ""
     @State private var overriding = false
     @State private var reason = ""
     @State private var collapsed = false
@@ -117,6 +118,18 @@ struct WorkflowBoardView: View {
                         Button { onOpenExecute(row.n) } label: { Text("Open Execute") }.buttonStyle(.kit)
                     }
                     ForEach(split.onRows[row.n] ?? [], id: \.label) { chipButton($0) }
+                }
+            }
+            if let spike = board.chips.first(where: { $0.skill == WorkflowDispatch.spikeSkill }) {
+                HStack(spacing: Space.sm) {
+                    Button {
+                        var typed = spike
+                        typed.argument = question.trimmingCharacters(in: .whitespacesAndNewlines)
+                        onChip(typed)
+                    } label: { Text("cad-spike") }
+                        .buttonStyle(.kit).disabled(panel?.chipsOff != nil || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .help([spike.rule, panel?.utilityText].compactMap { $0 }.joined(separator: " | "))
+                    TextField("Spike question", text: $question).textFieldStyle(.roundedBorder)
                 }
             }
             if let held, !overlays.values.contains(where: { $0.label == held && $0.state == .dead }) { clearButton(held) }

@@ -589,6 +589,114 @@ else
     fail "unknown session not refused (exit $EXIT_CODE); output: $OUTPUT"
 fi
 
+# --- Cadence run record survives worktree removal (audit F1) ------------------
+# Before the worktree goes, its .planning/records trace and reads files are folded into
+# main's. The files are ignored (like the real records/.gitignore), so nothing is committed.
+# seed_records label: ignore the records dir fixture-wide, put 4 files in the worktree
+ts_line() { printf '{"corr":"1","phase":"1","ts":"%s","family":"lifecycle","event":"%s"}\n' "$1" "$2"; }
+seed_records() {
+    echo ".planning/records/" >> "$(git -C "$FX_MAIN" rev-parse --path-format=absolute --git-path info/exclude)"
+    mkdir -p "$FX_WT/.planning/records"
+    ts_line 2026-12-01T10:00:00.000Z w_trace > "$FX_WT/.planning/records/trace.jsonl"
+    ts_line 2026-11-30T10:00:00.000Z w_trace1 > "$FX_WT/.planning/records/trace.1.jsonl"
+    echo '{"ts":"2026-12-01T10:00:01.000Z","tool":"Read","agent":"w_reads"}' > "$FX_WT/.planning/records/reads.jsonl"
+    echo '{"ts":"2026-11-30T10:00:01.000Z","tool":"Read","agent":"w_reads1"}' > "$FX_WT/.planning/records/reads.1.jsonl"
+}
+records_folded() { # all 4 worker markers are in main's records
+    local d="$FX_MAIN/.planning/records"
+    grep -q w_trace "$d/trace.jsonl" 2>/dev/null && grep -q w_trace1 "$d/trace.1.jsonl" 2>/dev/null \
+        && grep -q w_reads "$d/reads.jsonl" 2>/dev/null && grep -q w_reads1 "$d/reads.1.jsonl" 2>/dev/null
+}
+
+LABEL16="test-records-teardown"
+new_fixture "$LABEL16" no-session
+seed_records
+mkdir -p "$FX_MAIN/.planning/records"
+ts_line 2026-11-19T10:00:00.000Z m_old > "$FX_MAIN/.planning/records/trace.jsonl"
+squash_merge "$LABEL16"
+HEAD_BEFORE=$(git -C "$FX_MAIN" rev-parse HEAD)
+OUTPUT=$(run_teardown_cmd "$LABEL16" "")
+EXIT_CODE=$?
+if [[ $EXIT_CODE -eq 0 ]] && [[ ! -d "$FX_WT" ]] && records_folded \
+    && grep -q m_old "$FX_MAIN/.planning/records/trace.jsonl" \
+    && [[ "$(git -C "$FX_MAIN" rev-parse HEAD)" == "$HEAD_BEFORE" ]] \
+    && [[ -z "$(git -C "$FX_MAIN" status --porcelain -- .planning)" ]]; then
+    pass "--teardown folds the worktree's trace and reads files into main, commits nothing"
+else
+    fail "--teardown records fold (exit $EXIT_CODE); output: $OUTPUT; trace: $(cat "$FX_MAIN/.planning/records/trace.jsonl" 2>&1)"
+fi
+
+LABEL17="test-records-kill"
+new_fixture "$LABEL17"
+seed_records
+squash_merge "$LABEL17"
+run_kill_cmd "$LABEL17" ""
+if [[ ! -d "$FX_WT" ]] && records_folded && [[ -z "$(git -C "$FX_MAIN" status --porcelain -- .planning)" ]]; then
+    pass "--kill folds the worktree's trace and reads files into main, worktree still removed"
+else
+    fail "--kill records fold: worktree gone=$([[ ! -d "$FX_WT" ]] && echo y || echo n) folded=$(records_folded && echo y || echo n)"
+fi
+
+# Not a Cadence worktree (no .planning): silent, main gains nothing
+LABEL18="test-records-no-planning"
+new_fixture "$LABEL18" no-session
+squash_merge "$LABEL18"
+OUTPUT=$(run_teardown_cmd "$LABEL18" "")
+EXIT_CODE=$?
+if [[ $EXIT_CODE -eq 0 ]] && [[ ! -d "$FX_WT" ]] && [[ ! -e "$FX_MAIN/.planning" ]] \
+    && ! echo "$OUTPUT" | grep -qi "run record\|could not keep"; then
+    pass "worktree without .planning tears down silently, main gains no records"
+else
+    fail "no-.planning teardown (exit $EXIT_CODE); output: $OUTPUT"
+fi
+
+# .planning but no records files: same as today, no error, no files created
+LABEL19="test-records-empty"
+new_fixture "$LABEL19" no-session
+mkdir -p "$FX_WT/.planning/records"
+squash_merge "$LABEL19"
+OUTPUT=$(run_teardown_cmd "$LABEL19" "")
+EXIT_CODE=$?
+if [[ $EXIT_CODE -eq 0 ]] && [[ ! -d "$FX_WT" ]] && [[ -z "$(ls "$FX_MAIN/.planning/records" 2>/dev/null)" ]] \
+    && ! echo "$OUTPUT" | grep -qi "run record\|could not keep"; then
+    pass "worktree with no records files tears down silently, main gains no files"
+else
+    fail "empty-records teardown (exit $EXIT_CODE); output: $OUTPUT"
+fi
+
+# Ordering: a worker event older than main's newest cycle_boundary lands before it
+LABEL20="test-records-order"
+new_fixture "$LABEL20" no-session
+seed_records
+mkdir -p "$FX_MAIN/.planning/records"
+{ ts_line 2026-11-19T10:00:00.000Z m_a; ts_line 2026-12-02T10:00:00.000Z cycle_boundary; ts_line 2026-12-03T10:00:00.000Z m_b; } \
+    > "$FX_MAIN/.planning/records/trace.jsonl"
+squash_merge "$LABEL20"
+run_teardown_cmd "$LABEL20" "" >/dev/null
+T="$FX_MAIN/.planning/records/trace.jsonl"
+if [[ "$(grep -n -e w_trace -e cycle_boundary -e m_b "$T" | sed 's/.*"event":"\([a-z_]*\)".*/\1/' | tr '\n' ' ')" == "w_trace cycle_boundary m_b " ]] \
+    && [[ "$(wc -l < "$T" | tr -d ' ')" == 4 ]]; then
+    pass "worker events older than a cycle_boundary are merged before it, not appended after"
+else
+    fail "trace order wrong: $(cat "$T")"
+fi
+
+# A copy error logs 1 line and never blocks the teardown (records dir in main is a file)
+LABEL21="test-records-copy-error"
+new_fixture "$LABEL21" no-session
+seed_records
+mkdir -p "$FX_MAIN/.planning"
+echo "not a dir" > "$FX_MAIN/.planning/records"
+squash_merge "$LABEL21"
+OUTPUT=$(run_teardown_cmd "$LABEL21" "")
+EXIT_CODE=$?
+if [[ $EXIT_CODE -eq 0 ]] && [[ ! -d "$FX_WT" ]] && ! branch_exists "session/$LABEL21" \
+    && [[ "$(echo "$OUTPUT" | grep -c "could not keep")" == 1 ]]; then
+    pass "a records copy error warns once and the teardown still completes"
+else
+    fail "copy-error teardown (exit $EXIT_CODE); output: $OUTPUT"
+fi
+
 echo ""
 echo "Results: $PASS_COUNT passed, $FAIL_COUNT failed"
 [[ $FAIL_COUNT -eq 0 ]]

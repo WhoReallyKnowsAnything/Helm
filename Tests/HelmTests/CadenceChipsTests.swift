@@ -44,6 +44,36 @@ final class CadenceChipsTests: XCTestCase {
         XCTAssertEqual(result[0].rule, "cad-executor: 33 checkpoint return(s) - plans may exceed one context")
     }
 
+    func testMapChipFollowsCodeMapSetting() {
+        func make(_ codeMap: Bool, agile: Bool = false) -> [CadenceChip] {
+            CadenceChips.make(rows: [], next: nil, drift: 0, suggest: [], decisions: [:], reviewerModel: nil,
+                              reviewerEffort: nil, agile: agile, codeMap: codeMap)
+        }
+        XCTAssertEqual(make(true).map(\.skill), ["/cadence:cad-map"])
+        XCTAssertEqual(make(true).map(\.label), ["cad-map"])
+        XCTAssertTrue(make(false).isEmpty)
+        XCTAssertTrue(make(true, agile: true).isEmpty)
+        XCTAssertTrue(chips().isEmpty)
+    }
+
+    func testDocsVerifyAndSpikeChipsFollowTheirFlags() {
+        func make(docs: Bool, spike: Bool) -> [CadenceChip] {
+            CadenceChips.make(rows: [], next: nil, drift: 0, suggest: [], decisions: [:], reviewerModel: nil,
+                              reviewerEffort: nil, docsVerify: docs, spike: spike)
+        }
+        XCTAssertEqual(make(docs: true, spike: true).map(\.label), ["cad-docs-verify", "cad-spike"])
+        XCTAssertEqual(make(docs: true, spike: false).map(\.label), ["cad-docs-verify"])
+        XCTAssertEqual(make(docs: false, spike: true).map(\.label), ["cad-spike"])
+        XCTAssertNil(make(docs: false, spike: true)[0].argument)
+        XCTAssertTrue(make(docs: false, spike: false).isEmpty)
+    }
+
+    func testSpikeChipLeavesTheMenuForItsOwnField() {
+        let spike = CadenceChip(skill: "/cadence:cad-spike", phase: nil, rule: "r")
+        let docs = CadenceChip(skill: "/cadence:cad-docs-verify", phase: nil, rule: "r")
+        XCTAssertEqual(WorkflowBoardRows.splitChips([spike, docs], rows: []).menu.map(\.label), ["cad-docs-verify"])
+    }
+
     func testHealthNeedsDrift() {
         XCTAssertTrue(chips(drift: 0).isEmpty)
         XCTAssertEqual(chips(drift: 1).map(\.skill), ["/cadence:cad-health"])

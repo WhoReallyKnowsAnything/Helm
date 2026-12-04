@@ -41,6 +41,8 @@ struct RunRecordText: Equatable {
     static let olderCycleNote = "A phase number can include an older cycle's phase with the same number."
 
     var scopeLine: String?
+    /// F10: what the reviews did. nil when the scope holds no review events.
+    var reviewsLine: String?
     var roles: [RoleRow] = []
     var tweaks: [Tweak] = []
     var receipts: [String] = []
@@ -81,7 +83,11 @@ struct RunRecordText: Equatable {
         let receipts = suggest.receipts.map { "\($0.subject): \($0.evidence)" }
         let empty = suggest.tweaks.isEmpty
             ? (suggest.eventsRead == 0 ? "no events in scope" : "\(suggest.eventsRead) events read, none cleared the floors") : nil
-        return RunRecordText(scopeLine: scope.joined(separator: "  |  "), roles: roles, tweaks: tweaks,
+        let reviewsLine = render.reviews.map { r in
+            "reviews: \(r.adjudications) adjudications (raised \(r.raised), survivors \(r.survivors), downgraded \(r.downgraded), refuted \(r.refuted))"
+                + "  |  \(r.gatePasses) gate\(r.gatePasses == 1 ? "" : "s") passed  |  \(r.riskChecks) risk checks"
+        }
+        return RunRecordText(scopeLine: scope.joined(separator: "  |  "), reviewsLine: reviewsLine, roles: roles, tweaks: tweaks,
                              receipts: receipts, emptyLine: empty)
     }
 }

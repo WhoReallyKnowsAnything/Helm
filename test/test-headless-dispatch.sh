@@ -106,14 +106,21 @@ sql() { sqlite3 "$DB" "$1"; }
 # Expected strings were captured from the dispatch-task.sh that existed before
 # the builder (stub tmux logging the new-window command); @DIR@ is the worktree,
 # @ROOT@ the checkout holding orchestration/.
-EXPECT_DEFAULT="cd '@DIR@' && command -v lean-ctx &>/dev/null && lean-ctx session task '@LABEL@'; claude update >/dev/null 2>&1 || true; tail -n +1 -f '@INBOX@' | { env -u TMUX CLAUDE_IN_TMUX=1 claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages --model 'sonnet[1m]' --permission-mode auto --permission-prompt-tool stdio --name '@LABEL@' --append-system-prompt-file '@ROOT@/orchestration/prompts/worker-dependency-awareness.md'@ORCH@ >> '@OUT@'; kill 0; }"
-EXPECT_OPUS="cd '@DIR@' && command -v lean-ctx &>/dev/null && lean-ctx session task '@LABEL@'; claude update >/dev/null 2>&1 || true; tail -n +1 -f '@INBOX@' | { env -u TMUX CLAUDE_IN_TMUX=1 claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages --model 'opus' --effort 'high' --permission-mode auto --permission-prompt-tool stdio --name '@LABEL@' --append-system-prompt-file '@ROOT@/orchestration/prompts/worker-dependency-awareness.md'@ORCH@ >> '@OUT@'; kill 0; }"
+EXPECT_DEFAULT="cd '@DIR@' && command -v lean-ctx &>/dev/null && lean-ctx session task '@LABEL@'; claude update >/dev/null 2>&1 || true; tail -n +1 -f '@INBOX@' | { env -u TMUX CLAUDE_IN_TMUX=1 CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages --model 'sonnet[1m]' --permission-mode auto --permission-prompt-tool stdio --name '@LABEL@' --append-system-prompt-file '@ROOT@/orchestration/prompts/worker-dependency-awareness.md'@ORCH@ >> '@OUT@'; kill 0; }"
+EXPECT_OPUS="cd '@DIR@' && command -v lean-ctx &>/dev/null && lean-ctx session task '@LABEL@'; claude update >/dev/null 2>&1 || true; tail -n +1 -f '@INBOX@' | { env -u TMUX CLAUDE_IN_TMUX=1 CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages --model 'opus' --effort 'high' --permission-mode auto --permission-prompt-tool stdio --name '@LABEL@' --append-system-prompt-file '@ROOT@/orchestration/prompts/worker-dependency-awareness.md'@ORCH@ >> '@OUT@'; kill 0; }"
 source "$REPO_DIR/orchestration/lib/tmux-session.sh" 2>/dev/null
 # The worker is told its orchestrator's roster name (dashboard-<project>).
-orch_flag() { printf " --append-system-prompt 'Your orchestrator session name in the peer roster is: %s. Use exactly this name as the SendMessage target for the orchestrator. Never use the bare name dashboard.'" "$(orch_session_name "$TMP_MAIN")"; }
-expect() { # template label
+orch_flag() { printf " --append-system-prompt \"\$(cat '%s/.claude/worker-rules.md')\"" "$TMP_MAIN"; }
+# The extracted builder (resume test below) cannot find worker-rules.sh, so it launches the legacy way.
+orch_flag_legacy() { printf " --append-system-prompt 'Your orchestrator session name in the peer roster is: %s. Use exactly this name as the SendMessage target for the orchestrator. Never use the bare name dashboard.'" "$(orch_session_name "$TMP_MAIN")"; }
+expect() { # template label ; ORCH_LEGACY=1 expects the legacy launch
     local s="$1"
-    s="${s//@ORCH@/$(orch_flag)}"
+    if [ -n "${ORCH_LEGACY:-}" ]; then
+        s="${s//@ORCH@/$(orch_flag_legacy)}"
+        s="${s// CLAUDE_CODE_DISABLE_CLAUDE_MDS=1/}"
+    else
+        s="${s//@ORCH@/$(orch_flag)}"
+    fi
     s="${s//@DIR@/$TMP_MAIN/.claude/worktrees/$2}"
     s="${s//@LABEL@/$2}"
     s="${s//@INBOX@/$TMP_MAIN/.claude/sessions/$2/inbox.jsonl}"
@@ -159,10 +166,10 @@ EXTRACTED_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 source "$REPO_DIR/orchestration/lib/tmux-session.sh" 2>/dev/null
 SF="$TMP_MAIN/.claude/sessions/hl-r"
 ORCH="$(orch_session_name "$TMP_MAIN")"
-PLAIN_CMD="$(_build_launch_cmd hl-r "$DEF_DIR" 'sonnet[1m]' '' "$SF/inbox.jsonl" "$SF/out.jsonl")"
-BASE_CMD="$(_build_launch_cmd hl-r "$DEF_DIR" 'sonnet[1m]' '' "$SF/inbox.jsonl" "$SF/out.jsonl" '' "$ORCH")"
-RESUME_CMD="$(_build_launch_cmd hl-r "$DEF_DIR" 'sonnet[1m]' '' "$SF/inbox.jsonl" "$SF/out.jsonl" 'abc-123_DEF' "$ORCH")"
-EXPECT_BASE="$(REPO_DIR="$EXTRACTED_ROOT"; expect "$EXPECT_DEFAULT" hl-r)"
+PLAIN_CMD="$(PROJECT_ROOT="$TMP_MAIN" _build_launch_cmd hl-r "$DEF_DIR" 'sonnet[1m]' '' "$SF/inbox.jsonl" "$SF/out.jsonl")"
+BASE_CMD="$(PROJECT_ROOT="$TMP_MAIN" _build_launch_cmd hl-r "$DEF_DIR" 'sonnet[1m]' '' "$SF/inbox.jsonl" "$SF/out.jsonl" '' "$ORCH")"
+RESUME_CMD="$(PROJECT_ROOT="$TMP_MAIN" _build_launch_cmd hl-r "$DEF_DIR" 'sonnet[1m]' '' "$SF/inbox.jsonl" "$SF/out.jsonl" 'abc-123_DEF' "$ORCH")"
+EXPECT_BASE="$(REPO_DIR="$EXTRACTED_ROOT"; ORCH_LEGACY=1; expect "$EXPECT_DEFAULT" hl-r)"
 # Quotes go through variables: bash 3.2 (macOS /bin/bash) keeps the backslash of \' inside ${var/pat/rep}.
 SQ="'"; RESUME_FROM=" >> $SQ"; RESUME_TO=" --resume ${SQ}abc-123_DEF${SQ} >> $SQ"
 EXPECT_RESUME="${EXPECT_BASE%%"$RESUME_FROM"*}${RESUME_TO}${EXPECT_BASE#*"$RESUME_FROM"}"

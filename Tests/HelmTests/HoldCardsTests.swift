@@ -114,25 +114,47 @@ struct HoldCardsTests {
 
     private static let longOp = "Bash: " + String(repeating: "git push origin main --force-with-lease ", count: 30)
 
-    private func expectShowAllBelowDecision(_ view: some View) throws {
-        let found = CardFrames.frames(view)
-        let decision = try #require(found[ApprovalCard<EmptyView>.decisionID])
-        let showAll = try #require(found[ApprovalCard<EmptyView>.showAllID])
-        #expect(showAll.height > 0 && showAll.height < decision.height, "Show All \(showAll) is not smaller than the buttons \(decision)")
-        #expect(showAll.minY >= decision.maxY + Space.md - 0.5, "Show All \(showAll) has no gap under the buttons \(decision)")
+    @Test func noShowAllOrShowLessControlRemains() throws {
+        let text = try source("HoldCards.swift")
+        #expect(!text.contains("ShowAllButton"))
+        #expect(!text.contains("Show All"))
+        #expect(!text.contains("Show Less"))
+        #expect(!text.contains("showAllID"))
+        #expect(!text.contains("card-showall"))
     }
 
-    @Test func aHoldCardsShowAllSitsBelowItsDecisionButtons() throws {
-        let hold = GateHold(id: "h5", label: "bravo", hash: String(repeating: "a", count: 64), epoch: 100, state: .live, command: Self.longOp)
-        try expectShowAllBelowDecision(HoldCards(
-            holds: [hold], card: { HoldStore.Card(command: $0.command, stateLine: nil, outcome: nil, showsButtons: true, enabled: true) },
-            onDecide: { _, _ in }))
+    @Test func aTapOnTheCommandLineExpandsAndCollapsesIt() throws {
+        let model = CardExpansion()
+        #expect(!model.expanded)
+        HoldCommandText.toggle(model)
+        #expect(model.expanded)
+        HoldCommandText.toggle(model)
+        #expect(!model.expanded)
     }
 
-    @Test func aPermissionCardsShowAllSitsBelowItsDecisionButtons() throws {
-        try expectShowAllBelowDecision(ApprovalCard(text: "Bash: ls", fullText: Self.longOp) {
-            KitButtonPair { Button("Allow") {}.buttonStyle(.kit); Button("Deny") {}.buttonStyle(.kit) }
-        })
+    @Test func theCommandLineIsTheToggleButtonForVoiceOverAndThePointer() throws {
+        let text = try source("HoldCards.swift")
+        #expect(text.contains(".pointerStyle(.link)"))
+        #expect(text.contains(#".accessibilityLabel(expanded ? "Collapse command" : "Expand command")"#))
+    }
+
+    @Test func aCutLineShowsTheShortTextAndTheExpandedLineShowsTheWholeOp() throws {
+        let model = CardExpansion()
+        let short = HoldCommandText(text: "Bash: git push", fullText: Self.longOp, model: model)
+        let closed = CardFrames.frames(short)
+        #expect(closed[HoldCommandText.commandID] != nil)
+        model.expanded = true
+        let open = CardFrames.frames(short)
+        #expect(open[HoldCommandText.commandID] == nil)
+    }
+
+    @Test func aLineThatFitsStaysPlainTextAndTakesNoTap() throws {
+        let model = CardExpansion()
+        let text = try source("HoldCards.swift")
+        #expect(text.contains("if isCut {"))
+        let frames = CardFrames.frames(HoldCommandText(text: "Bash: ls", model: model))
+        #expect(frames[HoldCommandText.commandID] != nil)
+        #expect(!model.expanded)
     }
 
     /// Source scan, in the style of `NoApprovePathTests`: one view builds the buttons and calls `onDecide`.

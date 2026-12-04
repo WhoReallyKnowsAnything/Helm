@@ -95,6 +95,40 @@ final class WorkflowDispatchTests: XCTestCase {
         }
     }
 
+    func testMapChipIsBareWithLabelAndSentLine() throws {
+        XCTAssertEqual(try chip("/cadence:cad-map").get(), "Cadence stage: skill=/cadence:cad-map model=sonnet effort=none")
+        XCTAssertEqual(WorkflowDispatch.label(skill: "/cadence:cad-map", phase: nil), "cad-map")
+        for (phase, arg) in [("2", nil), (nil, "x")] as [(String?, String?)] {
+            guard case .failure(.badChip) = chip("/cadence:cad-map", phase, arg) else { return XCTFail("accepted \(String(describing: phase)) \(String(describing: arg))") }
+        }
+    }
+
+    func testDocsVerifyChipIsBareWithLabelAndSentLine() throws {
+        XCTAssertEqual(try chip("/cadence:cad-docs-verify").get(),
+                       "Cadence stage: skill=/cadence:cad-docs-verify model=sonnet effort=none")
+        XCTAssertEqual(WorkflowDispatch.label(skill: "/cadence:cad-docs-verify", phase: nil), "cad-docs-verify")
+        for (phase, arg) in [("2", nil), (nil, "x")] as [(String?, String?)] {
+            guard case .failure(.badChip) = chip("/cadence:cad-docs-verify", phase, arg) else { return XCTFail("accepted \(String(describing: phase)) \(String(describing: arg))") }
+        }
+    }
+
+    func testSpikeChipTakesOneQuestionAndNoPhase() throws {
+        XCTAssertEqual(try chip("/cadence:cad-spike", nil, "Can SwiftUI host a PTY view?").get(),
+                       "Cadence stage: skill=/cadence:cad-spike arg=Can SwiftUI host a PTY view? model=sonnet effort=none")
+        XCTAssertEqual(WorkflowDispatch.label(skill: "/cadence:cad-spike", phase: nil), "cad-spike")
+        guard case .failure(.badChip) = chip("/cadence:cad-spike") else { return XCTFail("no question accepted") }
+        guard case .failure(.badChip) = chip("/cadence:cad-spike", "2", "q") else { return XCTFail("phase accepted") }
+    }
+
+    func testSpikeQuestionRefusals() throws {
+        let bad = ["", "line one\nline two", "tab\there", "--global", "does --force work", "ok --", String(repeating: "q", count: 301)]
+        for arg in bad {
+            guard case .failure = chip("/cadence:cad-spike", nil, arg) else { return XCTFail("accepted: \(arg)") }
+        }
+        XCTAssertNotNil(try? chip("/cadence:cad-spike", nil, String(repeating: "q", count: 300)).get())
+        XCTAssertNotNil(try? chip("/cadence:cad-spike", nil, "a-b -c x--y").get())
+    }
+
     func testChipShapesAndUnlistedSkills() throws {
         XCTAssertEqual(try chip("/cadence:cad-coverage", "3").get(),
                        "Cadence stage: skill=/cadence:cad-coverage phase=3 model=sonnet effort=none")

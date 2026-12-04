@@ -730,6 +730,7 @@ if [[ "$1" == "--kill" ]]; then
     if branch_is_merged "$PROJECT_ROOT" HEAD "$_kill_branch" \
         && [[ -z "$(command git -C "$_kill_worktree" status --porcelain 2>/dev/null)" ]]; then
         # Merged into HEAD (incl. squash-merged PRs) with no uncommitted changes -- nothing to lose
+        source "$SCRIPT_DIR/orchestration/lib/trace-fold.sh" 2>/dev/null && fold_worker_records "$_kill_worktree" "$PROJECT_ROOT"
         command git -C "$PROJECT_ROOT" worktree remove --force "$_kill_worktree" 2>/dev/null || true
         command git -C "$PROJECT_ROOT" branch -D "$_kill_branch" 2>/dev/null || true
         delete_remote_branch "$PROJECT_ROOT" "$_kill_branch"

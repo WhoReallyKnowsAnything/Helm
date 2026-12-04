@@ -16,7 +16,8 @@ struct CadenceChip: Equatable {
 /// The chip rules as pure functions of the board state. No state is kept, so a chip stays while its rule holds.
 enum CadenceChips {
     static func make(rows: [WorkflowBoard.Row], next: WorkflowGates.Next?, drift: Int, suggest: [CadenceSuggest.Entry],
-                     decisions: [String: Int], reviewerModel: String?, reviewerEffort: String?, agile: Bool = false) -> [CadenceChip] {
+                     decisions: [String: Int], reviewerModel: String?, reviewerEffort: String?, agile: Bool = false,
+                     codeMap: Bool = false, docsVerify: Bool = false, spike: Bool = false) -> [CadenceChip] {
         let reviewer = "cad-reviewer: \(reviewerModel ?? "unknown") / \(reviewerEffort ?? "unknown")"
         var chips: [CadenceChip] = []
         for row in rows {
@@ -47,6 +48,16 @@ enum CadenceChips {
         }
         if !agile, next?.stage == .milestone {
             chips.append(CadenceChip(skill: "/cadence:cad-audit", phase: nil, rule: "board rule: the next stage is milestone"))
+        }
+        if !agile, codeMap {
+            chips.append(CadenceChip(skill: "/cadence:cad-map", phase: nil, rule: "board rule: planning.code_map is on"))
+        }
+        if docsVerify {
+            chips.append(CadenceChip(skill: "/cadence:cad-docs-verify", phase: nil, rule: "board rule: reports docs claims as accurate, stale or unverifiable"))
+        }
+        // The question is typed on the board, so this chip has no argument until a press.
+        if spike {
+            chips.append(CadenceChip(skill: WorkflowDispatch.spikeSkill, phase: nil, rule: "board rule: resolves one unknown with a time-boxed experiment"))
         }
         return chips
     }

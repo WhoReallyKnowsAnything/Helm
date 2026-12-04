@@ -74,11 +74,15 @@ enum WorkflowDispatch {
     }
 
     /// What a chip row takes. A row is data: the shape picks the check, no per-skill branch.
-    enum Shape { case bare, phase, decisionReview, config }
+    enum Shape { case bare, phase, decisionReview, config, spike }
 
-    /// The 7 chip rows (D-05). Nothing outside this table can be sent by a chip or a config fix.
+    static let spikeSkill = "/cadence:cad-spike"
+    static let spikeMaxLength = 300
+
+    /// The 10 chip rows (D-05). Nothing outside this table can be sent by a chip or a config fix.
     static let chipTable: [(skill: String, shape: Shape)] = [
         ("/cadence:cad-audit", .bare), ("/cadence:cad-health", .bare), ("/cadence:cad-suggest", .bare),
+        ("/cadence:cad-map", .bare), ("/cadence:cad-docs-verify", .bare), (spikeSkill, .spike),
         ("/cadence:cad-coverage", .phase), ("/cadence:cad-minimalism-review", .phase),
         ("/cadence:cad-decision-review", .decisionReview), ("/cadence:cad-config", .config),
     ]
@@ -100,6 +104,16 @@ enum WorkflowDispatch {
             guard let phase, isPhaseNumber(phase) else { return .failure(.badPhase(phase ?? "")) }
             guard argument == ".planning/PROJECT.md" || argument == ".planning/phases/\(phase)/CONTEXT.md" else {
                 return .failure(.badChip("The decision file is not on the fixed list, so nothing was sent."))
+            }
+        case .spike:
+            // Untrusted typed text: a length cap, no whitespace but plain spaces (so no newline), no `--` token.
+            guard phase == nil, let argument, !argument.isEmpty else {
+                return .failure(.badChip("\(skill) takes a question and no phase."))
+            }
+            guard argument.unicodeScalars.count <= spikeMaxLength,
+                  !argument.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0) }),
+                  !argument.split(separator: " ").contains(where: { $0.hasPrefix("--") }) else {
+                return .failure(.badChip("The spike question is too long, holds a control character or holds a -- token, so nothing was sent."))
             }
         case .config:
             guard phase == nil, let argument else { return .failure(.badChip("\(skill) takes an argument and no phase.")) }

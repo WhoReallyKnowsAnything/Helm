@@ -26,6 +26,8 @@ enum WorkflowBoardRows {
             let shape = WorkflowDispatch.chipTable.first { $0.skill == chip.skill }?.shape
             if (shape == .phase || shape == .decisionReview), let phase = chip.phase, numbers.contains(phase) {
                 onRows[phase, default: []].append(chip)
+            } else if shape == .spike {
+                continue // the board shows it as its own question field
             } else {
                 menu.append(chip)
             }

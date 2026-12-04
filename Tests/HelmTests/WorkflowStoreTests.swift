@@ -356,6 +356,26 @@ private final class Probe: @unchecked Sendable {
             "Cadence stage: skill=/cadence:cad-decision-review phase=2 arg=.planning/phases/2/CONTEXT.md model=sonnet effort=none"])
     }
 
+    @Test func docsVerifyAndSpikeChipLinesAndSecondSpikeRefusal() async {
+        let probe = Probe()
+        let store = store(chipBoard([]), probe)
+        await start(store)
+        await store.pressChip(.init(skill: "/cadence:cad-docs-verify", phase: nil, rule: "r"))
+        await store.pressChip(.init(skill: "/cadence:cad-spike", phase: nil, argument: "Does X work?", rule: "r"))
+        await store.pressChip(.init(skill: "/cadence:cad-spike", phase: nil, argument: "--force", rule: "r"))
+        #expect(probe.lines == [
+            "Cadence stage: skill=/cadence:cad-docs-verify model=sonnet effort=none",
+            "Cadence stage: skill=/cadence:cad-spike arg=Does X work? model=sonnet effort=none"])
+
+        let heldProbe = Probe()
+        let heldStore = self.store(chipBoard([]), heldProbe)
+        await start(heldStore)
+        heldStore.setRows([WorkerRow(agentId: "cad-spike", status: "running", taskTitle: nil, lastEvent: nil,
+                                     createdAt: "2026-11-11 08:00:00")])
+        await heldStore.pressChip(.init(skill: "/cadence:cad-spike", phase: nil, argument: "Another?", rule: "r"))
+        #expect(heldProbe.lines.isEmpty && heldStore.message?.contains("cad-spike") == true)
+    }
+
     @Test func pricedPairSendsTheConfigLineAndRefusesWhenHeldOrBad() async {
         let probe = Probe()
         let store = store(chipBoard([]), probe)
@@ -1098,26 +1118,30 @@ extension WorkflowPanelTests {
         #expect(probe.lines.count == 1)
     }
 
-    @Test func landSendsTheCadLandLineOnlyToALiveMilestoneWorker() async {
+    @Test func landSendsTheCadLandLineWithoutNeedingALiveMilestoneWorker() async {
+        for status in [nil, "dead", "merged", "running"] {
+            let probe = Probe()
+            let store = store(board("planned", hasContext: true), probe, labels: { _ in .success(["cad-milestone-p1"]) })
+            await start(store)
+            if let status {
+                store.setRows([WorkerRow(agentId: "cad-milestone-p1", status: status, taskTitle: nil, lastEvent: nil,
+                                         createdAt: "2026-11-11 08:00:00")])
+            }
+            let routing = store.milestoneTarget!.routing
+            #expect(await store.landMilestone())
+            let expected = try? WorkflowDispatch.line(skill: "/cadence:cad-land", phase: "1", routing: routing).get()
+            #expect(probe.lines == [expected ?? ""])
+            #expect(probe.lines[0].hasPrefix("Cadence stage: skill=/cadence:cad-land phase=1 model="))
+            #expect(!probe.lines[0].contains(" reason:") && !probe.lines[0].contains("arg="))
+        }
+    }
+
+    @Test func landIsRefusedWithoutAMilestoneTarget() async {
         let probe = Probe()
-        let store = store(board("planned", hasContext: true), probe, labels: { _ in .success(["cad-milestone-p1"]) })
-        await start(store)
+        let store = store(board("planned", hasContext: true), probe)
+        #expect(store.milestoneTarget == nil)
         #expect(await !store.landMilestone())
         #expect(probe.lines.isEmpty)
-        #expect(store.message?.contains("Nothing was sent") == true)
-        store.setRows([WorkerRow(agentId: "cad-milestone-p1", status: "dead", taskTitle: nil, lastEvent: nil,
-                                 createdAt: "2026-11-11 08:00:00")])
-        #expect(await !store.landMilestone())
-        #expect(probe.lines.isEmpty)
-        store.setRows([WorkerRow(agentId: "cad-milestone-p1", status: "running", taskTitle: nil, lastEvent: nil,
-                                 createdAt: "2026-11-11 08:00:00")])
-        for _ in 0..<300 where store.milestoneState == nil { try? await Task.sleep(for: .milliseconds(10)) }
-        let routing = store.milestoneTarget!.routing
-        #expect(await store.landMilestone())
-        let expected = try? WorkflowDispatch.line(skill: "/cadence:cad-land", phase: "1", routing: routing).get()
-        #expect(probe.lines == [expected ?? ""])
-        #expect(probe.lines[0].hasPrefix("Cadence stage: skill=/cadence:cad-land phase=1 model="))
-        #expect(!probe.lines[0].contains(" reason:") && !probe.lines[0].contains("arg="))
     }
 
     @Test func aHeldMilestoneWorkerRefusesBoth() async {

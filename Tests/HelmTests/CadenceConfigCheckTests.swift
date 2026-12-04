@@ -55,6 +55,14 @@ import Testing
         #expect(result.warnings.first?.contains("retired") == true)
     }
 
+    @Test func publishForVerificationWarnsOnlyWhenTrue() {
+        let warning = CadenceConfigCheck.publishWarning(gitOutput: "true\n")
+        #expect(warning?.contains("cadence.publishForVerification") == true)
+        #expect(warning?.contains("approval gate") == true)
+        #expect(CadenceConfigCheck.publishWarning(gitOutput: "false\n") == nil)
+        #expect(CadenceConfigCheck.publishWarning(gitOutput: "") == nil)
+    }
+
     @Test func failureAndGarbageGiveAReasonAndNoRows() {
         for text in [#"{"ok":false,"reason":"bad"}"#, "garbage"] {
             guard case .failure = CadenceConfigCheck.parse(text, retry: { "" }) else { Issue.record("expected failure for \(text)"); return }

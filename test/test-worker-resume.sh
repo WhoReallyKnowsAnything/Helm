@@ -24,7 +24,10 @@ TMP_MAIN="$SCRATCH/proj"
 STUB_BIN="$SCRATCH/bin"
 ARGS_DIR="$SCRATCH/args"
 export TMUX_TMPDIR="$SCRATCH/tmx"
-mkdir -p "$TMP_MAIN" "$STUB_BIN" "$ARGS_DIR" "$TMUX_TMPDIR"
+mkdir -p "$TMP_MAIN" "$STUB_BIN" "$ARGS_DIR" "$TMUX_TMPDIR" "$SCRATCH/home"
+# The worker rules text (worker-rules.sh) is built from $HOME/.claude and reaches the
+# stub claude as one argument; the real one mentions "--effort". An empty HOME keeps it out.
+export HOME="$SCRATCH/home"
 unset TMUX
 SOCK="wres-$$"
 export ORCH_TMUX_SOCKET="$SOCK"

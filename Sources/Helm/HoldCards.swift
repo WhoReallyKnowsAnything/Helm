@@ -60,15 +60,15 @@ struct HoldCards: View {
     }
 }
 
-/// The op text of one hold card (D-06). It is cut at `Metric.opTextLines` lines until "Show all" is pressed. The card measures the cut text
-/// against the whole text to decide whether the button shows.
+/// The op text of one hold card (D-06). It is cut at `Metric.opTextLines` lines until the command line is tapped. The card measures
+/// the cut text against the whole text to decide whether the line is a button.
 struct HoldCommandText: View {
     let text: String
     /// A plain-words line above the command, outside the cut. nil draws today's card.
     var title: String? = nil
-    /// The whole op when `text` shows only one field of it. Show All draws this, and the button shows when it differs from `text`.
+    /// The whole op when `text` shows only one field of it. The expanded command line draws this, and the line is a button when it differs from `text`.
     var fullText: String? = nil
-    /// Set by a card that draws Show All itself, below its decision buttons. nil: the button sits under the text, as on the screens.
+    /// The card's expansion state. nil: the view keeps its own, as on the screens.
     var model: CardExpansion?
     @State private var local = CardExpansion()
     private var m: CardExpansion { model ?? local }
@@ -84,6 +84,25 @@ struct HoldCommandText: View {
     private var isCut: Bool { m.heightsCut || (fullText.map { $0 != text } ?? false) }
     private var expandedText: String { fullText ?? text }
 
+    /// The one way to expand or collapse a card, shared by the button and a test. No animation.
+    static func toggle(_ model: CardExpansion) {
+        var snap = Transaction()
+        snap.disablesAnimations = true
+        withTransaction(snap) { model.expanded.toggle() }
+    }
+
+    /// The command line is the toggle. A plain line stays plain text.
+    @ViewBuilder private func toggleLabel<Label: View>(_ label: Label) -> some View {
+        if isCut {
+            Button { Self.toggle(m) } label: { label }
+                .buttonStyle(.plain)
+                .pointerStyle(.link)
+                .accessibilityLabel(expanded ? "Collapse command" : "Expand command")
+        } else {
+            label
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
             if let title {
@@ -94,32 +113,35 @@ struct HoldCommandText: View {
                     .reportFrame(Self.titleID)
             }
             if expanded {
-                ScrollView {
-                    Text(expandedText).font(Self.font).foregroundStyle(Ink.text)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background {
-                            GeometryReader { geo in
-                                Color.clear.onChange(of: geo.frame(in: .named(Self.space)), initial: true) { _, frame in content = frame }
+                toggleLabel(
+                    ScrollView {
+                        Text(expandedText).font(Self.font).foregroundStyle(Ink.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background {
+                                GeometryReader { geo in
+                                    Color.clear.onChange(of: geo.frame(in: .named(Self.space)), initial: true) { _, frame in content = frame }
+                                }
                             }
-                        }
-                }
-                .coordinateSpace(name: Self.space)
-                // Follows the text height up to the cap, so a short text leaves no blank space under it.
-                .frame(height: content.height > 0 ? min(content.height, Metric.opTextMaxHeight) : Metric.opTextMaxHeight)
-            } else {
-                Text(text).font(Self.font).foregroundStyle(Ink.text)
-                    .lineLimit(Metric.opTextLines).truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .reportFrame(Self.commandID)
-                    .help(text)
-                    .heightReader { m.cutHeight = $0 }
-                    .background(alignment: .topLeading) {
-                        Text(text).font(Self.font).fixedSize(horizontal: false, vertical: true).hidden()
-                            .heightReader { m.fullHeight = $0 }
                     }
+                    .coordinateSpace(name: Self.space)
+                    // Follows the text height up to the cap, so a short text leaves no blank space under it.
+                    .frame(height: content.height > 0 ? min(content.height, Metric.opTextMaxHeight) : Metric.opTextMaxHeight)
+                )
+            } else {
+                toggleLabel(
+                    Text(text).font(Self.font).foregroundStyle(Ink.text)
+                        .lineLimit(Metric.opTextLines).truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .reportFrame(Self.commandID)
+                        .help(text)
+                        .heightReader { m.cutHeight = $0 }
+                        .background(alignment: .topLeading) {
+                            Text(text).font(Self.font).fixedSize(horizontal: false, vertical: true).hidden()
+                                .heightReader { m.fullHeight = $0 }
+                        }
+                )
             }
-            if model == nil, isCut || expanded { ShowAllButton(model: m) }
         }
         .coordinateSpace(name: CardTextFrames.space)
         .onChange(of: expanded) { if !expanded { content = .zero } }
@@ -134,23 +156,7 @@ struct HoldCommandText: View {
     var heightsCut: Bool { fullHeight > cutHeight + 0.5 }
 }
 
-/// Show All / Show Less: plain text in the font and ink of the card's state line, no chrome, and the swap does not animate.
-struct ShowAllButton: View {
-    let model: CardExpansion
-    var body: some View {
-        Button {
-            var snap = Transaction()
-            snap.disablesAnimations = true
-            withTransaction(snap) { model.expanded.toggle() }
-        } label: {
-            Text(model.expanded ? "Show Less" : "Show All").kitType(.meta).foregroundStyle(Ink.muted)
-        }
-        .buttonStyle(.plain)
-            .accessibilityLabel(model.expanded ? "Show less of the command" : "Show all of the command")
-    }
-}
-
-/// The card of a gate hold or a permission request: title and op text, the caller's decision buttons, then Show All under them.
+/// The card of a gate hold or a permission request: title and op text above the caller's decision buttons.
 struct ApprovalCard<Decision: View>: View {
     var stateLine: String?
     var outcome: String?
@@ -165,19 +171,13 @@ struct ApprovalCard<Decision: View>: View {
         KitHoldCard(stateLine: stateLine, outcome: outcome) {
             HoldCommandText(text: text, title: title, fullText: fullText, model: model)
         } decision: {
-            VStack(alignment: .leading, spacing: Space.md) {
-                decision.reportFrame(Self.decisionID)
-                if model.heightsCut || (fullText.map { $0 != text } ?? false) || model.expanded {
-                    ShowAllButton(model: model).reportFrame(Self.showAllID)
-                }
-            }
+            decision.reportFrame(Self.decisionID)
         }
         .coordinateSpace(name: CardTextFrames.space)
     }
 
-    /// Identifiers the render tests use to check Show All sits below the decision buttons.
+    /// Identifiers the render tests use to check the decision row.
     static var decisionID: String { "card-decision" }
-    static var showAllID: String { "card-showall" }
     /// The decision buttons alone, without a queue note above them.
     static var buttonRowID: String { "card-buttons" }
     /// The "1 of N" note above the decision buttons.

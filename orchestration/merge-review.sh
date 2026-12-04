@@ -17,6 +17,7 @@ source "$(dirname "$0")/lib/session-state.sh" || {
     exit 1
 }
 source "$(dirname "$0")/lib/tmux-session.sh" 2>/dev/null || true
+source "$(dirname "$0")/lib/trace-fold.sh" 2>/dev/null || fold_worker_records() { :; }
 source "$(dirname "$0")/lib/branch-merged.sh" || {
     echo "Error: cannot source branch-merged.sh" >&2
     exit 1
@@ -229,6 +230,9 @@ teardown_session() {
             return 1
         fi
     fi
+
+    # Keep the worker's Cadence run record: removing the worktree deletes its ignored files.
+    fold_worker_records "$worktree_path" "$TARGET_DIR"
 
     # Remove the worktree -- only now that the session living in it is gone.
     if ! git worktree remove "$worktree_path" >/dev/null 2>&1; then

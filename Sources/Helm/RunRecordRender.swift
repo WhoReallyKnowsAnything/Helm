@@ -79,6 +79,13 @@ struct RunRecordRender: Equatable {
     var warnings: String?
     var roles: [Role]
     var brackets: [Dispatch]
+    /// F10: counts of Cadence's own `adjudication`, `gate_pass` and `risk_check` outcome events. nil when there are none.
+    var reviews: Reviews?
+
+    struct Reviews: Equatable {
+        var adjudications = 0, raised = 0, survivors = 0, downgraded = 0, refuted = 0
+        var gatePasses = 0, riskChecks = 0
+    }
 
     func dispatches(of role: String) -> [Dispatch] { brackets.filter { $0.role == role } }
 
@@ -108,7 +115,24 @@ struct RunRecordRender: Equatable {
             return .success(RunRecordRender(
                 file: RunRecordSeam.text(root["file"]) ?? "", capped: RunRecordSeam.text(root["capped"]),
                 rotated: RunRecordSeam.text(root["rotated"]), malformed: RunRecordSeam.text(root["malformed"]),
-                warnings: RunRecordSeam.text(root["warnings"]), roles: roles, brackets: rows))
+                warnings: RunRecordSeam.text(root["warnings"]), roles: roles, brackets: rows,
+                reviews: reviews(root["outcomes"] as? [[String: Any]] ?? [])))
         }
+    }
+
+    private static func reviews(_ outcomes: [[String: Any]]) -> Reviews? {
+        var r = Reviews()
+        for event in outcomes {
+            func n(_ key: String) -> Int { (event[key] as? NSNumber)?.intValue ?? 0 }
+            switch event["event"] as? String {
+            case "adjudication":
+                r.adjudications += 1; r.raised += n("raised"); r.survivors += n("survivors")
+                r.downgraded += n("downgraded"); r.refuted += n("refuted")
+            case "gate_pass": r.gatePasses += 1
+            case "risk_check": r.riskChecks += 1
+            default: break
+            }
+        }
+        return r == Reviews() ? nil : r
     }
 }

@@ -393,14 +393,11 @@ final class WorkflowStore: ObservableObject {
         return await send(target, reason: reason)
     }
 
-    /// Land after the close. cad-land runs inside the milestone worker, so the line uses the milestone routing. It is
-    /// refused here, with nothing sent, when that worker is not live. The `cad-land-p<N>` label never matches a held row.
+    /// Land after the close and after merge-review. cad-land runs in the main checkout (the orchestrator session), never in
+    /// the milestone worker: its base checkout fails in a linked worktree. The line carries the milestone routing; the
+    /// orchestrator refuses it while the worker is still live.
     func landMilestone() async -> Bool {
         guard let target = milestoneTarget else { return false }
-        guard let state = milestoneState, state != .dead else {
-            message = "No live \(WorkflowDispatch.label(stage: .milestone, phase: target.phase)) worker to land with. Nothing was sent."
-            return false
-        }
         return await deliver(label: WorkflowDispatch.label(skill: "/cadence:cad-land", phase: target.phase),
                              WorkflowDispatch.line(skill: "/cadence:cad-land", phase: target.phase, routing: target.routing))
     }
@@ -567,7 +564,11 @@ final class WorkflowStore: ObservableObject {
         }
         let decisions = CadenceChips.decisionCounts(project: project, rows: rows)
         var reviewer: (model: String, effort: String)?
-        if case .success(let found) = configCheck { reviewer = (found.reviewerModel, found.reviewerEffort) }
+        var codeMap = false
+        if case .success(let found) = configCheck {
+            reviewer = (found.reviewerModel, found.reviewerEffort)
+            codeMap = found.rows.first { $0.key == "planning.code_map" }?.current == .bool(true)
+        }
         let health = CadenceHealth(status: status, audit: auditCounts, debug: CadenceHealth.openDebugFiles(project: project),
                                    capture: CadenceHealth.openCaptureTodos(scripts, project: project))
         return .success(WorkflowBoard(
@@ -575,7 +576,8 @@ final class WorkflowStore: ObservableObject {
             status: status, config: config, audit: audit, next: next, skipAhead: skipAhead,
             health: health, configCheck: configCheck,
             chips: CadenceChips.make(rows: rows, next: next, drift: status.drift, suggest: suggest, decisions: decisions,
-                                     reviewerModel: reviewer?.model, reviewerEffort: reviewer?.effort),
+                                     reviewerModel: reviewer?.model, reviewerEffort: reviewer?.effort, codeMap: codeMap,
+                                     docsVerify: true, spike: true),
             suggestReason: suggestReason))
     }
 

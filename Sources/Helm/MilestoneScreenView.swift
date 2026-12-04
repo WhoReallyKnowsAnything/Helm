@@ -132,10 +132,9 @@ struct MilestoneScreenView: View {
         }
     }
 
-    /// The first reason Land is off, nil when it works: not closed, no live worker, then the orchestrator reason.
+    /// The first reason Land is off, nil when it works: not closed, then the orchestrator reason.
     private var landOff: String? {
         if store.land?.closed.isClosed != true { return "The cycle is not closed in the worker copy yet." }
-        if workerState == nil || workerState == .dead { return "No live \(label) worker to land with." }
         return chipsOff
     }
 

@@ -20,9 +20,9 @@ has "$SEC" 'Cadence stage: skill=' "exact prefix literal"
 for s in context plan execute verify milestone audit health suggest coverage minimalism-review decision-review config agile land; do
     has "$SEC" "\`/cadence:cad-$s\`" "allowlist holds /cadence:cad-$s"
 done
-# nothing else: the section names exactly 14 distinct /cadence:cad-<word> skills (5 stage + 7 chip + cad-agile + cad-land)
+# nothing else: the section names exactly 17 distinct /cadence:cad-<word> skills (5 stage + 10 chip + cad-agile + cad-land)
 N=$(printf '%s' "$SEC" | grep -oE '/cadence:cad-[a-z-]+' | sort -u | wc -l | tr -d ' ')
-[ "$N" = 14 ] && pass "exactly 14 distinct skills named" || fail "exactly 14 distinct skills named (got $N)"
+[ "$N" = 17 ] && pass "exactly 17 distinct skills named" || fail "exactly 17 distinct skills named (got $N)"
 has "$SEC" '^[0-9]+(\.[0-9]+)?$' "phase regex"
 has "$SEC" '`p1-1`' "p1-1 label example"
 has "$SEC" 'cad-<stage>-p3`' "p3 label example"
@@ -43,7 +43,7 @@ hasE "$SEC" 'send it bare with no argument' "bare /cadence:cad-milestone"
 has "$SEC" 'optional ` phase=<N>`, optional ` arg=<text>`, then ` model=' "grammar: optional phase and arg, in order"
 has "$SEC" 'the five stage skills' "field rule: stage skills"
 has "$SEC" 'need `phase` and no `arg`' "field rule: stage skills need phase, no arg"
-has "$SEC" '`cad-audit`, `cad-health` and `cad-suggest` take no `phase` and no `arg`' "field rule: audit health suggest"
+has "$SEC" '`cad-audit`, `cad-health`, `cad-suggest`, `cad-map` and `cad-docs-verify` take no `phase` and no `arg`' "field rule: audit health suggest"
 has "$SEC" '`cad-config` takes no `phase` and one `arg`' "field rule: config"
 has "$SEC" '`cad-coverage` and `cad-minimalism-review` take `phase` and no `arg`' "field rule: coverage and minimalism-review"
 has "$SEC" '`cad-decision-review` takes `phase` and one `arg`' "field rule: decision-review"
@@ -82,8 +82,8 @@ has "$SEC" 'DISPATCH_EFFORT' "spawn takes the line's effort"
 has "$SEC" 'A chip line carries no reason' "no chip line carries a reason"
 has "$SEC" 'never in a shell command' "arg reaches the worker only as SendMessage text"
 
-# Phase 3: cad-land goes to the live milestone worker
-has "$SEC" 'the live `cad-milestone-p<N>` worker' "cad-land goes to the live milestone worker"
+# Phase 3: cad-land is run by the orchestrator in the main checkout (e788e8a1)
+has "$SEC" 'Never send `/cadence:cad-land` to the `cad-milestone-p<N>` worker' "cad-land is never sent to the milestone worker"
 has "$SEC" 'refuse with a reason' "cad-land with no live worker is refused with a reason"
 has "$SEC" '`cad-land` takes `phase` and no `arg`' "cad-land field rule"
 has "$SEC" 'A cad-land line carries no reason' "cad-land line carries no reason"

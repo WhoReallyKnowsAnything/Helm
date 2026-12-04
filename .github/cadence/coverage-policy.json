@@ -1,0 +1,20 @@
+{
+  "scope": "integrated",
+  "coverage": {
+    "lines": 0,
+    "branches": 0,
+    "statements": 0,
+    "include": [],
+    "exclude": [],
+    "commands": []
+  },
+  "strong_areas": [
+    "orchestration/ git approval gate and hold logic",
+    "orchestration/ dispatch scripts",
+    "Sources/Helm approval-card relay"
+  ],
+  "required_jobs": [
+    "shell-tests",
+    "swift-tests"
+  ]
+}

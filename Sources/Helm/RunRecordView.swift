@@ -36,6 +36,7 @@ struct RunRecordView: View {
                 if store.result == nil { Text("Loading").kitType(.meta).foregroundStyle(Ink.textSecondary) }
                 ForEach(text.reasons, id: \.self) { linked($0).kitType(.meta).foregroundStyle(Ink.waiting) }
                 if let scope = text.scopeLine { linked(scope).kitType(.meta).foregroundStyle(Ink.textSecondary) }
+                if let reviews = text.reviewsLine { Text(reviews).kitType(.meta).foregroundStyle(Ink.textSecondary) }
                 ForEach(text.roles, id: \.name) { role in
                     VStack(alignment: .leading, spacing: Space.xs) {
                         HStack(spacing: Space.sm) {

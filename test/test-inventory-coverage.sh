@@ -5,7 +5,7 @@
 # Reads repo files only. Env overrides for mutation checks: INVENTORY, CONTEXT, PLANS_DIR, NAMES.
 set -u
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PHASE="$REPO_DIR/.planning/phases/1"
+PHASE="$REPO_DIR/.planning/_archive-slash-commands/1" # moved there when bbba7461 pruned the closed phase
 INVENTORY="${INVENTORY:-$PHASE/INVENTORY.md}"
 CONTEXT="${CONTEXT:-$PHASE/CONTEXT.md}"
 PLANS_DIR="${PLANS_DIR:-$PHASE}"
