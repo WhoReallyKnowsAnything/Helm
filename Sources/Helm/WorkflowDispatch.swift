@@ -74,18 +74,38 @@ enum WorkflowDispatch {
     }
 
     /// What a chip row takes. A row is data: the shape picks the check, no per-skill branch.
-    enum Shape { case bare, phase, decisionReview, config, spike }
+    enum Shape { case bare, phase, decisionReview, config, spike, seldon, handoff }
 
     static let spikeSkill = "/cadence:cad-spike"
     static let spikeMaxLength = 300
+    static let seldonSkill = "/seldon:seldon"
+    static let seldonMaxLength = 2000
+    static let phaseSkill = "/cadence:cad-phase"
+    static let seldonRoot = ".planning/seldon"
 
-    /// The 10 chip rows (D-05). Nothing outside this table can be sent by a chip or a config fix.
+    /// The 13 chip rows (D-05). Nothing outside this table can be sent by a chip or a config fix.
+    /// cad-agile is a chip row for the Seldon hand-off only: its bare and slug lines still go through `agileLine`.
     static let chipTable: [(skill: String, shape: Shape)] = [
         ("/cadence:cad-audit", .bare), ("/cadence:cad-health", .bare), ("/cadence:cad-suggest", .bare),
         ("/cadence:cad-map", .bare), ("/cadence:cad-docs-verify", .bare), (spikeSkill, .spike),
         ("/cadence:cad-coverage", .phase), ("/cadence:cad-minimalism-review", .phase),
         ("/cadence:cad-decision-review", .decisionReview), ("/cadence:cad-config", .config),
+        (seldonSkill, .seldon), (phaseSkill, .handoff), ("/cadence:cad-agile", .handoff),
     ]
+
+    /// `.planning/seldon` or `.planning/seldon/<slug>`, slug `[a-z0-9-]+` (ASCII only, never cleaned).
+    static func isSeldonFolder(_ folder: String) -> Bool {
+        if folder == seldonRoot { return true }
+        guard folder.hasPrefix(seldonRoot + "/") else { return false }
+        let slug = folder.dropFirst(seldonRoot.count + 1)
+        return !slug.isEmpty && slug.unicodeScalars.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" }
+    }
+
+    private static func untrusted(_ text: String, max: Int) -> Bool {
+        text.unicodeScalars.count <= max
+            && !text.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0) })
+            && !text.split(separator: " ").contains(where: { $0.hasPrefix("--") })
+    }
 
     /// The line for a chip row. Config pairs arrive as `key=value` tokens joined by 1 space. Any bad part refuses the
     /// whole line and builds nothing (D-11).
@@ -110,10 +130,21 @@ enum WorkflowDispatch {
             guard phase == nil, let argument, !argument.isEmpty else {
                 return .failure(.badChip("\(skill) takes a question and no phase."))
             }
-            guard argument.unicodeScalars.count <= spikeMaxLength,
-                  !argument.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0) }),
-                  !argument.split(separator: " ").contains(where: { $0.hasPrefix("--") }) else {
+            guard untrusted(argument, max: spikeMaxLength) else {
                 return .failure(.badChip("The spike question is too long, holds a control character or holds a -- token, so nothing was sent."))
+            }
+        case .seldon:
+            // Same untrusted-text rule as the spike. Empty text is the bare skill, which continues a design.
+            guard phase == nil else { return .failure(.badChip("\(skill) takes no phase.")) }
+            if let argument {
+                guard !argument.isEmpty, untrusted(argument, max: seldonMaxLength) else {
+                    return .failure(.badChip("The Seldon text is empty, too long, holds a control character or holds a -- token, so nothing was sent."))
+                }
+            }
+        case .handoff:
+            let prefix = skill == phaseSkill ? "add --brief " : "--brief "
+            guard phase == nil, let argument, argument.hasPrefix(prefix), isSeldonFolder(String(argument.dropFirst(prefix.count))) else {
+                return .failure(.badChip("The hand-off must be \(prefix)\(seldonRoot)[/<name>], so nothing was sent."))
             }
         case .config:
             guard phase == nil, let argument else { return .failure(.badChip("\(skill) takes an argument and no phase.")) }
@@ -173,7 +204,9 @@ enum WorkflowDispatch {
     }
 
     /// `cad-<skill>-p<N>`, or `cad-<skill>` with no phase. `<skill>` is the whole text after `/cadence:cad-`.
+    /// The Seldon skill has no Cadence prefix: its label is `seldon`.
     static func label(skill: String, phase: String?) -> String {
+        if skill == seldonSkill { return "seldon" }
         let name = "cad-" + skill.replacingOccurrences(of: "/cadence:cad-", with: "")
         guard let phase else { return name }
         return name + "-p" + phase.replacingOccurrences(of: ".", with: "-")

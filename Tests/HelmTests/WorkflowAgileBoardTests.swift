@@ -14,11 +14,11 @@ struct WorkflowAgileBoardTests {
         return CadenceLocator.Scripts(node: "/bin/sh", planning: path, config: path, agile: path)
     }
 
-    @Test func aReleaseBoardHoldsThePanelDataAndNothingElse() throws {
+    @Test func aReleaseBoardHoldsThePanelDataAndTheSeldonChip() throws {
         let board = WorkflowStore.agileBoard(
             try scripts(#"{"ok":true,"release":"Alpha","next":{"id":"E-01","name":"First","step":"refine"}}"#), project: "/tmp")
         #expect(board.milestone == "Alpha")
-        #expect(board.rows.isEmpty && board.chips.isEmpty && board.status == nil && board.audit == nil && board.health == nil)
+        #expect(board.rows.isEmpty && board.chips.map(\.label) == ["seldon"] && board.status == nil && board.audit == nil && board.health == nil)
         guard case .success(let agile)? = board.agile else { Issue.record("no agile result"); return }
         #expect(agile.release == "Alpha")
     }

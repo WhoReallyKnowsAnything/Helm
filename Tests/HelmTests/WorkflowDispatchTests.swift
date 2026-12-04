@@ -202,6 +202,46 @@ final class WorkflowDispatchTests: XCTestCase {
         }
     }
 
+    func testSeldonChipLabelLineAndBareForm() throws {
+        XCTAssertEqual(WorkflowDispatch.label(skill: "/seldon:seldon", phase: nil), "seldon")
+        XCTAssertEqual(try chip("/seldon:seldon", nil, "a habit tracker for climbers").get(),
+                       "Cadence stage: skill=/seldon:seldon arg=a habit tracker for climbers model=sonnet effort=none")
+        XCTAssertEqual(try chip("/seldon:seldon").get(), "Cadence stage: skill=/seldon:seldon model=sonnet effort=none")
+        guard case .failure(.badChip) = chip("/seldon:seldon", "2", "x") else { return XCTFail("phase accepted") }
+    }
+
+    func testSeldonTextRefusals() throws {
+        let bad = ["line\nbreak", "tab\there", "--global", "do --force now", String(repeating: "q", count: 2001)]
+        for arg in bad {
+            guard case .failure = chip("/seldon:seldon", nil, arg) else { return XCTFail("accepted: \(arg.prefix(20))") }
+        }
+        XCTAssertNotNil(try? chip("/seldon:seldon", nil, "a-b -c x--y").get())
+    }
+
+    func testHandoffLinesOldPathAndAgile() throws {
+        for folder in [".planning/seldon", ".planning/seldon/my-design"] {
+            XCTAssertEqual(try chip("/cadence:cad-phase", nil, "add --brief \(folder)").get(),
+                           "Cadence stage: skill=/cadence:cad-phase arg=add --brief \(folder) model=sonnet effort=none")
+            XCTAssertEqual(try chip("/cadence:cad-agile", nil, "--brief \(folder)").get(),
+                           "Cadence stage: skill=/cadence:cad-agile arg=--brief \(folder) model=sonnet effort=none")
+        }
+        XCTAssertEqual(WorkflowDispatch.label(skill: "/cadence:cad-phase", phase: nil), "cad-phase")
+    }
+
+    func testHandoffRefusesEveryOtherShape() {
+        let phaseBad = ["", "add", "add --brief", "add --brief .planning/seldon/", "add --brief .planning/seldon/My", "add --brief .planning/seldon/a/b",
+                        "add --brief .planning/other", "add --brief ../x", "remove --brief .planning/seldon", "insert --brief .planning/seldon",
+                        "add --brief .planning/seldon --global", "--brief .planning/seldon", "add  --brief .planning/seldon"]
+        for arg in phaseBad {
+            guard case .failure = chip("/cadence:cad-phase", nil, arg.isEmpty ? nil : arg) else { return XCTFail("phase accepted: \(arg)") }
+        }
+        let agileBad = ["--brief .planning/seldon/", "--brief .planning/seldon/a.b", "--brief .planning/other", "add --brief .planning/seldon", "--brief"]
+        for arg in agileBad {
+            guard case .failure = chip("/cadence:cad-agile", nil, arg) else { return XCTFail("agile accepted: \(arg)") }
+        }
+        guard case .failure = chip("/cadence:cad-phase", "1", "add --brief .planning/seldon") else { return XCTFail("phase arg") }
+    }
+
     func testChipLineStillRefusesAgile() {
         guard case .failure(.badChip) = WorkflowDispatch.chipLine(skill: "/cadence:cad-agile", phase: nil, routing: none) else {
             return XCTFail("agile is not a chip")

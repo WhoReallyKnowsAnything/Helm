@@ -25,6 +25,7 @@ struct WorkflowBoardView: View {
     var onAgile: (String) -> Void = { _ in }
     @State private var brief = ""
     @State private var question = ""
+    @State private var idea = ""
     @State private var overriding = false
     @State private var reason = ""
     @State private var collapsed = false
@@ -50,6 +51,7 @@ struct WorkflowBoardView: View {
                         .buttonStyle(.kit).disabled(agileOffReason != nil).help(agileOffReason ?? "Run cad-agile")
                     TextField("Brief: Seldon design folder (optional)", text: $brief).textFieldStyle(.roundedBorder)
                 }
+                seldonRows(board)
                 if let message { Text(message).kitType(.body).foregroundStyle(Ink.textSecondary) }
                 if let held, !overlays.values.contains(where: { $0.label == held && $0.state == .dead }) { clearButton(held) }
             }
@@ -132,6 +134,7 @@ struct WorkflowBoardView: View {
                     TextField("Spike question", text: $question).textFieldStyle(.roundedBorder)
                 }
             }
+            seldonRows(board)
             if let held, !overlays.values.contains(where: { $0.label == held && $0.state == .dead }) { clearButton(held) }
             if let message { Text(message).kitType(.body).foregroundStyle(Ink.textSecondary) }
             DisclosureGroup(isExpanded: $showDetails) {
@@ -153,6 +156,29 @@ struct WorkflowBoardView: View {
             .kitAnimation(.reveal, value: showDetails)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The Seldon idea field and button (empty text continues a design), then one hand-off button per design folder with an epics.md.
+    @ViewBuilder private func seldonRows(_ board: WorkflowBoard) -> some View {
+        if let seldon = board.chips.first(where: { $0.skill == WorkflowDispatch.seldonSkill }) {
+            HStack(spacing: Space.sm) {
+                Button {
+                    var typed = seldon
+                    let text = idea.trimmingCharacters(in: .whitespacesAndNewlines)
+                    typed.argument = text.isEmpty ? nil : text
+                    onChip(typed)
+                } label: { Text("Seldon") }
+                    .buttonStyle(.kit).disabled(panel?.chipsOff != nil)
+                    .help([seldon.rule, panel?.utilityText].compactMap { $0 }.joined(separator: " | "))
+                TextField("Idea or notes (empty continues the design)", text: $idea).textFieldStyle(.roundedBorder)
+            }
+        }
+        ForEach(board.chips.filter { $0.skill == WorkflowDispatch.phaseSkill || ($0.skill == "/cadence:cad-agile" && $0.argument != nil) },
+                id: \.argument) { chip in
+            Button { onChip(chip) } label: { Text("Hand Off \(chip.argument?.components(separatedBy: " ").last ?? "")") }
+                .buttonStyle(.kit).disabled(panel?.chipsOff != nil)
+                .help([chip.rule, panel?.utilityText].compactMap { $0 }.joined(separator: " | "))
+        }
     }
 
     private func healthStrip(_ health: CadenceHealth) -> some View {

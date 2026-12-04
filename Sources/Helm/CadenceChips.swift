@@ -17,7 +17,8 @@ struct CadenceChip: Equatable {
 enum CadenceChips {
     static func make(rows: [WorkflowBoard.Row], next: WorkflowGates.Next?, drift: Int, suggest: [CadenceSuggest.Entry],
                      decisions: [String: Int], reviewerModel: String?, reviewerEffort: String?, agile: Bool = false,
-                     codeMap: Bool = false, docsVerify: Bool = false, spike: Bool = false) -> [CadenceChip] {
+                     codeMap: Bool = false, docsVerify: Bool = false, spike: Bool = false,
+                     seldon: Bool = false, seldonFolders: [String] = []) -> [CadenceChip] {
         let reviewer = "cad-reviewer: \(reviewerModel ?? "unknown") / \(reviewerEffort ?? "unknown")"
         var chips: [CadenceChip] = []
         for row in rows {
@@ -59,7 +60,31 @@ enum CadenceChips {
         if spike {
             chips.append(CadenceChip(skill: WorkflowDispatch.spikeSkill, phase: nil, rule: "board rule: resolves one unknown with a time-boxed experiment"))
         }
+        // The idea is typed on the board, so this chip has no argument until a press. It shows on every board.
+        if seldon {
+            chips.append(CadenceChip(skill: WorkflowDispatch.seldonSkill, phase: nil, rule: "board rule: designs the project with Seldon"))
+            for folder in seldonFolders {
+                chips.append(CadenceChip(
+                    skill: agile ? "/cadence:cad-agile" : WorkflowDispatch.phaseSkill, phase: nil,
+                    argument: (agile ? "--brief " : "add --brief ") + folder,
+                    rule: "board rule: \(folder) holds an epics.md"))
+            }
+        }
         return chips
+    }
+
+    /// The design folders that hold an `epics.md`: `.planning/seldon` itself, then each `.planning/seldon/<slug>` in name
+    /// order. A folder name outside `[a-z0-9-]+` is skipped, since the hand-off would refuse it.
+    static func seldonFolders(project: String) -> [String] {
+        let root = WorkflowDispatch.seldonRoot
+        let fm = FileManager.default
+        var found: [String] = []
+        if fm.fileExists(atPath: "\(project)/\(root)/epics.md") { found.append(root) }
+        let names = ((try? fm.contentsOfDirectory(atPath: "\(project)/\(root)")) ?? []).sorted()
+        for name in names where WorkflowDispatch.isSeldonFolder("\(root)/\(name)") && fm.fileExists(atPath: "\(project)/\(root)/\(name)/epics.md") {
+            found.append("\(root)/\(name)")
+        }
+        return found
     }
 
     /// Durable decisions per planned-stage phase. An unreadable CONTEXT.md gives no entry. `hasContext` allows only a plain

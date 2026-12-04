@@ -74,6 +74,48 @@ final class CadenceChipsTests: XCTestCase {
         XCTAssertEqual(WorkflowBoardRows.splitChips([spike, docs], rows: []).menu.map(\.label), ["cad-docs-verify"])
     }
 
+    func testSeldonChipShowsOnEveryBoardAndHandoffFollowsFolders() {
+        func make(agile: Bool, folders: [String]) -> [CadenceChip] {
+            CadenceChips.make(rows: [], next: nil, drift: 0, suggest: [], decisions: [:], reviewerModel: nil,
+                              reviewerEffort: nil, agile: agile, seldon: true, seldonFolders: folders)
+        }
+        for agile in [false, true] {
+            XCTAssertEqual(make(agile: agile, folders: []).map(\.label), ["seldon"])
+            XCTAssertNil(make(agile: agile, folders: [])[0].argument)
+        }
+        let old = make(agile: false, folders: [".planning/seldon", ".planning/seldon/a"])
+        XCTAssertEqual(old.dropFirst().map(\.skill), ["/cadence:cad-phase", "/cadence:cad-phase"])
+        XCTAssertEqual(old.dropFirst().compactMap(\.argument), ["add --brief .planning/seldon", "add --brief .planning/seldon/a"])
+        let agileChips = make(agile: true, folders: [".planning/seldon/a"])
+        XCTAssertEqual(agileChips.dropFirst().map(\.skill), ["/cadence:cad-agile"])
+        XCTAssertEqual(agileChips.dropFirst().compactMap(\.argument), ["--brief .planning/seldon/a"])
+    }
+
+    func testSeldonChipsLeaveTheMenu() {
+        let seldon = CadenceChip(skill: "/seldon:seldon", phase: nil, rule: "r")
+        let hand = CadenceChip(skill: "/cadence:cad-phase", phase: nil, argument: "add --brief .planning/seldon", rule: "r")
+        let docs = CadenceChip(skill: "/cadence:cad-docs-verify", phase: nil, rule: "r")
+        XCTAssertEqual(WorkflowBoardRows.splitChips([seldon, hand, docs], rows: []).menu.map(\.label), ["cad-docs-verify"])
+    }
+
+    func testSeldonFoldersNeedEpicsMd() throws {
+        let root = NSTemporaryDirectory() + "seldon-\(UUID().uuidString)"
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        func touch(_ path: String) throws {
+            try FileManager.default.createDirectory(atPath: (root + "/" + path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: root + "/" + path, contents: Data())
+        }
+        XCTAssertEqual(CadenceChips.seldonFolders(project: root), [])
+        try touch(".planning/seldon/prd.md")
+        try touch(".planning/seldon/b/epics.md")
+        try touch(".planning/seldon/a/epics.md")
+        try touch(".planning/seldon/c/prd.md")
+        try touch(".planning/seldon/Bad Name/epics.md")
+        XCTAssertEqual(CadenceChips.seldonFolders(project: root), [".planning/seldon/a", ".planning/seldon/b"])
+        try touch(".planning/seldon/epics.md")
+        XCTAssertEqual(CadenceChips.seldonFolders(project: root), [".planning/seldon", ".planning/seldon/a", ".planning/seldon/b"])
+    }
+
     func testHealthNeedsDrift() {
         XCTAssertTrue(chips(drift: 0).isEmpty)
         XCTAssertEqual(chips(drift: 1).map(\.skill), ["/cadence:cad-health"])

@@ -72,6 +72,18 @@ struct WorkflowAgileButtonTests {
         #expect(store.message?.contains("cad-agile") == true)
     }
 
+    @Test func aHeldSeldonWorkerRefusesASecondSeldonPress() async {
+        let probe = Probe()
+        let store = await started(probe, defaults: defaults())
+        let chip = CadenceChip(skill: "/seldon:seldon", phase: nil, argument: "an idea", rule: "r")
+        store.setRows([WorkerRow(agentId: "seldon", status: "running", taskTitle: nil, lastEvent: nil,
+                                 createdAt: "2026-11-11 08:00:00")])
+        await store.pressChip(chip)
+        #expect(probe.lines.isEmpty)
+        #expect(store.message?.contains("seldon is already held") == true)
+        #expect(store.held == "seldon")
+    }
+
     @Test func aBadSlugSendsNothing() async {
         let probe = Probe()
         let store = await started(probe, defaults: defaults())

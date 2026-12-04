@@ -577,7 +577,8 @@ final class WorkflowStore: ObservableObject {
             health: health, configCheck: configCheck,
             chips: CadenceChips.make(rows: rows, next: next, drift: status.drift, suggest: suggest, decisions: decisions,
                                      reviewerModel: reviewer?.model, reviewerEffort: reviewer?.effort, codeMap: codeMap,
-                                     docsVerify: true, spike: true),
+                                     docsVerify: true, spike: true, seldon: true,
+                                     seldonFolders: CadenceChips.seldonFolders(project: project)),
             suggestReason: suggestReason))
     }
 
@@ -589,7 +590,8 @@ final class WorkflowStore: ObservableObject {
         return WorkflowBoard(
             milestone: milestone, rows: [],
             chips: CadenceChips.make(rows: [], next: nil, drift: 0, suggest: [], decisions: [:],
-                                     reviewerModel: nil, reviewerEffort: nil, agile: true),
+                                     reviewerModel: nil, reviewerEffort: nil, agile: true, seldon: true,
+                                     seldonFolders: CadenceChips.seldonFolders(project: project)),
             agile: agile)
     }
 }
