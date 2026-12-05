@@ -109,13 +109,26 @@ case "$(json_field hook_event_name)" in
     # A worker that resumes after a Stop (a typed prompt, or a cross-session
     # message that may not fire UserPromptSubmit and so shows up as its first
     # tool call) is working again: idle -> busy. Only from idle, so this is one
-    # DB write per resume, not one per tool call. keep-done guards done.
+    # DB write per resume, not one per tool call. keep-done guards done, except
+    # when a Stop already ended the turn that wrote done (the settled marker the
+    # Stop branch leaves): then this is a new turn, so done -> busy.
     BUSY_DB="$(session_state_db_path 2>/dev/null)" \
-      && [[ "$(command sqlite3 -cmd ".timeout 5000" "$BUSY_DB" \
-            "SELECT COALESCE(last_event, '') FROM sessions WHERE agent_id = '$(session_state_sql_escape "$AGENT")';" 2>/dev/null)" == idle ]] \
-      && session_state_record_event "$AGENT" busy "" keep-done >/dev/null
+      && BUSY_EVENT="$(command sqlite3 -cmd ".timeout 5000" "$BUSY_DB" \
+            "SELECT COALESCE(last_event, '') FROM sessions WHERE agent_id = '$(session_state_sql_escape "$AGENT")';" 2>/dev/null)" \
+      && if [[ "$BUSY_EVENT" == done && -e "$(dirname "$BUSY_DB")/relay-settled-$AGENT" ]]; then
+           rm -f "$(dirname "$BUSY_DB")/relay-settled-$AGENT"
+           session_state_record_event "$AGENT" busy "" >/dev/null
+         elif [[ "$BUSY_EVENT" == idle ]]; then
+           session_state_record_event "$AGENT" busy "" keep-done >/dev/null
+         fi
     ;;
   Stop)
+    # A Stop on a done row ends the turn that wrote done: leave a marker so the
+    # next turn's first prompt or tool call can tell it is a new turn.
+    SETTLE_DB="$(session_state_db_path 2>/dev/null)" \
+      && [[ "$(command sqlite3 -cmd ".timeout 5000" "$SETTLE_DB" \
+            "SELECT COALESCE(last_event, '') FROM sessions WHERE agent_id = '$(session_state_sql_escape "$AGENT")';" 2>/dev/null)" == done ]] \
+      && : > "$(dirname "$SETTLE_DB")/relay-settled-$AGENT"
     session_state_record_event "$AGENT" idle "$(json_field last_assistant_message)" keep-done >/dev/null
     # Two blocking cases share one probe chain: an idle worker with a clean tree.
     # With commits ahead of base and no done event it probably skipped its

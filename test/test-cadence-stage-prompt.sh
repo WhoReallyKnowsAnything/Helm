@@ -20,9 +20,9 @@ has "$SEC" 'Cadence stage: skill=' "exact prefix literal"
 for s in context plan execute verify milestone audit health suggest coverage minimalism-review decision-review config agile land; do
     has "$SEC" "\`/cadence:cad-$s\`" "allowlist holds /cadence:cad-$s"
 done
-# nothing else: the section names exactly 17 distinct /cadence:cad-<word> skills (5 stage + 10 chip + cad-agile + cad-land)
+# nothing else: the section names exactly 18 distinct /cadence:cad-<word> skills (5 stage + 10 chip + cad-agile + cad-land + cad-phase)
 N=$(printf '%s' "$SEC" | grep -oE '/cadence:cad-[a-z-]+' | sort -u | wc -l | tr -d ' ')
-[ "$N" = 17 ] && pass "exactly 17 distinct skills named" || fail "exactly 17 distinct skills named (got $N)"
+[ "$N" = 18 ] && pass "exactly 18 distinct skills named" || fail "exactly 18 distinct skills named (got $N)"
 has "$SEC" '^[0-9]+(\.[0-9]+)?$' "phase regex"
 has "$SEC" '`p1-1`' "p1-1 label example"
 has "$SEC" 'cad-<stage>-p3`' "p3 label example"

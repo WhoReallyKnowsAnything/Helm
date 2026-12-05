@@ -430,6 +430,37 @@ if [ "$(ev h1)" = "done|fin" ]; then
 else
     fail "record_event busy over done: $(ev h1)"
 fi
+# done -> Stop (turn over) stays done, then a new turn goes busy; done -> idle stays done
+run_hook "$(SID=$SID_OK mk_payload Stop "$W_WT" '{"last_assistant_message":"reported"}')"
+run_hook "$(SID=$SID_OK mk_payload PostToolUse "$W_WT" '{"tool_name":"Bash","tool_input":{"command":"ls"}}')"
+if [ "$(ev h1)" = "done|fin" ]; then
+    pass "done survives its own Stop and a PostToolUse"
+else
+    fail "done after Stop: $(ev h1)"
+fi
+run_hook "$(SID=$SID_OK mk_payload UserPromptSubmit "$W_WT" '{"prompt":"one more thing"}')"
+if [ "$(ev h1)" = "busy|" ]; then
+    pass "a new prompt after done and Stop records busy"
+else
+    fail "new prompt after done: $(ev h1)"
+fi
+q "UPDATE sessions SET last_event='done', last_message='fin' WHERE agent_id='h1'"
+run_hook "$(SID=$SID_OK mk_payload Stop "$W_WT" '{"last_assistant_message":"reported"}')"
+run_hook "$(SID=$SID_OK mk_payload PreToolUse "$W_WT" '{"tool_name":"mcp__x","tool_input":{}}')"
+if [ "$(ev h1)" = "busy|" ]; then
+    pass "a first tool call after done and Stop records busy (peer message)"
+else
+    fail "first tool call after done: $(ev h1)"
+fi
+q "UPDATE sessions SET last_event='done', last_message='fin' WHERE agent_id='h1'"
+run_hook "$(SID=$SID_OK mk_payload Stop "$W_WT" '{"last_assistant_message":"reported"}')"
+run_hook "$(SID=$SID_OK mk_payload Stop "$W_WT" '{"last_assistant_message":"again"}')"
+if [ "$(ev h1)" = "done|fin" ]; then
+    pass "a done worker that stays idle stays done"
+else
+    fail "idle done worker: $(ev h1)"
+fi
+q "UPDATE sessions SET last_event='idle', last_message='keep' WHERE agent_id='h1'"
 q "UPDATE sessions SET last_event='idle', last_message='keep' WHERE agent_id='h1'"
 run_hook "$(SID=$SID_OK mk_payload PostToolUse "$W_WT" '{"tool_name":"Bash","tool_input":{"command":"cd x && git commit -m \"a b\""}}')"
 if [ "$(ev h1)" = "commit|feat(9-9): the real subject" ]; then
