@@ -96,7 +96,7 @@ struct WorkflowAgileButtonTests {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let path = dir.appendingPathComponent("a.sh").path
-        try #"echo '{"ok":true,"release":"Alpha","next":null}'"#.write(toFile: path, atomically: true, encoding: .utf8)
+        try #"case "$1" in step) echo '{"ok":true,"step":"build","sprint":1}';; get) echo '{"ok":true,"values":{"git.release_branch_name":"release/v1"}}';; esac"#.write(toFile: path, atomically: true, encoding: .utf8)
         return WorkflowStore.agileBoard(CadenceLocator.Scripts(node: "/bin/sh", planning: path, config: path, agile: path), project: "/tmp")
     }
 

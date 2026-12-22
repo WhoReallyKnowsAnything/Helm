@@ -59,23 +59,6 @@ final class WorkflowDispatchTests: XCTestCase {
         XCTAssertEqual(WorkflowDispatch.label(skill: "/cadence:cad-config", phase: nil), "cad-config")
     }
 
-    private func pair(_ action: String, _ proposed: String) -> Result<String, WorkflowDispatch.Refusal> {
-        WorkflowDispatch.suggestionConfigLine(action: action, proposed: proposed, routing: .init(model: "sonnet", effort: nil))
-    }
-
-    func testSuggestionPairBuildsTheConfigLineOutsideTheFixedSeven() throws {
-        XCTAssertEqual(try pair("workflow.max_plan_tasks", "7").get(),
-                       "Cadence stage: skill=/cadence:cad-config arg=workflow.max_plan_tasks=7 model=sonnet effort=none")
-    }
-
-    func testSuggestionPairRefusesBadKeysAndValues() {
-        let bad = [("--global", "true"), ("workflow.max_plan_tasks", ""), ("workflow.max_plan_tasks", "7 8"),
-                   ("workflow max", "7"), ("--workflow.x", "7"), ("", "7"), ("workflow.x", "--global"), ("workflow.x", "a\nb")]
-        for (key, value) in bad {
-            guard case .failure(.badChip) = pair(key, value) else { return XCTFail("accepted: \(key)=\(value)") }
-        }
-    }
-
     func testConfigRefusesAnythingOffTheTable() {
         let bad = ["--global", "workflow.plan_check=true --global", "workflow.foo=true", "workflow.verifier=false",
                    "workflow.verifier=maybe", "workflow.plan_check=true workflow.verifier=false", "",

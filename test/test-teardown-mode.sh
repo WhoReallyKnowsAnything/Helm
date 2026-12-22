@@ -5,7 +5,7 @@
 # any working directory, and leaves its state alone so a launch plus --resume brings
 # the workers back. Runs the REAL launcher and dispatch-task.sh against a PRIVATE
 # tmux server (TMUX_TMPDIR in a scratch dir, exported before any tmux call, never the
-# default server) with stub claude/lean-ctx/headroom/repowire/osascript/pgrep/nohup
+# default server) with stub claude/lean-ctx/headroom/osascript/pgrep/nohup
 # first on PATH. HOME is a scratch directory for every launcher run. The setup is
 # copied from test-launch-gui-mode.sh, not sourced.
 
@@ -53,7 +53,7 @@ if [[ "\${1-}" == update ]]; then exit 0; fi
 printf '%s\0' "\$@" >"$CLAUDELOG/.args.\$\$" && mv "$CLAUDELOG/.args.\$\$" "$CLAUDELOG/args.\$\$"
 sleep 300
 STUBCLAUDE
-for s in lean-ctx headroom repowire; do printf '#!/bin/bash\nexit 0\n' >"$STUB/$s"; done
+for s in lean-ctx headroom; do printf '#!/bin/bash\nexit 0\n' >"$STUB/$s"; done
 for s in osascript nohup pgrep; do
     printf '#!/bin/bash\necho "%s $*" >>"%s"\nexit 0\n' "$s" "$CALLS" >"$STUB/$s"
 done

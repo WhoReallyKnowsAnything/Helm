@@ -36,6 +36,16 @@ struct SessionStatusFoldTests {
         #expect(fold.turnInProgress == true)
     }
 
+    // A Workflow runs after the turn's `result` and keeps writing system events: the session is busy, not waiting.
+    @Test func aBackgroundTaskAfterTheResultKeepsTheSessionFromWaitingForTheUser() throws {
+        var fold = try self.fold("turn-done")
+        #expect(fold.waitsForUser)
+        fold.feed(#"{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"w1","task_type":"local_workflow"}]}"#)
+        #expect(!fold.waitsForUser)
+        fold.feed(#"{"type":"system","subtype":"background_tasks_changed","tasks":[]}"#)
+        #expect(fold.waitsForUser)
+    }
+
     @Test func controlTrafficAfterATurnDoesNotStartOne() throws {
         #expect(try fold("turn-control-only").turnInProgress == false)
     }
@@ -93,5 +103,27 @@ struct SessionStatusFoldTests {
         f.feed(#"{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.5,"resetsAt":11}}}}"#)
         #expect(f.fiveHour?.utilization == 0.5)
         #expect(f.sevenDay?.utilization == 0.3)
+    }
+
+    @Test func anEventWithWindowsButNoFiveHourClearsIt() {
+        var f = SessionStatusFold()
+        f.feed(#"{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.2,"resetsAt":10}}}}"#)
+        f.feed(#"{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"utilization":0.3,"resetsAt":20}}}}"#)
+        #expect(f.fiveHour == nil)
+        #expect(f.sevenDay?.utilization == 0.3)
+    }
+
+    @Test func aLimitSampleIsTimedByItsOwnWrittenAtElseTheLatestEarlierOne() {
+        let event = #"{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"utilization":0.3,"resetsAt":20}}}"#
+        var f = SessionStatusFold()
+        f.feed(event + "}")
+        #expect(f.sevenDay?.sampled == nil)
+        f.feed(#"{"type":"system","subtype":"x","written_at":"2026-12-21T14:00:00.000Z"}"#)
+        f.feed(event + "}")
+        let earlier = Date(timeIntervalSince1970: 1_797_861_600)
+        #expect(f.sevenDay?.sampled == earlier)
+        #expect(f.limitSampled == earlier)
+        f.feed(event + #","written_at":"2026-12-21T14:00:05.500Z"}"#)
+        #expect(f.sevenDay?.sampled == earlier.addingTimeInterval(5.5))
     }
 }

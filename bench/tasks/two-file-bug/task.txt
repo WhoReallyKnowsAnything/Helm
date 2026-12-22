@@ -1,0 +1,1 @@
+cart.test.js has a failing test: cartTotal with a coupon gives wrong totals. Find the cause and fix it so all tests pass. The bug spans more than one file (cart.js and prices.js). Run `node --test` in the repo to check.

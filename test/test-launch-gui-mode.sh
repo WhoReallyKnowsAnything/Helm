@@ -3,7 +3,7 @@
 # launch-claude.sh --gui-folder <abs folder> --env-file <file> (Phase 2, D-16):
 # the non-interactive start used by the GUI app. Runs the REAL launcher against a
 # PRIVATE tmux server (TMUX_TMPDIR in a scratch dir, exported before any tmux
-# call, never the default server) with stub claude/lean-ctx/headroom/repowire/
+# call, never the default server) with stub claude/lean-ctx/headroom/
 # osascript/pgrep/nohup first on PATH. The launcher runs with stdin from
 # /dev/null and no controlling terminal (setsid), under a timeout.
 # HOME is a scratch directory for every launcher run, so nothing is written
@@ -50,7 +50,7 @@ printf '%s\0' "\$@" >"$CLAUDELOG/.args.\$\$" && mv "$CLAUDELOG/.args.\$\$" "$CLA
 env >"$CLAUDELOG/.env.\$\$" && mv "$CLAUDELOG/.env.\$\$" "$CLAUDELOG/env.\$\$"
 sleep 300
 STUBCLAUDE
-for s in lean-ctx headroom repowire; do printf '#!/bin/bash\nexit 0\n' >"$STUB/$s"; done
+for s in lean-ctx headroom; do printf '#!/bin/bash\nexit 0\n' >"$STUB/$s"; done
 for s in osascript nohup; do # log the call; nohup never runs its command
     printf '#!/bin/bash\necho "%s $*" >>"%s"\nexit 0\n' "$s" "$CALLS" >"$STUB/$s"
 done
@@ -199,7 +199,7 @@ NOTMUX="$SCRATCH/notmux"; mkdir -p "$NOTMUX"
 for tool in bash git sqlite3 basename dirname tr sed mktemp chmod cat rm env grep sleep mkdir ps stat uname date head tail sort find wc perl dirname; do
     p="$(command -v "$tool" 2>/dev/null)" && ln -sf "$p" "$NOTMUX/$tool"
 done
-for s in claude lean-ctx headroom repowire osascript pgrep nohup; do ln -sf "$STUB/$s" "$NOTMUX/$s"; done
+for s in claude lean-ctx headroom osascript pgrep nohup; do ln -sf "$STUB/$s" "$NOTMUX/$s"; done
 [[ ! -e "$NOTMUX/tmux" ]] && write_envfile "$NOTMUX" || fail "test setup: tmux is in the tmux-less dir"
 expect_fail "no tmux on the env file's PATH" --gui-folder "$FIX" --env-file "$ENVFILE"
 grep -qi tmux "$ERR" && pass "AC2: the tmux-less failure names tmux" || fail "AC2: stderr does not name tmux: $(head -c 120 "$ERR")"
@@ -223,18 +223,15 @@ else
     fail "R5: rc=$RC marker=$([[ -e "$MARK" ]] && echo created || echo absent) stderr: $(head -c 200 "$ERR")"
 fi
 
-# ---- default path characterization (no flag, answers on stdin) -------------
+# ---- no flag: usage on stderr, exit 1, nothing started ---------------------
 reset_all
-echo 1 >"$SCRATCH/pgrep.rc" # no watchdog running, so the launcher reaches nohup (R7)
-mkdir -p "$HOME/Documents/Projects"
-mkgit "$HOME/Documents/Projects/dflt-proj"
-DBASE="$(tmux_base_session_name "$HOME/Documents/Projects/dflt-proj")"
-RC=0
-printf '2\n2\n1\n1\n' | timeout 90 perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' /bin/bash "$LAUNCHER" >"$OUT" 2>"$ERR" || RC=$?
-wait_claude
-if T has-session -t "=$DBASE" 2>/dev/null; then pass "default path: the session exists"; else fail "default path: no session '$DBASE' (rc=$RC) $(head -c 200 "$ERR")"; fi
-T show-environment -t "=$DBASE" 2>/dev/null | grep -q '^CLAUDE_GUI=' && fail "default path: the session has CLAUDE_GUI" || pass "default path: the session has no CLAUDE_GUI"
-if [[ "$(grep -c '^nohup .*orchestrator-iterm-watchdog' "$CALLS")" -eq 1 ]]; then pass "default path: the watchdog nohup stub was called once"; else fail "default path: nohup calls: $(cat "$CALLS" | tr '\n' '|')"; fi
+write_envfile
+run_launcher
+if [[ "$RC" -eq 1 && ! -s "$OUT" && -z "$(sessions)" ]] && grep -q 'Usage:' "$ERR" && grep -q -- '--gui-folder' "$ERR"; then
+    pass "no flag: usage on stderr, exit 1, no stdout, no session"
+else
+    fail "no flag: rc=$RC stdout='$(head -c 80 "$OUT")' stderr='$(head -c 200 "$ERR")' sessions='$(sessions | tr '\n' ' ')'"
+fi
 
 # ---- reuse: exit 3 and the markers (D-09) ----------------------------------
 state() { # dir fn args... : run a session-state.sh function from a project dir
@@ -277,7 +274,7 @@ mkgit "$BETA"
 BB="$(tmux_base_session_name "$BETA")"
 "$REPO_DIR/orchestration/init/init-state-store.sh" "$BETA" >/dev/null 2>&1
 state "$BETA" session_state_write "stale-blocked" "/tmp/none" "blocked" >/dev/null 2>&1
-state "$BETA" session_state_set_pending_operation "stale-blocked" "git push origin main" >/dev/null 2>&1
+DBB="$BETA/.claude/session-state.db"
 T new-session -d -s "$BB" -n dashboard 'sleep 300'
 run_launcher --gui-folder "$BETA" --env-file "$ENVFILE"
 if [[ "$RC" -eq 3 && "$(last_line)" == "$BB" ]]; then pass "reuse (b): an unmarked session is reused, exit 3, base name last"; else fail "reuse (b): rc=$RC last='$(last_line)' stderr: $(head -c 200 "$ERR")"; fi
@@ -285,7 +282,7 @@ senv="$(T show-environment -t "=$BB" 2>/dev/null)"
 if grep -qx 'CLAUDE_GUI=1' <<<"$senv" && ! grep -q '^CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=' <<<"$senv"; then pass "reuse (b): the reused session now holds the marker"; else fail "reuse (b): session env: $(cut -d= -f1 <<<"$senv" | grep -E 'CLAUDE|SENTINEL' | tr '\n' ' ')"; fi
 grep -q '^FILE_SENTINEL=' <<<"$senv" && fail "reuse (b): the env file was applied to a reused session" || pass "reuse (b): the env file is not applied on reuse"
 [[ "$(state "$BETA" session_state_read dashboard 2>/dev/null)" == "running" ]] && pass "reuse (b): the dashboard row is written" || fail "reuse (b): dashboard row '$(state "$BETA" session_state_read dashboard 2>&1)'"
-[[ -z "$(state "$BETA" session_state_get_pending_operation stale-blocked 2>/dev/null)" ]] && pass "reuse (b): the launch sweep ran (a stale blocked row is cleared)" || fail "reuse (b): the launch sweep did not run"
+[[ "$(state "$BETA" session_state_read stale-blocked 2>/dev/null)" == "running" ]] && pass "reuse (b): the launch sweep ran (a stale blocked row is resumed)" || fail "reuse (b): the launch sweep did not run"
 grep -q '^pgrep\|^nohup\|^osascript' "$CALLS" && fail "reuse (b): a watchdog or osascript stub was called" || pass "reuse (b): no watchdog start"
 
 # R4: a tmux stub first on the env file's PATH plays the concurrent actor

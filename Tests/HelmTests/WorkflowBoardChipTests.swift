@@ -55,7 +55,7 @@ struct WorkflowBoardChipTests {
     @Test func theMenuHoldsOnlyTheProjectWideChips() {
         let extra = ["/cadence:cad-health", "/cadence:cad-audit"].map { CadenceChip(skill: $0, phase: nil, argument: nil, rule: "r") }
         let menu = WorkflowBoardRows.splitChips(WorkflowBoardFixture.chips + extra, rows: WorkflowBoardFixture.rows).menu
-        #expect(Set(menu.map(\.skill)) == ["/cadence:cad-suggest", "/cadence:cad-health", "/cadence:cad-audit"])
+        #expect(Set(menu.map(\.skill)) == ["/cadence:cad-map", "/cadence:cad-health", "/cadence:cad-audit"])
         #expect(menu.count == 3)
     }
 }

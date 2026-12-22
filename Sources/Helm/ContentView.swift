@@ -20,6 +20,8 @@ struct ContentView: View {
     @StateObject private var openLogs = OpenProjectLogs()
     /// The selected project's task-list file (D-12), pointed at the same folder as `workers`.
     @StateObject private var tasks = TaskListStore()
+    /// Which optional integrations are installed: checked at start and when a project opens (D-06).
+    @StateObject private var integrations = IntegrationStore()
     @State private var dispatchOpen = false
     /// Bumped by Clear so the terminal pane rebuilds on the fresh shell.
     @State private var shellEpoch = 0
@@ -73,6 +75,8 @@ struct ContentView: View {
 
     /// `/focus` (D-42): true while only the conversation shows. `focusLayout` decides what that hides.
     @State private var focusOn = false
+    /// The problem reports the user dismissed, by `tool_use` id. In memory only: a restart replays the log and shows them again (D-15).
+    @State private var dismissedReports: Set<String> = []
     private var focusLayout: FocusMode {
         let conversation: Bool = { switch nav.screen { case .terminal, .root: true; default: false } }()
         return FocusMode.layout(on: focusOn, showsConversation: conversation)
@@ -98,6 +102,8 @@ struct ContentView: View {
         }
         .onChange(of: nav.canGoBack, initial: true) { BackMenu.shared.canGoBack = nav.canGoBack }
         .onChange(of: alerts.pendingFocus) { applyFocus() }
+        // Cadence went missing at a project open: an open workflow screen has no way back in, so it falls back to the tree (D-19).
+        .onChange(of: integrations.status.showsWorkflow) { if !integrations.status.showsWorkflow { nav = nav.leavingWorkflow() } }
         .onChange(of: selection) {
             markScreenSwitch()
             if focus?.projectId != selection { focus = nil }
@@ -120,10 +126,12 @@ struct ContentView: View {
             if new.worker != nil, old.worker == new.worker, !old.finished, new.finished { pullRequests.refresh() }
         }
         .onChange(of: projectFolder) {
+            integrations.refresh()
             syncPullRequest()
             blockCover = BlockCover()
             workers.point(at: projectFolder)
             workflow.point(at: projectFolder, base: selection)
+            holds.stopNotifier = { requests.interrupt(nodeKey: $0) }
             holds.point(at: projectFolder)
             if let id = selection, isRoot(id) { syncRequests() }
             else { requests.setSessions(RequestSessions.others(openLogs.states, excluding: projectFolder)) }
@@ -391,7 +399,7 @@ struct ContentView: View {
         var state: WorkerState?
         if case .loaded(let loaded) = workers.result { state = loaded }
         let tree = WorkerTree(orchestratorTitle: id, state: state, log: log, now: now, deadLabels: workflow.deadLabels)
-        return NodeInfo.lines(log: log, nodes: tree.nodes, rows: state?.rows ?? [])
+        return NodeInfo.lines(log: log, nodes: tree.nodes, rows: state?.rows ?? [], now: now)
     }
 
     /// The window the panel shows: the selected worker's label, else the orchestrator's `dashboard`.
@@ -521,7 +529,8 @@ struct ContentView: View {
                                    onNodeTap: { node in nav = nav.openingTerminal(of: node) },
                                    requests: requests.currentEntries, requestCard: requests.card(for:),
                                    onRequestAnswer: requests.answer,
-                                   questionBinding: QuestionBinding(requests), requestStamp: requests.stamp)
+                                   questionBinding: QuestionBinding(requests), requestStamp: requests.stamp,
+                                   dismissedReports: dismissedReports, onDismissReport: { dismissedReports.insert($0) })
                 // An editor opened from a workflow tab shares this branch, so the shell keeps its identity and the tab stays mounted (D-02).
                 case .workflow(let phase, let tab), .editor(_, _, .workflow(let phase, let tab)):
                     WorkflowShellView(rows: workflow.board?.rows ?? [], phase: phase, tab: tab,
@@ -550,9 +559,7 @@ struct ContentView: View {
                                               requests: requests, onClear: { label in Task { await workflow.clear(label) } },
                                               panel: workflow.panel, onPress: { Task { await workflow.press() } })
                         case "run":
-                            RunRecordView(project: projectFolder, rows: workflow.board?.rows ?? [], message: workflow.message,
-                                          chipsOff: workflow.panel?.chipsOff,
-                                          onTweak: { action, proposed in Task { await workflow.pressConfigPair(action: action, proposed: proposed) } })
+                            RunRecordView(project: projectFolder, rows: workflow.board?.rows ?? [], message: workflow.message)
                         case "milestone":
                             MilestoneScreenView(project: projectFolder, milestone: workflow.board?.milestone ?? "",
                                                 lastPhase: workflow.board?.status?.phases.last.flatMap { Int($0.n) }, worktree: milestoneWorktree(),
@@ -635,14 +642,24 @@ struct ContentView: View {
             onBack: { nav = nav.goingBack() },
             showsTerminal: nav.screen == .tree && projectFolder != nil,
             onTerminal: { if let folder = projectFolder { nav = nav.openingShell(folder: folder) } },
-            showsWorkflow: nav.screen == .tree && projectFolder != nil,
+            showsWorkflow: nav.showsWorkflowButton(hasFolder: projectFolder != nil, cadencePresent: integrations.status.showsWorkflow),
             onWorkflow: {
                 let rows = workflow.board?.rows ?? []
                 nav = nav.openingWorkflow(phase: WorkflowTabs.defaultPhase(status: workflow.board?.status, rows: rows) ?? "", tab: "board")
             },
             showsClear: { if case .shell = nav.screen { true } else { false } }(),
             onClear: { if let folder = projectFolder { ShellStore.shared.close(folder); shellEpoch += 1 } },
+            projectCapUsd: { if case .loaded(let state) = workers.result { state.projectCapUsd } else { nil } }(),
+            onSetProjectCap: projectFolder.map { folder in { setProjectCap($0, folder: folder) } },
             onClose: { if let id = selection, let row = store.rows.first(where: { $0.id == id }) { closer.ask(row, in: store.snapshot) } })
+    }
+
+    /// The header control's cap (D-14): the cap script runs off the main actor, then the rows are read again.
+    private func setProjectCap(_ amount: Double, folder: String) {
+        Task {
+            _ = await Task.detached { CapSetter.set(.project, amount: amount, folder: folder) }.value
+            workers.requestRead()
+        }
     }
 
     private func panel(_ id: String) -> some View {

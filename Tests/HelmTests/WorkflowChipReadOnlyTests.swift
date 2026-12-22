@@ -69,7 +69,6 @@ struct WorkflowChipReadOnlyTests {
         let chips: [CadenceChip] = [
             .init(skill: "/cadence:cad-audit", phase: nil, rule: "r"),
             .init(skill: "/cadence:cad-health", phase: nil, rule: "r"),
-            .init(skill: "/cadence:cad-suggest", phase: nil, rule: "r"),
             .init(skill: "/cadence:cad-coverage", phase: "1", rule: "r"),
             .init(skill: "/cadence:cad-minimalism-review", phase: "1", rule: "r"),
             .init(skill: "/cadence:cad-decision-review", phase: "2", argument: "D-01", rule: "r"),

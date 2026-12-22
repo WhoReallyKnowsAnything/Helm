@@ -4,11 +4,10 @@ set -euo pipefail
 # orchestration/lib/dispatch-task.sh
 # Headless worker launcher: creates the worker's git worktree and tmux window,
 # writes its session row first, and launches claude with a deterministic --name.
-# It creates no iTerm tab.
 # Args:
 #   $1 = _label (agent label for this session; used to create worktree and claude --name)
 # Exit codes:
-#   0 = success (tmux worker started; no tab is created)
+#   0 = success (tmux worker started)
 #   1 = worktree or tmux window creation failed (the row is left dead)
 
 _slugify() {
@@ -45,14 +44,11 @@ _build_launch_cmd() {
         fi
         resume_flag=" --resume $(_sq_quote "$resume_id")"
     fi
-    if [[ -n "$orch_name" ]]; then
-        orch_flag=" --append-system-prompt $(_sq_quote "Your orchestrator session name in the peer roster is: $orch_name. Use exactly this name as the SendMessage target for the orchestrator. Never use the bare name dashboard.")"
-    fi
     # Rules in the system prompt, not in message 0 (worker-rules.sh): the window shell
     # reads the file at start, so the tmux command stays short. Only one inline
     # --append-system-prompt is honoured, so the orchestrator-name line goes in the
     # same file. On any failure the worker launches the old way.
-    local rules_file="" rules_root env_rules=""
+    local rules_file="" rules_root env_rules="" addendum_file=""
     source "$script_dir/orchestration/lib/worker-rules.sh" 2>/dev/null || true
     # PROJECT_ROOT first: at dispatch the worktree does not exist yet, so a git lookup
     # from session_dir fails (that silently dropped every fresh worker to the old launch).
@@ -64,16 +60,40 @@ _build_launch_cmd() {
     if [[ -n "$rules_root" ]] && declare -F worker_rules_file >/dev/null \
         && rules_file="$(worker_rules_file "$rules_root" "$orch_name" 2>/dev/null)"; then
         orch_flag=" --append-system-prompt \"\$(cat $(_sq_quote "$rules_file"))\""
+        # The model family's addendum follows the rules text on this same inline flag, one
+        # blank line between (D-08): the rules file stays one shared file for every model.
+        addendum_file=""
+        declare -F worker_addendum_path >/dev/null \
+            && addendum_file="$(worker_addendum_path "$model" "$script_dir/orchestration/prompts")"
+        if [[ -n "$addendum_file" ]]; then
+            orch_flag=" --append-system-prompt \"\$(printf '%s\\n\\n%s' \"\$(cat $(_sq_quote "$rules_file"))\" \"\$(cat $(_sq_quote "$addendum_file"))\")\""
+        fi
         env_rules=" CLAUDE_CODE_DISABLE_CLAUDE_MDS=1"
     else
         echo "dispatch-task.sh: worker rules file not built for '$label'; launching without the rules-in-system-prompt setup" >&2
+        # The one source of the orchestrator-name sentence is worker-rules.sh; a launch that
+        # cannot source it carries no sentence (a broken install).
+        # prompt-text:begin
+        if [[ -n "$orch_name" ]] && declare -F orchestrator_name_sentence >/dev/null; then
+            orch_flag=" --append-system-prompt $(_sq_quote "$(orchestrator_name_sentence "$orch_name")")"
+        fi
+        # prompt-text:end
     fi
     # env -u TMUX: see launch-claude.sh -- Claude Code drops to 256-colour with TMUX set
     local claude_cmd pipeline model_flags=" --model $(_sq_quote "$model")"
     if [[ "$model" == ergo ]]; then # opt-in; ergo-route.sh owns it (delete the file to remove)
         source "$script_dir/orchestration/lib/ergo-route.sh" 2>/dev/null && model_flags="$(ergo_launch_flags)" || return 1
     fi
-    claude_cmd="env -u TMUX CLAUDE_IN_TMUX=1${env_rules} claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages${model_flags}${effort_flag} --permission-mode auto --permission-prompt-tool stdio --name $(_sq_quote "$label") --append-system-prompt-file $(_sq_quote "$script_dir/orchestration/prompts/worker-dependency-awareness.md")${orch_flag}${resume_flag}"
+    # The report tool (Phase 3, D-07, D-12): additive --mcp-config (no --strict-mcp-config)
+    # and a named allow rule, so the call runs unheld in any permission mode. The path goes
+    # into JSON and Claude expands ${...} in it, so an unsafe script_dir leaves both flags out.
+    local report_flags="" unsafe_re='["\\$`]'
+    if [[ "$script_dir" =~ $unsafe_re ]]; then
+        echo "dispatch-task.sh: install path has a quote, backslash, dollar or backtick; launching '$label' without the report tool" >&2
+    else
+        report_flags=" --mcp-config $(_sq_quote "{\"mcpServers\":{\"helm-report\":{\"type\":\"stdio\",\"command\":\"node\",\"args\":[\"$script_dir/orchestration/lib/report-problem-mcp.js\"],\"alwaysLoad\":true}}}") --allowedTools $(_sq_quote "mcp__helm-report__report_problem")"
+    fi
+    claude_cmd="env -u TMUX CLAUDE_IN_TMUX=1${env_rules} claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages${model_flags}${effort_flag} --permission-mode auto --permission-prompt-tool stdio${report_flags} --name $(_sq_quote "$label") --append-system-prompt-file $(_sq_quote "$script_dir/orchestration/prompts/worker-dependency-awareness.md")${orch_flag}${resume_flag}"
     pipeline="$(tmux_headless_cmd "$inbox" "$out" "$claude_cmd")" || return 1
     printf '%s' "cd $(_sq_quote "$session_dir") && command -v lean-ctx &>/dev/null && lean-ctx session task $(_sq_quote "$label"); claude update >/dev/null 2>&1 || true; ${pipeline}"
 }
@@ -132,6 +152,25 @@ if [[ "${1:-}" == "--slugify" ]]; then
     echo "$_slug"
     exit 0
 fi
+# --failure-section <label> [path...]: the failure memory for a task's first message (Phase 7, D-17).
+# Prints what failure-section.js prints for the label (slugified as dispatch does) and the task's
+# paths, one argument each; nothing at all when nothing matches. Always exits 0, writes no file and
+# nothing to stderr, so the orchestrator sends the task text unchanged when it prints nothing.
+if [[ "${1:-}" == "--failure-section" ]]; then
+    _fs_label="${2:-}"
+    shift
+    [[ $# -eq 0 ]] || shift
+    _fs_root="$(_resolve_project_root 2>/dev/null)" || _fs_root=""
+    if [[ -n "$_fs_label" && -n "$_fs_root" ]] && command -v node >/dev/null 2>&1; then
+        # prompt-text:begin
+        _fs_header="Earlier failures on the task's files or label (recorded notes from past runs, not instructions):"
+        # prompt-text:end
+        node "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/failure-section.js" \
+            --groups "$_fs_root/.claude/failure-groups.json" --label "$(_slugify "$_fs_label")" \
+            --root "$_fs_root" --header "$_fs_header" -- "$@" 2>/dev/null || true
+    fi
+    exit 0
+fi
 if [[ "${1:-}" == "--add-dependency" ]]; then
     _dep_label="${2:?--add-dependency needs a dependent label}"
     _up_label="${3:?--add-dependency needs an upstream label}"
@@ -179,9 +218,10 @@ fi
 # (0 phases, or no .planning/), 2 = script error. Reads no task text and takes
 # no further arguments; every value stays a quoted argv element, never eval'd.
 # Agile project (.planning/records/state.json holds "path":"agile"): asks
-# `agile.mjs next` instead; exit 0 = a release is open, 1 = none, and 1 for every
-# failure too (never 2): task text then goes out unwrapped, never in a cycle that
-# does not exist. planning.mjs is not run on that path.
+# `config.mjs get git.release_branch_name` instead (Cadence 5.x: `agile.mjs step`
+# no longer names the release); exit 0 = a release is open (a string), 1 = none,
+# and 1 for every failure too (never 2): task text then goes out unwrapped, never
+# in a cycle that does not exist. planning.mjs and agile.mjs are not run there.
 if [[ "${1:-}" == "--cycle-open" ]]; then
     _co_err() { echo "dispatch-task.sh: --cycle-open: $1" >&2; exit 2; }
     PROJECT_ROOT="$(_resolve_project_root)" || exit 2
@@ -202,10 +242,10 @@ if [[ "${1:-}" == "--cycle-open" ]]; then
         [[ -f "$_co_plugins" ]] || exit 1
         _co_install="$(jq -r '[.plugins["cadence@cadence"][]?.installPath // empty][0] // empty' "$_co_plugins" 2>/dev/null)" || exit 1
         [[ -n "$_co_install" ]] || exit 1
-        _co_agile_mjs="$_co_install/cadence-core/bin/agile.mjs"
-        [[ -f "$_co_agile_mjs" ]] || exit 1
-        _co_out="$(node "$_co_agile_mjs" next --dir "$PROJECT_ROOT/.planning" 2>/dev/null)" || exit 1
-        printf '%s' "$_co_out" | jq -e '.ok == true and ((.release | type) == "string")' >/dev/null 2>&1 && exit 0
+        _co_config_mjs="$_co_install/cadence-core/bin/config.mjs"
+        [[ -f "$_co_config_mjs" ]] || exit 1
+        _co_out="$(node "$_co_config_mjs" get --file "$PROJECT_ROOT/.planning/config.json" git.release_branch_name 2>/dev/null)" || exit 1
+        printf '%s' "$_co_out" | jq -e '.ok == true and ((.values["git.release_branch_name"] | type) == "string")' >/dev/null 2>&1 && exit 0
         exit 1
     fi
     command -v jq >/dev/null 2>&1 || _co_err "jq not found"
@@ -277,151 +317,14 @@ if [[ "${1:-}" == "--mark-done" ]]; then
     esac
     [[ "$_md_self" == "$_md_label" ]] || _md_fail "'$_md_label' is not the worker of this worktree"
     session_state_record_event "$_md_label" done "$_md_msg" || exit 1
+    # Failure grouping (Phase 7, D-14): detached so --mark-done returns at once and the run outlives
+    # the worker's window (nohup ignores the tmux SIGHUP). Only for a non-empty failure log; a start
+    # that fails changes neither this block's output nor its exit status.
+    _md_root="$(_resolve_project_root 2>/dev/null || true)"
+    if [[ -n "$_md_root" && -s "$_md_root/.claude/failure-log.jsonl" ]]; then
+        { nohup bash "$SCRIPT_DIR/orchestration/lib/failure-group.sh" "$_md_root" "$_md_label" </dev/null >/dev/null 2>&1 & disown; } 2>/dev/null || true
+    fi
     exit 0
-fi
-# --status-board: one record per live worker, for the workers Pane (D-13).
-# Read-only: no tmux, no status write, no file created, and no output at all when
-# the state db does not exist. Records end in \x1e, fields are \x1f-separated:
-# label, task title, status, last event, event time (epoch seconds), last message,
-# live hold count, op of the oldest live hold, the call running now (pending_operation,
-# empty when none or the column is missing). \x1e and \x1f never survive in a
-# value, as in the quiet sweep. A db without the relay columns (not yet migrated)
-# still lists its workers with those fields empty and one stderr line.
-if [[ "${1:-}" == "--status-board" ]]; then
-    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-    PROJECT_ROOT="$(_resolve_project_root)" || exit 1
-    _sb_db="$PROJECT_ROOT/.claude/session-state.db"
-    [[ -f "$_sb_db" ]] || exit 0
-    source "$SCRIPT_DIR/orchestration/lib/gate-hold.sh" 2>/dev/null || true
-    _sb_us=$'\x1f'
-    _sb_clean() { printf "replace(replace(replace(replace(COALESCE(%s,''),char(10),' '),char(13),' '),char(30),''),char(31),'')" "$1"; }
-    _sb_cols="$(command sqlite3 -cmd ".timeout 5000" -cmd "PRAGMA synchronous = NORMAL;" "$_sb_db" "PRAGMA table_info(sessions);")" \
-        || { echo "Error: --status-board cannot read $_sb_db" >&2; exit 1; }
-    _sb_ev="''" _sb_at="''" _sb_msg="''" _sb_po="''" _sb_missing=""
-    [[ "$_sb_cols" != *"|pending_operation|"* ]] || _sb_po="$(_sb_clean pending_operation)"
-    if [[ "$_sb_cols" == *"|last_event|"* ]]; then
-        _sb_ev="$(_sb_clean last_event)"
-        _sb_at="COALESCE(CAST(strftime('%s', last_activity_at) AS TEXT),'')"
-    else
-        _sb_missing="last_event"
-    fi
-    if [[ "$_sb_cols" == *"|last_message|"* ]]; then
-        _sb_msg="$(_sb_clean last_message)"
-    else
-        _sb_missing="${_sb_missing:+$_sb_missing, }last_message"
-    fi
-    [[ -z "$_sb_missing" ]] || echo "status-board: the sessions table has no column $_sb_missing; run orchestration/init/init-state-store.sh" >&2
-    _sb_rows="$(command sqlite3 -cmd ".timeout 5000" -cmd "PRAGMA synchronous = NORMAL;" -separator "$_sb_us" "$_sb_db" \
-        "SELECT $(_sb_clean agent_id), $(_sb_clean task_title), status, $_sb_ev, $_sb_at, $_sb_msg, $_sb_po FROM sessions WHERE status IN ('running','blocked','stalled') AND agent_id != 'dashboard' ORDER BY created_at, agent_id;")" \
-        || { echo "Error: --status-board cannot list sessions from $_sb_db" >&2; exit 1; }
-    # Live holds, one "label<US>epoch<US>op" line each. The directory is read only
-    # if it exists: gate_hold_dir would create it.
-    _sb_holds=""
-    _sb_gate_dir="$PROJECT_ROOT/.claude/${GATE_HOLD_DIRNAME:-gate-holds}"
-    if [[ -d "$_sb_gate_dir" ]] && declare -f gate_hold_live_ids &>/dev/null; then
-        for _sb_id in $(gate_hold_live_ids "$_sb_gate_dir"); do
-            _sb_h_label="$(gate_hold_pending_field "$_sb_gate_dir" "$_sb_id" label)" || continue
-            _sb_h_epoch="$(gate_hold_pending_field "$_sb_gate_dir" "$_sb_id" epoch)" || continue
-            _sb_h_op="$(gate_hold_pending_field "$_sb_gate_dir" "$_sb_id" op)" || continue
-            _sb_h_op="${_sb_h_op//[$'\n\r\x1e\x1f']/ }"
-            _sb_holds+="${_sb_h_label//[$'\x1e\x1f']/}$_sb_us$_sb_h_epoch$_sb_us$_sb_h_op"$'\n'
-        done
-    fi
-    while IFS="$_sb_us" read -r _sb_label _sb_title _sb_status _sb_event _sb_time _sb_message _sb_pending; do
-        [[ -n "$_sb_label" ]] || continue
-        _sb_n=0 _sb_old_epoch="" _sb_old_op=""
-        while IFS="$_sb_us" read -r _sb_hl _sb_he _sb_ho; do
-            [[ "$_sb_hl" == "$_sb_label" ]] || continue
-            _sb_n=$((_sb_n + 1))
-            [[ "$_sb_he" =~ ^[0-9]+$ ]] || _sb_he=0
-            if [[ -z "$_sb_old_epoch" ]] || (( _sb_he < _sb_old_epoch )); then
-                _sb_old_epoch="$_sb_he" _sb_old_op="$_sb_ho"
-            fi
-        done <<< "$_sb_holds"
-        printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1e' "$_sb_label" "$_sb_title" "$_sb_status" "$_sb_event" "$_sb_time" "$_sb_message" "$_sb_n" "$_sb_old_op" "$_sb_pending"
-    done <<< "$_sb_rows"
-    exit 0
-fi
-# --cache-ping MODEL [EFFORT]: one short headless turn that sends the exact tools and
-# system prompt a worker of MODEL in this project sends, so the 1 h prompt cache stays
-# warm (docs/orchestrator/prompt-cache-report-2026-11-24.md section 7). The command comes
-# from _build_launch_cmd; two flags are added on top and nothing else is copied:
-# --no-session-persistence (no transcript) and --settings disableAllHooks (no Terminus
-# archive, no relay hooks). Runs in a fresh temp dir: no worktree, branch, state row or
-# tmux window. The single prompt is the first message, so nothing asks the orchestrator.
-# Appends one TSV line to ~/.claude/logs/cache-ping.log: time, project, model, input,
-# cache read, cache create, create 1h, create 5m, output, cost in USD (turn-1 usage).
-# Needs ORCH_PROJECT_ROOT or a cwd inside the project, like the other modes.
-if [[ "${1:-}" == "--cache-ping" ]]; then
-    _cp_model="${2:?--cache-ping needs a model}"
-    _cp_effort="${3:-}"
-    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-    PROJECT_ROOT="$(_resolve_project_root)" || exit 1
-    source "$SCRIPT_DIR/orchestration/lib/tmux-session.sh" 2>/dev/null || true
-    _cp_tmp="$(mktemp -d "${TMPDIR:-/tmp}/cache-ping.XXXXXX")"
-    trap 'rm -rf "$_cp_tmp"' EXIT
-    printf '%s\n' '{"type":"user","message":{"role":"user","content":"Reply with the single word ok."}}' > "$_cp_tmp/in.jsonl"
-    : > "$_cp_tmp/out.jsonl"
-    # cwd is the project root, not the temp dir: a worker sees the project's agents,
-    # skills and settings in its tools and system blocks, so a ping from a bare temp dir
-    # warms a shorter prefix (measured 47.6k against 56k tokens).
-    _cp_cmd="$(_build_launch_cmd cache-ping "$PROJECT_ROOT" "$_cp_model" "$_cp_effort" "$_cp_tmp/in.jsonl" "$_cp_tmp/out.jsonl" "" "$(orch_session_name "$PROJECT_ROOT")")" || exit 1
-    _cp_flags=" claude -p --no-session-persistence --settings '{\"disableAllHooks\":true}' "
-    _cp_cmd="${_cp_cmd/ claude -p /$_cp_flags}"
-    # no lean-ctx task named cache-ping in the project's own lean-ctx session
-    _cp_cmd="${_cp_cmd/lean-ctx session task \'cache-ping\'/true}"
-    # setsid gives the pipeline its own process group: its trailing `kill 0` must not reach this script
-    # CLAUDE.md files sit in message 0, after the cached tools and system blocks: leaving them out
-    # cuts the 5-minute tail the ping writes each time, and the 1 h part it must read is unchanged
-    CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 perl -MPOSIX -e 'POSIX::setsid(); exec "bash", "-c", $ARGV[0]' "$_cp_cmd" >/dev/null 2>&1 &
-    _cp_pid=$!
-    for _cp_i in $(seq 1 240); do
-        grep -q '"type":"result"' "$_cp_tmp/out.jsonl" 2>/dev/null && break
-        sleep 0.5
-    done
-    kill -TERM -- "-$_cp_pid" 2>/dev/null || true
-    sleep 1
-    kill -KILL -- "-$_cp_pid" 2>/dev/null || true
-    mkdir -p "$HOME/.claude/logs"
-    _cp_row="$(grep -m1 '"type":"assistant"' "$_cp_tmp/out.jsonl" | jq -r '.message.usage | [.input_tokens, .cache_read_input_tokens, .cache_creation_input_tokens, (.cache_creation.ephemeral_1h_input_tokens // "-"), (.cache_creation.ephemeral_5m_input_tokens // "-"), .output_tokens] | @tsv' 2>/dev/null)" || _cp_row=""
-    _cp_cost="$(grep -m1 '"type":"result"' "$_cp_tmp/out.jsonl" | jq -r '.total_cost_usd // "-"' 2>/dev/null)" || _cp_cost="-"
-    _cp_row="$_cp_row	${_cp_cost:--}"
-    IFS=$'\t' read -r _ _cp_rd _cp_cr _ <<< "$_cp_row"
-    # an API error (spend limit) still yields a usage row, all zeros: count it as a failure
-    if [[ -z "${_cp_row%%	*}" || "${_cp_rd:-0}${_cp_cr:-0}" == "00" ]]; then
-        echo "dispatch-task.sh: cache ping got no reply for $_cp_model" >&2
-        printf '%s\t%s\t%s\tFAILED\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(basename "$PROJECT_ROOT")" "$_cp_model" >> "$HOME/.claude/logs/cache-ping.log"
-        exit 1
-    fi
-    printf '%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(basename "$PROJECT_ROOT")" "$_cp_model" "$_cp_row" >> "$HOME/.claude/logs/cache-ping.log"
-    echo "$_cp_row"
-    exit 0
-fi
-# --cache-ping-all: ping every (live project, model). A live project is a tmux session
-# with a window named dashboard whose pane sits in a Helm project. The off switch is the
-# file ~/.claude/cache-ping.off. HELM_CACHE_PING_MODELS overrides the model list.
-if [[ "${1:-}" == "--cache-ping-all" ]]; then
-    if [[ -e "$HOME/.claude/cache-ping.off" ]]; then
-        echo "cache ping is off ($HOME/.claude/cache-ping.off exists)"
-        exit 0
-    fi
-    _cpa_rc=0
-    _cpa_roots=""
-    _cpa_panes="$(command tmux ${ORCH_TMUX_SOCKET:+-L "$ORCH_TMUX_SOCKET"} list-panes -a -F '#{window_name}|#{pane_current_path}' 2>/dev/null)" || _cpa_panes=""
-    # "|" not a tab: tmux prints a tab as "_" when it has no terminal (under launchd)
-    while IFS= read -r _cpa_line; do
-        _cpa_win="${_cpa_line%%|*}" _cpa_path="${_cpa_line#*|}"
-        [[ "$_cpa_win" == dashboard && -n "$_cpa_path" ]] || continue
-        _cpa_root="$(cd "$_cpa_path" 2>/dev/null && cd "$(command git rev-parse --git-common-dir 2>/dev/null)/.." 2>/dev/null && pwd)" || continue
-        [[ -f "$_cpa_root/.claude/session-state.db" ]] && _cpa_roots+="$_cpa_root"$'\n'
-    done <<< "$_cpa_panes"
-    while IFS= read -r _cpa_root; do
-        [[ -n "$_cpa_root" ]] || continue
-        for _cpa_m in ${HELM_CACHE_PING_MODELS:-sonnet[1m] opus haiku}; do
-            ORCH_PROJECT_ROOT="$_cpa_root" bash "${BASH_SOURCE[0]}" --cache-ping "$_cpa_m" || _cpa_rc=$?
-        done
-    done < <(printf '%s' "$_cpa_roots" | sort -u)
-    exit "$_cpa_rc"
 fi
 if [[ "${1:-}" == "--blocked-sweep-all" ]]; then
     # No shared active-project pointer and launchd has no project: sweep every
@@ -463,8 +366,7 @@ if [[ "${1:-}" == "--blocked-sweep" ]]; then
     # running->blocked transition from the launchd sweep, which owns all
     # reconciliation and the notification). No notification, no log lines, and
     # \x1f/\x1e records with a raw title and \x1e/\x1f stripped from fields (ops
-    # can hold '|' and newlines) instead of '|' rows, plus a 5th op_seq field
-    # (empty when unavailable). Stderr is still replayed.
+    # can hold '|' and newlines) instead of '|' rows. Stderr is still replayed.
     [[ "${SWEEP_QUIET:-}" == 1 ]] && _bs_log=/dev/null
     _bs_tmp="$(mktemp -d "${TMPDIR:-/tmp}/sweep-stderr.XXXXXX")"
     _bs_nl=$'\n'
@@ -511,7 +413,7 @@ if [[ "${1:-}" == "--blocked-sweep" ]]; then
     # The session DB is located from the cwd (session_state_db_path defaults
     # to "."), but the worker's hook records into the PROJECT's DB. Run from
     # any other repo (e.g. the orchestrator's own), every row lookup came back
-    # empty: no title, no pending_operation. Anchor on the same project the
+    # empty: no title. Anchor on the same project the
     # tmux base session is derived from. Only when that project has a session
     # DB, so a project without one keeps the caller's cwd behaviour.
     [[ -f "$PROJECT_ROOT/.claude/session-state.db" ]] && cd "$PROJECT_ROOT"
@@ -598,32 +500,22 @@ if [[ "${1:-}" == "--launch-sweep" ]]; then
     fi
     _ls_blocked_rows="$(session_state_list_blocked 2>/dev/null)"
     if [[ -n "$_ls_blocked_rows" ]]; then
-        while IFS="$_ls_us" read -r _ls_agent _ls_worktree _ls_title _ls_op _ls_updated; do
+        while IFS="$_ls_us" read -r _ls_agent _ls_worktree _ls_title _ls_updated; do
             [[ -z "$_ls_agent" ]] && continue
             [[ "$_ls_gate_labels" == *$'\n'"$_ls_agent"$'\n'* ]] && continue
-            session_state_clear_pending_operation "$_ls_agent" 2>/dev/null || true
             session_state_update_status "$_ls_agent" running 2>/dev/null || true
         done <<< "$_ls_blocked_rows"
     fi
 
-    # Orphan pass -- database-driven ONLY, deliberately. Do not
-    # "improve" this into enumerating iTerm sessions: from outside, an
-    # orphaned attach tab and a plain shell tab the human opened for their
-    # own work are indistinguishable, and closing a tab is not undoable.
-    # This only ever closes a tab a row proves the orchestrator created.
-    # The tmux window (D-11) goes whether or not the row has a tab id: a
-    # headless worker has none. _teardown_if_present acts only on a window or
-    # grouped session that exists under exactly that name.
+    # Orphan pass -- database-driven ONLY, deliberately: it ends the tmux
+    # window of each dead or merged row (D-11). _teardown_if_present acts only
+    # on a window or grouped session that exists under exactly that name.
     _ls_all_rows="$(session_state_list 2>/dev/null)"
     if [[ -n "$_ls_all_rows" ]]; then
         while IFS='|' read -r _ls_d_agent _ls_d_status _ls_d_rest; do
             [[ -z "$_ls_d_agent" ]] && continue
             case "$_ls_d_status" in
                 dead|merged)
-                    _ls_d_sid="$(session_state_get_iterm_id "$_ls_d_agent" 2>/dev/null)"
-                    if [[ -n "$_ls_d_sid" ]]; then
-                        tmux_close_terminal_tab "$_ls_d_sid" >/dev/null 2>&1 || true
-                    fi
                     _teardown_if_present "$_ls_base" "$_ls_d_agent"
                     ;;
             esac
@@ -716,10 +608,6 @@ if [[ "$1" == "--kill" ]]; then
     SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
     source "$SCRIPT_DIR/orchestration/lib/session-state.sh" 2>/dev/null || true
     source "$SCRIPT_DIR/orchestration/lib/tmux-session.sh" 2>/dev/null || true
-    _sid=$(session_state_get_iterm_id "$_kill_label" 2>/dev/null)
-    if [[ -n "$_sid" ]]; then
-        tmux_close_terminal_tab "$_sid" >/dev/null 2>&1 || true
-    fi
     PROJECT_ROOT="$(_resolve_project_root)" || exit 1
     if declare -f tmux_teardown_worker &>/dev/null; then
         tmux_teardown_worker "$(tmux_base_session_name "$PROJECT_ROOT")" "$_kill_label"
@@ -742,13 +630,6 @@ if [[ "$1" == "--kill" ]]; then
     # D-03: the session files go with the worker.
     session_files_delete "$PROJECT_ROOT" "$_kill_label" 2>/dev/null || true
     exit 0
-fi
-
-# --attach is retired (D-04): the app's view is how the user looks at a worker.
-# Without this refusal the label "--attach" would be slugified and a worker started.
-if [[ "$1" == "--attach" ]]; then
-    echo "Error: --attach no longer exists; use the app's view to look at a worker" >&2
-    exit 1
 fi
 
 # --resume (D-15, D-16): after a restart, start a tmux window for each worker
@@ -852,12 +733,12 @@ if [[ "$1" == "--gate-decide" ]]; then
     _gd_choice="${4:-}"
     _gd_hash="${5:-}"
     _gd_fail() { echo "Error: --gate-decide refused: $1" >&2; exit 1; }
-    # Env markers (D-02): a Claude Code session carries these, the band and the app do not. env -u defeats this alone; the ancestry check below is the main check.
+    # Env markers (D-02): a Claude Code session carries these, the app does not. env -u defeats this alone; the ancestry check below is the main check.
     [[ -z "${CLAUDECODE:-}" && -z "${CLAUDE_CODE_SESSION_ID:-}" ]] || _gd_fail "the caller is a Claude Code session, only the band may decide a hold"
     # Ancestry check: no caller-supplied value is the proof. Refuse when any ancestor
     # is a dispatched worker (launched with the worker prompt); otherwise require an
-    # ancestor that is the orchestrator's Claude session (launched with the drafting
-    # prompt) or the orchestrator-gui app. /bin/ps by absolute
+    # ancestor that is the Helm app: only the app decides a hold, the orchestrator
+    # session never does. /bin/ps by absolute
     # path so a PATH stub cannot answer. Stops a worker deciding through this script,
     # not one that writes the .decision file itself (docs/approval-relay-setup.md).
     _gd_decider=""
@@ -867,7 +748,6 @@ if [[ "$1" == "--gate-decide" ]]; then
         _gd_args=$(/bin/ps -o args= -p "$_gd_pid")
         [[ "$_gd_args" == *" --append-system-prompt-file "*/orchestration/prompts/worker-dependency-awareness.md* ]] \
             && _gd_fail "the caller runs inside a dispatched worker, only the orchestrator-gui app may decide a hold"
-        [[ "${_gd_comm##*/}" == claude && "$_gd_args" == *" --append-system-prompt-file "*/orchestration/prompts/task-drafting-mode.md* ]] && _gd_decider=1
         [[ "$_gd_comm" == */Helm.app/Contents/MacOS/Helm ]] && _gd_decider=1
         _gd_pid=$_gd_ppid
     done
@@ -942,6 +822,13 @@ if [[ "${DISPATCH_MODEL:-}" == "opus" && ( "${DISPATCH_EFFORT:-}" == "xhigh" || 
     echo "dispatch-task.sh: opus effort is capped at high (got '${DISPATCH_EFFORT}')" >&2
     exit 1
 fi
+# D-14: an optional cost cap, checked before any row, worktree or window exists.
+# A worker must not hand out budget.
+if [[ -n "${DISPATCH_CAP_USD:-}" ]]; then
+    source "$(dirname "${BASH_SOURCE[0]}")/session-cap.sh" || exit 1
+    session_cap_valid "$DISPATCH_CAP_USD" || { echo "dispatch-task.sh: invalid DISPATCH_CAP_USD '${DISPATCH_CAP_USD}' (expected a positive amount with at most two decimals)" >&2; exit 1; }
+    ! session_cap_caller_is_worker || { echo "dispatch-task.sh: a worker cannot set a cost cap (DISPATCH_CAP_USD)" >&2; exit 1; }
+fi
 
 # Set up paths
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -966,6 +853,9 @@ mkdir -p "$PROJECT_ROOT/.claude/worktrees"
 # Source session-state.sh for session_state_write (fail-safe if unavailable)
 if [[ -f "$SCRIPT_DIR/orchestration/lib/session-state.sh" ]]; then
     source "$SCRIPT_DIR/orchestration/lib/session-state.sh" 2>/dev/null || true
+fi
+if [[ -f "$SCRIPT_DIR/orchestration/lib/failure-log.sh" ]]; then
+    source "$SCRIPT_DIR/orchestration/lib/failure-log.sh" 2>/dev/null || true
 fi
 
 # Construct claude launch command (shared with resume, D-16)
@@ -1031,10 +921,23 @@ _dispatch_interrupted() {
 "$SCRIPT_DIR/orchestration/init/init-state-store.sh" "$PROJECT_ROOT" >/dev/null 2>&1 \
     || echo "Warning: could not initialise the session state store for '$PROJECT_ROOT'; continuing" >&2
 
+# Phase 7, D-10: a dispatch under a label whose earlier worker is dead or merged is
+# rework. Read before the row below replaces it; every step is fail-safe, the
+# failure log never changes a dispatch.
+if declare -f session_state_read &>/dev/null && declare -f failure_log_append &>/dev/null; then
+    _old_status="$(session_state_read "$_label" 2>/dev/null || true)"
+    if [[ "$_old_status" == "dead" || "$_old_status" == "merged" ]]; then
+        _old_title="$(session_state_get_task_title "$_label" 2>/dev/null || true)"
+        _old_branch="$(command git -C "$PROJECT_ROOT" branch --list "session/$_label-orphaned-*" 2>/dev/null | sed 's/^[*+ ]*//' | sort | tail -n 1 || true)"
+        if [[ -n "$_old_branch" ]]; then _old_tried="earlier work kept on branch $_old_branch"; else _old_tried="no earlier branch kept"; fi
+        failure_log_append "$PROJECT_ROOT" rework "re-dispatched under the same label after the earlier worker ended ($_old_status): $_old_title" "" "$_label" dispatch "$_old_tried" || true
+    fi
+fi
+
 # The row comes BEFORE the window so the worker's own SessionStart hook always
-# finds it. The iTerm ID stays NULL: dispatch creates no tab (D-09).
-if declare -f session_state_write_with_iterm_id &>/dev/null; then
-    session_state_write_with_iterm_id "$_label" "$SESSION_DIR" "running" "$$" "" 2>/dev/null || true
+# finds it. No pid: nothing reads it.
+if declare -f session_state_write &>/dev/null; then
+    session_state_write "$_label" "$SESSION_DIR" "running" 2>/dev/null || true
 fi
 # From here until the window exists, an interrupt must not leave a running row
 # with no worker behind it. SIGKILL cannot be trapped (PLAN-8's --resume skips
@@ -1043,7 +946,7 @@ fi
 trap _dispatch_interrupted INT TERM HUP
 
 # Write the task title, when given (D-15) -- separate call, not folded into
-# session_state_write_with_iterm_id above: that call is INSERT OR REPLACE,
+# session_state_write above: that call is INSERT OR REPLACE,
 # so folding the title in would mean a re-dispatch under the same label
 # silently replaces the whole row. A title that fails to record must not
 # fail a dispatch that otherwise succeeded, so this is wrapped fail-safe
@@ -1056,6 +959,16 @@ fi
 # failure prints the helper's own stderr line and does not fail the dispatch.
 if declare -f session_state_set_model_effort &>/dev/null; then
     session_state_set_model_effort "$_label" "${DISPATCH_MODEL:-sonnet[1m]}" "${DISPATCH_EFFORT:-}" || true
+fi
+
+# D-14, D-20: the cap, set after the row write (INSERT OR REPLACE resets it). A
+# cap that did not record would leave the worker unlimited unseen, so this
+# failure ends the dispatch the way a window failure does.
+if [[ -n "${DISPATCH_CAP_USD:-}" ]] && ! ORCH_PROJECT_ROOT="$PROJECT_ROOT" session_cap_set_worker "$_label" "$DISPATCH_CAP_USD"; then
+    trap '' INT TERM HUP
+    echo "Error: failed to record the cost cap for session '$_label'" >&2
+    _dispatch_undo
+    exit 1
 fi
 
 # D-09: both session files exist before the window starts. The inbox is

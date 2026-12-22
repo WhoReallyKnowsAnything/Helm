@@ -1,9 +1,11 @@
 import Foundation
 
-/// One card of a node's stack, in draw order: holds oldest first, then requests oldest first.
+/// One card of a node's stack, in draw order: holds oldest first, then requests oldest first, then reports in folded order.
 enum StackCard: Equatable {
     case hold(GateHold)
     case request(RequestStore.Entry)
+    /// A problem report waits on no one, so it queues last (D-15).
+    case report(ProblemReport)
 }
 
 /// The one-at-a-time queue of a card stack. The view draws only `first`; the note says where it sits in the stack.
@@ -18,8 +20,8 @@ struct CardQueue<Item> {
 }
 
 extension CardQueue where Item == StackCard {
-    /// Holds first (oldest first), then requests (oldest first), as the bar and the tree draw them.
-    init(holds: [GateHold], requests: [RequestStore.Entry]) {
-        self.init(items: holds.map(StackCard.hold) + requests.map(StackCard.request))
+    /// Holds first (oldest first), then requests (oldest first), then reports (folded order), as the tree draws them.
+    init(holds: [GateHold], requests: [RequestStore.Entry], reports: [ProblemReport] = []) {
+        self.init(items: holds.map(StackCard.hold) + requests.map(StackCard.request) + reports.map(StackCard.report))
     }
 }

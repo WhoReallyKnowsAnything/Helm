@@ -22,7 +22,9 @@
 # file is missing or empty. Same wording as Claude Code's own block.
 _wr_block() {
     [[ -s "$1" ]] || return 0
+    # prompt-text:begin
     printf 'Contents of %s (%s):\n\n' "$1" "$2"
+    # prompt-text:end
     cat "$1"
     printf '\n\n'
 }
@@ -45,11 +47,40 @@ _wr_dir_rules() {
     [[ -d "$1" ]] || return 0
     while IFS= read -r f; do _wr_block "$f" "$2"; done < <(find "$1" -type f -name '*.md' | LC_ALL=C sort)
 }
+# _wr_memory_index mem snap: prints the first 200 lines of the memory index (what Claude Code
+# loads), read from a snapshot that is refreshed at most every WORKER_MEMORY_INDEX_MIN minutes
+# (default 180). Every wrap-up edits the index, and one changed byte makes the prompt cache
+# write the whole system prompt (about 30,000 tokens) again for the next worker. Measured on
+# 2026-12-14..21: 28 of 54 same-project, same-model workers started under 1 hour apart differed
+# only here. Cost: a worker sees an index up to that many minutes old. The memory files stay
+# current, so the worker can still read them.
+# shortcut: the snapshot's age is its mtime, so a hand edit of it also restarts the clock.
+_wr_memory_index() {
+    local mem="$1" snap="$2" tmp
+    if [[ -s "$snap" && -n "$(find "$snap" -mmin "-${WORKER_MEMORY_INDEX_MIN:-180}" 2>/dev/null)" ]]; then
+        cat "$snap"; return 0
+    fi
+    if tmp="$(mktemp "$snap.XXXXXX" 2>/dev/null)" && head -n 200 "$mem" > "$tmp" && mv -f "$tmp" "$snap"; then
+        cat "$snap"; return 0
+    fi
+    rm -f "${tmp:-}"
+    head -n 200 "$mem"
+}
+# orchestrator_name_sentence orch_name: prints the sentence that names the worker's
+# orchestrator, with no trailing newline. The one source: the rules text below and
+# the legacy launch in dispatch-task.sh both call it.
+orchestrator_name_sentence() {
+    # prompt-text:begin
+    printf 'Your orchestrator session name in the peer roster is: %s. Use exactly this name as the SendMessage target for the orchestrator. Never use the bare name dashboard.' "$1"
+    # prompt-text:end
+}
 # build_worker_rules_text project_root orch_name: prints the full text.
 build_worker_rules_text() {
     local root="$1" orch="$2" home="${HOME:?}" slug mem
+    # prompt-text:begin
     if [[ -n "$orch" ]]; then
-        printf 'Your orchestrator session name in the peer roster is: %s. Use exactly this name as the SendMessage target for the orchestrator. Never use the bare name dashboard.\n\n' "$orch"
+        orchestrator_name_sentence "$orch"
+        printf '\n\n'
     fi
     printf 'Codebase and user instructions are shown below. Be sure to adhere to these instructions. IMPORTANT: These instructions OVERRIDE any default behavior and you MUST follow them exactly as written.\n\n'
     _wr_with_imports "$home/.claude/CLAUDE.md" "user's private global instructions for all projects"
@@ -63,9 +94,20 @@ build_worker_rules_text() {
     mem="$home/.claude/projects/$slug/memory/MEMORY.md"
     if [[ -s "$mem" ]]; then
         printf "Contents of %s (user's auto-memory, persists across conversations):\n\n" "$mem"
-        head -n 200 "$mem"
+        _wr_memory_index "$mem" "$root/.claude/worker-memory-index.md"
         printf '\n'
     fi
+    # prompt-text:end
+}
+# worker_addendum_path model prompts_dir: prints the path of the model family's addendum
+# file, or nothing for an unknown or empty model (D-08). One trailing [1m] is stripped.
+# It picks the file only; the launch builder reads it. Every caller shares this one copy.
+worker_addendum_path() {
+    local fam="${1%\[1m\]}" f
+    case "$fam" in sonnet|opus|haiku|ergo) ;; *) return 0 ;; esac
+    f="$2/worker-addendum-$fam.md"
+    [[ -r "$f" ]] && printf '%s' "$f"
+    return 0
 }
 # worker_rules_file project_root orch_name: writes the text to
 # <project_root>/.claude/worker-rules.md (only when the bytes changed, via an

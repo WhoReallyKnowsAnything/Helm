@@ -1,0 +1,8 @@
+over-worker-cap	cap: scope=worker spend=4.92 margin=0.08 cap=5.00 why=over-worker-cap
+over-project-cap	cap: scope=project spend=5.00 margin=0.08 cap=5.05 why=over-project-cap
+no-usage	cap: scope=unknown spend=0.00 margin=0.08 cap=none why=no-usage
+unpriced-model	cap: scope=unknown spend=0.00 margin=0.08 cap=none why=unpriced-model
+unreadable-log	cap: scope=unknown spend=0.00 margin=0.00 cap=none why=unreadable-log
+no-database	cap: scope=unknown spend=0.00 margin=0.00 cap=none why=no-database
+check-failed	cap: scope=unknown spend=0.00 margin=0.00 cap=none why=check-failed
+node-missing	cap: scope=unknown spend=0.00 margin=0.00 cap=none why=check-failed

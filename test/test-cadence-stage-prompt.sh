@@ -17,12 +17,12 @@ SEC=$(awk '/^### Board Stage Dispatch/{p=1} /^### Worker Check-In/{p=0} p' "$DRA
 [ -n "$SEC" ] || { echo "FAIL: ### Board Stage Dispatch is missing in $DRAFT"; echo "Results: 0 passed, 1 failed"; exit 1; }
 
 has "$SEC" 'Cadence stage: skill=' "exact prefix literal"
-for s in context plan execute verify milestone audit health suggest coverage minimalism-review decision-review config agile land; do
+for s in context plan execute verify milestone audit health coverage minimalism-review decision-review config agile land; do
     has "$SEC" "\`/cadence:cad-$s\`" "allowlist holds /cadence:cad-$s"
 done
-# nothing else: the section names exactly 18 distinct /cadence:cad-<word> skills (5 stage + 10 chip + cad-agile + cad-land + cad-phase)
+# nothing else: the section names exactly 17 distinct /cadence:cad-<word> skills (5 stage + 9 chip + cad-agile + cad-land + cad-phase)
 N=$(printf '%s' "$SEC" | grep -oE '/cadence:cad-[a-z-]+' | sort -u | wc -l | tr -d ' ')
-[ "$N" = 18 ] && pass "exactly 18 distinct skills named" || fail "exactly 18 distinct skills named (got $N)"
+[ "$N" = 17 ] && pass "exactly 17 distinct skills named" || fail "exactly 17 distinct skills named (got $N)"
 has "$SEC" '^[0-9]+(\.[0-9]+)?$' "phase regex"
 has "$SEC" '`p1-1`' "p1-1 label example"
 has "$SEC" 'cad-<stage>-p3`' "p3 label example"
@@ -43,7 +43,7 @@ hasE "$SEC" 'send it bare with no argument' "bare /cadence:cad-milestone"
 has "$SEC" 'optional ` phase=<N>`, optional ` arg=<text>`, then ` model=' "grammar: optional phase and arg, in order"
 has "$SEC" 'the five stage skills' "field rule: stage skills"
 has "$SEC" 'need `phase` and no `arg`' "field rule: stage skills need phase, no arg"
-has "$SEC" '`cad-audit`, `cad-health`, `cad-suggest`, `cad-map` and `cad-docs-verify` take no `phase` and no `arg`' "field rule: audit health suggest"
+has "$SEC" '`cad-audit`, `cad-health`, `cad-map` and `cad-docs-verify` take no `phase` and no `arg`' "field rule: audit health"
 has "$SEC" '`cad-config` takes no `phase` and one `arg`' "field rule: config"
 has "$SEC" '`cad-coverage` and `cad-minimalism-review` take `phase` and no `arg`' "field rule: coverage and minimalism-review"
 has "$SEC" '`cad-decision-review` takes `phase` and one `arg`' "field rule: decision-review"
@@ -63,10 +63,6 @@ for kv in 'workflow.plan_check` = `true' 'workflow.verifier` = `true' 'planning.
 done
 has "$SEC" 'A key outside this list is refused' "config: unknown key refused"
 has "$SEC" 'A value other than the one shown for its key is refused' "config: other value refused"
-has "$SEC" 'a pair outside this list is allowed only when a `trace suggest` run in the project now returns a `kind: suggest` entry' "config: priced pair needs a live trace suggest"
-has "$SEC" 'whose `action` equals the pair'"'"'s key and whose `proposed` equals the pair'"'"'s value' "config: priced pair matches action and proposed"
-has "$SEC" 'When no such entry exists, refuse the whole line with a reason that names the pair' "config: unpriced pair refused with a reason"
-has "$SEC" 'never `route.mjs`' "config: priced check never runs route.mjs"
 has "$SEC" 'any token starts with `--`' "config: any -- token refused"
 has "$SEC" '`--global`' "config: --global named"
 has "$SEC" 'Refuse the whole line, with a reason that names the bad pair' "config: one bad pair refuses the whole line"

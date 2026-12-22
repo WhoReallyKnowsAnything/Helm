@@ -1,9 +1,7 @@
 #!/bin/bash
 # test/test-approval-relay.sh
-# Exercises the pending_operation/task_title schema migration and the
-# session_state_set_pending_operation / get_pending_operation /
-# clear_pending_operation / set_task_title / list_blocked /
-# agent_id_for_worktree helpers against the real .claude/session-state.db,
+# Exercises the task_title schema migration and the
+# set_task_title / list_blocked / agent_id_for_worktree helpers against the real .claude/session-state.db,
 # using disposable test-apr-* fixture rows.
 # Plain bash, no framework. Safe to re-run: cleans up its own fixtures.
 
@@ -65,13 +63,13 @@ echo seed > "$TMP_MAIN/seed.txt"
 git -C "$TMP_MAIN" add seed.txt
 git -C "$TMP_MAIN" commit -qm "seed"
 
-# 1. fresh database: running the initialiser once gains both new columns
+# 1. fresh database: running the initialiser once gains task_title and no pending_operation
 "$SCRIPT_DIR/../orchestration/init/init-state-store.sh" "$TMP_MAIN" >/dev/null 2>&1
 FRESH_COLS=$(sqlite3 "$TMP_MAIN/.claude/session-state.db" "PRAGMA table_info(sessions);" | cut -d'|' -f2)
-if echo "$FRESH_COLS" | grep -qx 'pending_operation' && echo "$FRESH_COLS" | grep -qx 'task_title'; then
-    pass "fresh database gains pending_operation and task_title columns"
+if ! echo "$FRESH_COLS" | grep -qx 'pending_operation' && echo "$FRESH_COLS" | grep -qx 'task_title'; then
+    pass "fresh database has task_title and no pending_operation column"
 else
-    fail "fresh database missing pending_operation/task_title (got: $FRESH_COLS)"
+    fail "fresh database columns wrong (got: $FRESH_COLS)"
 fi
 
 # --- pre-existing database fixture: starts from the schema text WITHOUT the
@@ -99,30 +97,30 @@ CREATE TABLE sessions (
 "
 sqlite3 "$TMP_OLD/.claude/session-state.db" "INSERT INTO sessions (agent_id, worktree_path, status) VALUES ('test-apr-preexist', '/tmp/test-apr-preexist', 'running');"
 
-# 2. pre-existing database (old schema, no new columns): migration adds both
+# 2. pre-existing database (old schema, no new columns): migration adds task_title only
 "$SCRIPT_DIR/../orchestration/init/init-state-store.sh" "$TMP_OLD" >/dev/null 2>&1
 OLD_COLS=$(sqlite3 "$TMP_OLD/.claude/session-state.db" "PRAGMA table_info(sessions);" | cut -d'|' -f2)
-if echo "$OLD_COLS" | grep -qx 'pending_operation' && echo "$OLD_COLS" | grep -qx 'task_title'; then
-    pass "pre-existing database gains pending_operation and task_title columns via migration"
+if ! echo "$OLD_COLS" | grep -qx 'pending_operation' && echo "$OLD_COLS" | grep -qx 'task_title'; then
+    pass "pre-existing database gains task_title and not pending_operation via migration"
 else
-    fail "pre-existing database migration did not add both columns (got: $OLD_COLS)"
+    fail "pre-existing database migration columns wrong (got: $OLD_COLS)"
 fi
 
-# 3. idempotence: running the initialiser again exits 0, each column appears once
+# 3. idempotence: running the initialiser again exits 0, task_title appears once
 "$SCRIPT_DIR/../orchestration/init/init-state-store.sh" "$TMP_OLD" >/dev/null 2>&1
 RUN2_EXIT=$?
 PENDING_COUNT=$(sqlite3 "$TMP_OLD/.claude/session-state.db" "PRAGMA table_info(sessions);" | cut -d'|' -f2 | grep -cx 'pending_operation')
 TITLE_COUNT=$(sqlite3 "$TMP_OLD/.claude/session-state.db" "PRAGMA table_info(sessions);" | cut -d'|' -f2 | grep -cx 'task_title')
-if [ "$RUN2_EXIT" -eq 0 ] && [ "$PENDING_COUNT" = "1" ] && [ "$TITLE_COUNT" = "1" ]; then
-    pass "re-running the initialiser is idempotent, each new column appears exactly once"
+if [ "$RUN2_EXIT" -eq 0 ] && [ "$PENDING_COUNT" = "0" ] && [ "$TITLE_COUNT" = "1" ]; then
+    pass "re-running the initialiser is idempotent, task_title appears once, pending_operation never appears"
 else
     fail "re-running the initialiser was not idempotent (exit=$RUN2_EXIT pending_count=$PENDING_COUNT title_count=$TITLE_COUNT)"
 fi
 
-# 4. a row written before the migration survives with NULL in the new columns
-ROW=$(sqlite3 "$TMP_OLD/.claude/session-state.db" "SELECT agent_id, status, worktree_path, ifnull(pending_operation,'<NULL>'), ifnull(task_title,'<NULL>') FROM sessions WHERE agent_id='test-apr-preexist';")
-if [ "$ROW" = "test-apr-preexist|running|/tmp/test-apr-preexist|<NULL>|<NULL>" ]; then
-    pass "a pre-migration row survives with its fields intact and NULL in the new columns"
+# 4. a row written before the migration survives with NULL in task_title
+ROW=$(sqlite3 "$TMP_OLD/.claude/session-state.db" "SELECT agent_id, status, worktree_path, ifnull(task_title,'<NULL>') FROM sessions WHERE agent_id='test-apr-preexist';")
+if [ "$ROW" = "test-apr-preexist|running|/tmp/test-apr-preexist|<NULL>" ]; then
+    pass "a pre-migration row survives with its fields intact and NULL in task_title"
 else
     fail "pre-migration row did not survive intact (got: $ROW)"
 fi
@@ -132,51 +130,8 @@ TMP_OLD=""
 rm -rf "$TMP_MAIN"
 TMP_MAIN=""
 
-# --- Task 3: session_state_* helpers for pending_operation / task_title (D-02, D-15) ---
+# --- Task 3: session_state_* helpers for task_title (D-02, D-15) ---
 session_state_write "test-apr-round" "/tmp/test-apr-round-worktree" "blocked" >/dev/null
-
-# 5. set_pending_operation then get_pending_operation round-trips a plain string
-if session_state_set_pending_operation "test-apr-round" "npm install lodash"; then
-    GOT=$(session_state_get_pending_operation "test-apr-round")
-    if [ "$GOT" = "npm install lodash" ]; then
-        pass "set/get_pending_operation round-trips a plain string"
-    else
-        fail "set/get_pending_operation round-trip mismatch (got: $GOT)"
-    fi
-else
-    fail "session_state_set_pending_operation returned non-zero"
-fi
-
-# 6. the same round-trip holds byte-identically for a metacharacter-hostile
-#    string, and no subshell runs as a side effect of writing it
-MARKER="/tmp/test-apr-pwn-marker-$$"
-rm -f "$MARKER"
-HOSTILE="it's a \"test\" \`touch $MARKER\` \$(touch $MARKER) ; touch $MARKER"
-if session_state_set_pending_operation "test-apr-round" "$HOSTILE"; then
-    GOT_HOSTILE=$(session_state_get_pending_operation "test-apr-round")
-    if [ "$GOT_HOSTILE" = "$HOSTILE" ] && [ ! -e "$MARKER" ]; then
-        pass "set/get_pending_operation round-trips a metacharacter-hostile string byte-identically, no subshell runs"
-    else
-        fail "hostile round-trip failed (got: $GOT_HOSTILE)"
-    fi
-else
-    fail "session_state_set_pending_operation returned non-zero for hostile input"
-fi
-rm -f "$MARKER"
-
-# 7. clear_pending_operation leaves the column NULL; get returns empty; the
-#    row itself and its status are untouched
-if session_state_clear_pending_operation "test-apr-round"; then
-    CLEARED=$(session_state_get_pending_operation "test-apr-round")
-    STATUS_AFTER=$(session_state_read "test-apr-round")
-    if [ -z "$CLEARED" ] && [ "$STATUS_AFTER" = "blocked" ]; then
-        pass "clear_pending_operation leaves pending_operation NULL, status untouched"
-    else
-        fail "clear_pending_operation left cleared='$CLEARED' status='$STATUS_AFTER'"
-    fi
-else
-    fail "session_state_clear_pending_operation returned non-zero"
-fi
 
 # 8. set_task_title round-trips through a fresh session_state_list_blocked read
 if session_state_set_task_title "test-apr-round" "Fix the thing"; then
@@ -190,33 +145,31 @@ else
     fail "session_state_set_task_title returned non-zero"
 fi
 
-# 9. list_blocked returns only blocked rows, one per line, five \x1f-separated fields
+# 9. list_blocked returns only blocked rows, one per line, four \x1f-separated fields
 session_state_write "test-apr-running" "/tmp/test-apr-running-worktree" "running" >/dev/null
 BLOCKED_ROWS2=$(session_state_list_blocked)
 if echo "$BLOCKED_ROWS2" | grep -q "test-apr-round" && ! echo "$BLOCKED_ROWS2" | grep -q "test-apr-running"; then
     FIELD_COUNT=$(echo "$BLOCKED_ROWS2" | grep "test-apr-round" | awk -F"$US" '{print NF}')
-    if [ "$FIELD_COUNT" = "5" ]; then
-        pass "list_blocked returns only blocked rows with five \\x1f-separated fields"
+    if [ "$FIELD_COUNT" = "4" ]; then
+        pass "list_blocked returns only blocked rows with four \\x1f-separated fields"
     else
-        fail "list_blocked row has $FIELD_COUNT fields, expected 5"
+        fail "list_blocked row has $FIELD_COUNT fields, expected 4"
     fi
 else
     fail "list_blocked returned the wrong row set (got: $BLOCKED_ROWS2)"
 fi
 
-# 9b. regression: pending_operation/task_title containing a literal '|' must
-#     not shift fields -- this is exactly what broke under the old
-#     pipe-separated format (shell command text and untrusted Notion titles
-#     routinely contain '|')
-session_state_set_pending_operation "test-apr-round" "git log --oneline | head -5" >/dev/null
+# 9b. regression: a task_title containing a literal '|' must not shift
+#     fields -- this is exactly what broke under the old pipe-separated
+#     format (untrusted Notion titles routinely contain '|')
 session_state_set_task_title "test-apr-round" "Fix the | thing" >/dev/null
 PIPE_ROW=$(session_state_list_blocked | grep "test-apr-round")
 PIPE_FIELD_COUNT=$(echo "$PIPE_ROW" | awk -F"$US" '{print NF}')
-PIPE_FIELD5=$(echo "$PIPE_ROW" | awk -F"$US" '{print $5}')
-if [ "$PIPE_FIELD_COUNT" = "5" ] && echo "$PIPE_FIELD5" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}'; then
-    pass "list_blocked survives literal '|' in pending_operation and task_title"
+PIPE_FIELD4=$(echo "$PIPE_ROW" | awk -F"$US" '{print $4}')
+if [ "$PIPE_FIELD_COUNT" = "4" ] && echo "$PIPE_FIELD4" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}'; then
+    pass "list_blocked survives literal '|' in task_title"
 else
-    fail "list_blocked mis-split a row containing '|' (fields=$PIPE_FIELD_COUNT field5='$PIPE_FIELD5')"
+    fail "list_blocked mis-split a row containing '|' (fields=$PIPE_FIELD_COUNT field4='$PIPE_FIELD4')"
 fi
 
 # 10. agent_id_for_worktree resolves a known path and returns empty for an unknown one

@@ -1,0 +1,9 @@
+# Baseline for the Phase 6 prompt audit: taken from the tree at the commit below, before any prompt edit.
+# Sizes are what `wc -c` prints for each file at that commit. D-12 quotes 50,879 bytes for the
+# orchestrator prompt, counted on another tree; this tree prints 50862, and that figure stands as the baseline.
+# worker-dependency-awareness.md prints 14478 here (D-12 quotes 14,123). region-bytes counts the text between the
+# prompt-text:begin and prompt-text:end marker pairs in worker-rules.sh, marker lines left out, newlines kept.
+commit 2cc86a761bb779b3c22a756dbcc929bbfca62f46
+bytes orchestration/prompts/task-drafting-mode.md 50862
+bytes orchestration/prompts/worker-dependency-awareness.md 14478
+region-bytes orchestration/lib/worker-rules.sh 1444

@@ -36,6 +36,7 @@ struct RequestCards: View {
                 }
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func permissionCard(_ entry: RequestStore.Entry, _ state: RequestStore.Card, note: String?) -> some View {

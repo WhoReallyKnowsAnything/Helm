@@ -56,15 +56,6 @@ echo "tmux $*" >> "${STUB_TMUX_LOG:-/dev/null}"
 exit 0
 STUB
 chmod +x "$STUB_BIN/osascript" "$STUB_BIN/tmux"
-# tmux_close_terminal_tab skips osascript when iTerm2 is not running: show one iTerm2
-# process for `ps -Ao comm=` so the tab-close assertions hold on any host; every other
-# ps call goes to the real ps.
-cat > "$STUB_BIN/ps" <<'STUB'
-#!/bin/bash
-if [ "$*" = "-Ao comm=" ]; then echo /Applications/iTerm.app/Contents/MacOS/iTerm2; exit 0; fi
-exec /bin/ps "$@"
-STUB
-chmod +x "$STUB_BIN/ps"
 
 # wait_for cmd... -> polls up to 30s for the command to succeed
 wait_for() {
@@ -98,10 +89,9 @@ mkdir -p "$WORKTREE_PATH/.planning"
 MARKER="wrap-up-marker-$$"
 echo "$MARKER" > "$WORKTREE_PATH/.planning/STATE.md"
 
-# No session-state.db row for this label -> iterm_id lookup is empty ->
-# the teardown skips the tab close and goes straight to the window teardown
-# and the dirty-worktree cleanup path under test. The --yes teardown is
-# detached, so wait for its log.
+# No session-state.db row for this label: the teardown goes straight to the
+# window teardown and the dirty-worktree cleanup path under test. The --yes
+# teardown is detached, so wait for its log.
 OUTPUT=$(cd "$TMP_MAIN" && PATH="$STUB_BIN:$PATH" "$MERGE_REVIEW" "$LABEL" --merge --yes 2>&1)
 EXIT_CODE=$?
 wait_for grep -q "Teardown finished" "$TMP_MAIN/.claude/merge-review-$LABEL.log"
@@ -135,8 +125,8 @@ fi
 # The caller gets control back right after the merge; tab/window close, fold,
 # worktree removal and branch delete finish in the background (D-01: nothing is
 # sent into the worker and nothing is waited for).
-# new_fixture label [no-session] -> sets FX_MAIN, FX_WT; seeds a session row with an
-# iTerm id unless no-session
+# new_fixture label [no-session] -> sets FX_MAIN, FX_WT; seeds a running session
+# row unless no-session
 new_fixture() {
     local label="$1"
     FX_MAIN=$(mktemp -d)
@@ -158,7 +148,7 @@ new_fixture() {
         cd "$FX_MAIN" || exit 1
         "$SCRIPT_DIR/../orchestration/init/init-state-store.sh" "$FX_MAIN" >/dev/null
         source "$SCRIPT_DIR/../orchestration/lib/session-state.sh"
-        session_state_write_with_iterm_id "$label" "$FX_WT" running "" "fake-iterm-id" >/dev/null
+        session_state_write "$label" "$FX_WT" running >/dev/null
     )
 }
 
@@ -526,7 +516,7 @@ else
     fail "--kill unmerged: branches: $(git -C "$FX_MAIN" branch --list 'session/*' | tr '\n' ' ')"
 fi
 
-# Worktree dir gone, branch present: merge, tab close, window teardown and branch
+# Worktree dir gone, branch present: merge, window teardown and branch
 # delete still run; .planning fold and worktree remove are skipped with a warning.
 LABEL14="test-missing-worktree-fixture"
 new_fixture "$LABEL14"
@@ -544,11 +534,6 @@ if git -C "$FX_MAIN" show main:feature.txt >/dev/null 2>&1; then
 else
     fail "missing worktree dir: feature.txt not on main; output: $OUTPUT"
 fi
-if grep -q "Closed iTerm tab" "$FX_MAIN/.claude/merge-review-$LABEL14.log" 2>/dev/null; then
-    pass "missing worktree dir: tab still closed"
-else
-    fail "missing worktree dir: tab not closed; log: $(cat "$FX_MAIN/.claude/merge-review-$LABEL14.log" 2>/dev/null)"
-fi
 if grep -q "kill-window.*$LABEL14" "$STUB_TMUX_LOG" 2>/dev/null; then
     pass "missing worktree dir: tmux window still torn down"
 else
@@ -561,18 +546,18 @@ else
     fail "missing worktree dir: branch/warning wrong; log: $(cat "$FX_MAIN/.claude/merge-review-$LABEL14.log" 2>/dev/null)"
 fi
 
-# --teardown --yes with a live tab: session row ends 'merged'
+# --teardown --yes of a worker with a live row: window killed, row ends 'merged'
 LABEL15="test-teardown-marks-merged"
 new_fixture "$LABEL15"
 squash_merge "$LABEL15"
 STUB_TMUX_LOG="$FX_MAIN/tmux-stub.log"
 (cd "$FX_MAIN" && PATH="$STUB_BIN:$PATH" STUB_TMUX_LOG="$STUB_TMUX_LOG" "$MERGE_REVIEW" "$LABEL15" --teardown --yes >/dev/null 2>&1)
 wait_for log_finished "$LABEL15"
-if grep -q "Closed iTerm tab" "$FX_MAIN/.claude/merge-review-$LABEL15.log" 2>/dev/null \
-    && grep -q "kill-window.*$LABEL15" "$STUB_TMUX_LOG" 2>/dev/null; then
-    pass "tabbed worker: tab closed and window killed"
+if grep -q "kill-window.*$LABEL15" "$STUB_TMUX_LOG" 2>/dev/null \
+    && ! git -C "$FX_MAIN" show-ref --verify --quiet "refs/heads/session/$LABEL15"; then
+    pass "--teardown kills the worker window and removes the branch"
 else
-    fail "tabbed worker: tab/window not both closed; log: $(cat "$FX_MAIN/.claude/merge-review-$LABEL15.log" 2>/dev/null)"
+    fail "--teardown: window not killed or branch kept; log: $(cat "$FX_MAIN/.claude/merge-review-$LABEL15.log" 2>/dev/null)"
 fi
 if [[ "$(row_status "$LABEL15")" == "merged" ]]; then
     pass "--teardown leaves the session row 'merged'"

@@ -279,6 +279,12 @@ final class RequestStore: ObservableObject {
         picks[key] = current
     }
 
+    /// The answer text of a skipped question. Claude Code gets a normal answer, so the worker goes on and sees which one was skipped.
+    static let skipText = "Skipped by user: no answer given"
+
+    /// Skip answers one question with `skipText`, replacing any earlier pick. Unknown keys and questions are ignored.
+    func skip(_ key: String, question: String) { typeAnswer(key, question: question, text: Self.skipText) }
+
     /// Send works: the card shows buttons, no send runs, and every question has a pick.
     func canSend(_ entry: Entry) -> Bool {
         let items = questions(for: entry)

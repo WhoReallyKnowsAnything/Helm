@@ -69,11 +69,16 @@ struct ProjectHoldBarView: View {
                         RequestCards(entries: [request], card: requestCard, onAnswer: onRequestAnswer,
                                      question: questionBinding, stamp: requestStamp, queueNote: queue.note,
                                      onEscape: onRequestEscape.map { escape in { escape(first.worker) } })
+                    case .report:
+                        // The bar lists what waits on a person and a report waits on no one: `queue` never holds one.
+                        EmptyView()
                     }
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // The column also holds the greedy conversation: without this a short window squeezes the card's text to one line.
+        .fixedSize(horizontal: false, vertical: true)
         .padding(Space.sm)
     }
 }

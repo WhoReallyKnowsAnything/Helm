@@ -1,16 +1,27 @@
 #!/bin/bash
 # orchestration/install.sh
-# Non-interactive, safe to re-run. Writes the 2 hook wrappers and the blocked-sweep
+# Non-interactive, safe to re-run. Writes the 3 hook wrappers and the blocked-sweep
 # LaunchAgent for the orchestration folder this script sits in, and (below) registers
 # the hooks in ~/.claude/settings.json. Never touches ~/.claude/CLAUDE.md.
+# --sleep-job     opt in: write and load the hourly sleep-job LaunchAgent.
+# --no-sleep-job  opt out: unload that agent and delete its plist.
 set -eu
 shopt -u patsub_replacement 2>/dev/null || true # bash 5.2+: keep "&" literal in ${x//a/b}
 
 ORCH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+# Hooks and launchd must run the App Support copy, never a checkout or worktree (review D-01): refuse
+# any other folder before anything is written. HELM_SUPPORT_DIR places that copy for tests.
+WANT_DIR="$(cd "${HELM_SUPPORT_DIR:-$HOME/Library/Application Support/Helm}/orchestration" 2>/dev/null && pwd -P)" || WANT_DIR=""
+if [ "$ORCH_DIR" != "$WANT_DIR" ]; then
+  echo "install.sh: refusing to run from $ORCH_DIR; run the copy in ${HELM_SUPPORT_DIR:-$HOME/Library/Application Support/Helm}/orchestration" >&2
+  exit 2
+fi
 HOOKS_DIR="$HOME/.claude/hooks"
 LOGS_DIR="$HOME/.claude/logs"
 AGENTS_DIR="$HOME/Library/LaunchAgents"
 PLIST_NAME="io.github.whoreallyknowsanything.helm.blocked-sweep.plist"
+SLEEP_NAME="io.github.whoreallyknowsanything.helm.sleep-job.plist"
+SLEEP_FLAG=""
 
 mkdir -p "$HOOKS_DIR" "$LOGS_DIR" "$AGENTS_DIR"
 
@@ -21,6 +32,9 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --notion-projects-ds) HELM_NOTION_PROJECTS_DS_ID="${2-}"; shift ;;
     --notion-tasks-ds) HELM_NOTION_TASKS_DS_ID="${2-}"; shift ;;
+    --sleep-job|--no-sleep-job)
+      [ -z "$SLEEP_FLAG" ] || [ "$SLEEP_FLAG" = "$1" ] || { echo "install.sh: --sleep-job and --no-sleep-job cannot be used together" >&2; exit 2; }
+      SLEEP_FLAG=$1 ;;
     *) echo "install.sh: unknown option $1" >&2; exit 2 ;;
   esac
   shift
@@ -56,7 +70,7 @@ sh_esc() { local v=$1; v=${v//\\/\\\\}; v=${v//\"/\\\"}; v=${v//\$/\\\$}; printf
 # The plist is XML: escape & < >.
 xml_esc() { local v=$1; v=${v//&/&amp;}; v=${v//</&lt;}; printf '%s' "${v//>/&gt;}"; }
 
-for w in git-gate permission-hold; do
+for w in git-gate permission-hold worker-cap; do
   render "$ORCH_DIR/templates/$w-wrapper.sh.in" "$HOOKS_DIR/$w-wrapper.sh" 755 "$(sh_esc "$ORCH_DIR")" ""
 done
 
@@ -69,19 +83,31 @@ for j in blocked-sweep; do
   fi
 done
 
+# The prompt-cache ping job was removed (orchestration review D-08). A machine that installed it keeps
+# the job until this runs once; the label is named here only because it cannot be removed unnamed.
+GONE="io.github.whoreallyknowsanything.helm.cache-ping"
+if [ -f "$AGENTS_DIR/$GONE.plist" ] || launchctl print "gui/$(id -u)/$GONE" >/dev/null 2>&1; then
+  launchctl bootout "gui/$(id -u)/$GONE" 2>/dev/null || true
+  rm -f "$AGENTS_DIR/$GONE.plist"
+fi
+
 PLIST="$AGENTS_DIR/$PLIST_NAME"
 render "$ORCH_DIR/launchd/$PLIST_NAME" "$PLIST" 644 "$(xml_esc "$ORCH_DIR")" "$(xml_esc "$HOME")"
 plutil -lint "$PLIST" >/dev/null
 launchctl bootout "gui/$(id -u)" "$PLIST" 2>/dev/null || true # "not loaded" is fine
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 
-# Prompt-cache ping: every 50 min, one short turn per (live project, model).
-PING_PLIST_NAME="io.github.whoreallyknowsanything.helm.cache-ping.plist"
-PING_PLIST="$AGENTS_DIR/$PING_PLIST_NAME"
-render "$ORCH_DIR/launchd/$PING_PLIST_NAME" "$PING_PLIST" 644 "$(xml_esc "$ORCH_DIR")" "$(xml_esc "$HOME")"
-plutil -lint "$PING_PLIST" >/dev/null
-launchctl bootout "gui/$(id -u)" "$PING_PLIST" 2>/dev/null || true
-launchctl bootstrap "gui/$(id -u)" "$PING_PLIST"
+# The sleep job is opt-in: its plist is the on/off switch, and a run with neither flag leaves it alone.
+SLEEP_PLIST="$AGENTS_DIR/$SLEEP_NAME"
+if [ "$SLEEP_FLAG" = --sleep-job ]; then
+  render "$ORCH_DIR/launchd/$SLEEP_NAME" "$SLEEP_PLIST" 644 "$(xml_esc "$ORCH_DIR")" "$(xml_esc "$HOME")"
+  plutil -lint "$SLEEP_PLIST" >/dev/null
+  launchctl bootout "gui/$(id -u)" "$SLEEP_PLIST" 2>/dev/null || true
+  launchctl bootstrap "gui/$(id -u)" "$SLEEP_PLIST"
+elif [ "$SLEEP_FLAG" = --no-sleep-job ] && [ -f "$SLEEP_PLIST" ]; then
+  launchctl bootout "gui/$(id -u)" "$SLEEP_PLIST" 2>/dev/null || true
+  rm -f "$SLEEP_PLIST"
+fi
 
 # --- hooks in ~/.claude/settings.json ---
 command -v node >/dev/null || { echo "install.sh: node is required to edit settings.json but was not found on PATH" >&2; exit 1; }
@@ -105,6 +131,9 @@ const relay = { type: "command", command: `"${orch}/hooks/worker-relay.sh"`, tim
 // 90 s covers its worst path (status, audit and criteria-coverage at 20 s each).
 const typed = { type: "command", command: `"${orch}/hooks/typed-command-gate.sh"`, timeout: 90 };
 const wrap = (n) => ({ type: "command", command: `bash "${hooksDir}/${n}-wrapper.sh"`, timeout: 900, onFailure: "block" });
+// The cost-cap hook runs on every tool call and prompt of every session: no onFailure, so one bug in it
+// cannot lock them all out. Its wrapper already denies a worker's call when the script is missing.
+const capWrap = { type: "command", command: `bash "${hooksDir}/worker-cap-wrapper.sh"`, timeout: 900 };
 // Native Bash needs its own git gate (a machine without lean-ctx runs git through it). Skip it when
 // settings.json or settings.local.json already gates a matcher that covers Bash, e.g. "Bash|bash".
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return null; } };
@@ -124,6 +153,8 @@ const wanted = [
   ["UserPromptSubmit", undefined, relay, "worker-relay.sh"],
   ["UserPromptSubmit", undefined, typed, "typed-command-gate.sh"],
   ["PreToolUse", "Skill", typed, "typed-command-gate.sh"],
+  ["PreToolUse", undefined, capWrap, "worker-cap-wrapper.sh"],
+  ["UserPromptSubmit", undefined, capWrap, "worker-cap-wrapper.sh"],
 ];
 const isManaged = (h, name) => h && typeof h.command === "string" && h.command.includes(name);
 

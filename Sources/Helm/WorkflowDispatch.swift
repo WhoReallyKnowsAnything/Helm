@@ -83,10 +83,10 @@ enum WorkflowDispatch {
     static let phaseSkill = "/cadence:cad-phase"
     static let seldonRoot = ".planning/seldon"
 
-    /// The 13 chip rows (D-05). Nothing outside this table can be sent by a chip or a config fix.
+    /// The 12 chip rows (D-05). Nothing outside this table can be sent by a chip or a config fix.
     /// cad-agile is a chip row for the Seldon hand-off only: its bare and slug lines still go through `agileLine`.
     static let chipTable: [(skill: String, shape: Shape)] = [
-        ("/cadence:cad-audit", .bare), ("/cadence:cad-health", .bare), ("/cadence:cad-suggest", .bare),
+        ("/cadence:cad-audit", .bare), ("/cadence:cad-health", .bare),
         ("/cadence:cad-map", .bare), ("/cadence:cad-docs-verify", .bare), (spikeSkill, .spike),
         ("/cadence:cad-coverage", .phase), ("/cadence:cad-minimalism-review", .phase),
         ("/cadence:cad-decision-review", .decisionReview), ("/cadence:cad-config", .config),
@@ -169,20 +169,6 @@ enum WorkflowDispatch {
             argument = "--brief .planning/seldon/\(brief)"
         }
         return line(skill: agileSkill, phase: nil, argument: argument, routing: routing)
-    }
-
-    /// The cad-config line for one priced pair of a run-record suggestion. The 7-pair table does not apply; the
-    /// orchestrator checks the pair against a live `trace suggest`. No `--global`, no reason text.
-    static func suggestionConfigLine(action: String, proposed: String, routing: StageRouting.Entry) -> Result<String, Refusal> {
-        let keyScalars = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.")
-        guard !action.isEmpty, !action.hasPrefix("--"), action.unicodeScalars.allSatisfy(keyScalars.contains) else {
-            return .failure(.badChip("\"\(action)\" is not a setting key, so nothing was sent."))
-        }
-        let bad = CharacterSet.whitespacesAndNewlines.union(.controlCharacters)
-        guard !proposed.isEmpty, !proposed.hasPrefix("--"), !proposed.unicodeScalars.contains(where: bad.contains) else {
-            return .failure(.badChip("The value for \(action) is empty or not plain text, so nothing was sent."))
-        }
-        return line(skill: "/cadence:cad-config", phase: nil, argument: "\(action)=\(proposed)", routing: routing)
     }
 
     /// Each token must be a recommended key with its recommended value (D-05: that table is the allowlist). A token

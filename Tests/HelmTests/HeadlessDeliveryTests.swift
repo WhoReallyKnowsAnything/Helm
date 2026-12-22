@@ -50,7 +50,7 @@ import Testing
         while IFS= read -r line; do echo "$line" >> '\(received)'; echo "$line"; done
         """
         try claude.write(toFile: stub + "/claude", atomically: true, encoding: .utf8)
-        for name in ["lean-ctx", "headroom", "repowire", "osascript", "nohup", "pgrep"] {
+        for name in ["lean-ctx", "headroom", "osascript", "nohup", "pgrep"] {
             try "#!/bin/bash\nexit 0\n".write(toFile: stub + "/" + name, atomically: true, encoding: .utf8)
         }
         let chmod = shell("chmod +x '\(stub)'/*", in: root, env: ["PATH": "/bin:/usr/bin"])

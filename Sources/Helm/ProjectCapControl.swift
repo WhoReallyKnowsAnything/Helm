@@ -1,0 +1,51 @@
+import SwiftUI
+
+/// The header-bar button for the project cost cap (D-14): `Cap` or `Cap $20.00`, opening a popover with one number
+/// field and a Set button. It only reports the parsed amount; the host runs `CapSetter`.
+struct ProjectCapControl: View {
+    let capUsd: Double?
+    let onSet: (Double) -> Void
+    @State private var isOpen = false
+    @State private var text = ""
+
+    /// A positive amount with at most two decimals, a dot or a comma as the separator. Anything else is nil.
+    static func parse(_ text: String) -> Double? {
+        let plain = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        guard plain.range(of: #"^[0-9]{1,9}(\.[0-9]{1,2})?$"#, options: .regularExpression) != nil,
+              let amount = Double(plain), amount > 0 else { return nil }
+        return amount
+    }
+
+    static func title(for cap: Double?) -> String {
+        cap.map { "Cap $" + CapSetter.amountText($0) } ?? "Cap"
+    }
+
+    var body: some View {
+        Button {
+            text = capUsd.map(CapSetter.amountText) ?? ""
+            isOpen = true
+        } label: { Text(Self.title(for: capUsd)) }
+            .buttonStyle(.kit)
+            .accessibilityLabel("Project cost cap")
+            .popover(isPresented: $isOpen) {
+                HStack(spacing: Space.sm) {
+                    TextField("", text: $text, prompt: Text("dollars").foregroundStyle(Ink.muted))
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 96)
+                        .accessibilityLabel("Cap in dollars")
+                        .onSubmit(commit)
+                    Button(action: commit) { Text("Set") }
+                        .buttonStyle(.kitPrimary)
+                        .disabled(Self.parse(text) == nil)
+                        .accessibilityLabel("Set project cap")
+                }
+                .padding(Space.md)
+            }
+    }
+
+    private func commit() {
+        guard let amount = Self.parse(text) else { return }
+        isOpen = false
+        onSet(amount)
+    }
+}

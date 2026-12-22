@@ -1,0 +1,126 @@
+{
+  "schema": 1,
+  "variant": "change",
+  "modelAlias": "sonnet",
+  "reps": 1,
+  "baseSha": "2cc86a761bb779b3c22a756dbcc929bbfca62f46",
+  "changeSha": "c4a71fd47ebb838147f451f6ba2ca7b20e23fbf6",
+  "basePromptHash": "1cc5e4bb5dd55275597149bdcea44164ccf05f685100479916add83d0e177ae7",
+  "changePromptHash": "eaabfca1a98bb6574fac1a64c23fd999604fb610c3926d5c1c5eaae2f87f58fc",
+  "changeCoveredHash": "f987abcbdec4ff4c8d9f799aa87832f4ef856718bd142f04b369168b0fb96f01",
+  "claudeVersion": "2.1.352",
+  "rulesFingerprint": "95fa29408fd003e93890609347cb92a666a2f8a839525f28ad7443c2a2c813de",
+  "models": [
+    "claude-sonnet-5-5"
+  ],
+  "tasks": [
+    {
+      "task": "off-by-one",
+      "rep": 1,
+      "passed": 5,
+      "total": 6,
+      "wallSecs": 40,
+      "endedBy": "idle",
+      "costUsd": 0.3579064,
+      "costComputable": true,
+      "tokens": 509738,
+      "turns": 1,
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "claudeVersion": "2.1.352",
+      "rulesFingerprint": "95fa29408fd003e93890609347cb92a666a2f8a839525f28ad7443c2a2c813de"
+    },
+    {
+      "task": "docstring",
+      "rep": 1,
+      "passed": 8,
+      "total": 8,
+      "wallSecs": 42,
+      "endedBy": "idle",
+      "costUsd": 0.3598498,
+      "costComputable": true,
+      "tokens": 510221,
+      "turns": 1,
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "claudeVersion": "2.1.352",
+      "rulesFingerprint": "95fa29408fd003e93890609347cb92a666a2f8a839525f28ad7443c2a2c813de"
+    },
+    {
+      "task": "two-file-bug",
+      "rep": 1,
+      "passed": 8,
+      "total": 8,
+      "wallSecs": 45,
+      "endedBy": "idle",
+      "costUsd": 0.3689477,
+      "costComputable": true,
+      "tokens": 513366,
+      "turns": 1,
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "claudeVersion": "2.1.352",
+      "rulesFingerprint": "95fa29408fd003e93890609347cb92a666a2f8a839525f28ad7443c2a2c813de"
+    },
+    {
+      "task": "refactor",
+      "rep": 1,
+      "passed": 5,
+      "total": 5,
+      "wallSecs": 100,
+      "endedBy": "done",
+      "costUsd": 0.5515428,
+      "costComputable": true,
+      "tokens": 1834983,
+      "turns": 0,
+      "models": [],
+      "claudeVersion": "2.1.352",
+      "rulesFingerprint": "95fa29408fd003e93890609347cb92a666a2f8a839525f28ad7443c2a2c813de"
+    },
+    {
+      "task": "parser",
+      "rep": 1,
+      "passed": 13,
+      "total": 13,
+      "wallSecs": 61,
+      "endedBy": "idle",
+      "costUsd": 0.3932351,
+      "costComputable": true,
+      "tokens": 516174,
+      "turns": 1,
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "claudeVersion": "2.1.352",
+      "rulesFingerprint": "95fa29408fd003e93890609347cb92a666a2f8a839525f28ad7443c2a2c813de"
+    },
+    {
+      "task": "concurrency",
+      "rep": 1,
+      "passed": 5,
+      "total": 5,
+      "wallSecs": 43,
+      "endedBy": "idle",
+      "costUsd": 0.3536519,
+      "costComputable": true,
+      "tokens": 383669,
+      "turns": 1,
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "claudeVersion": "2.1.352",
+      "rulesFingerprint": "95fa29408fd003e93890609347cb92a666a2f8a839525f28ad7443c2a2c813de"
+    }
+  ],
+  "aggregate": {
+    "passed": 44,
+    "total": 45,
+    "costUsd": 2.3851337,
+    "tokens": 4268151,
+    "turns": 5,
+    "wallSecs": 331
+  }
+}

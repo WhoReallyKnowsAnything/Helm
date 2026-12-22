@@ -11,20 +11,43 @@ enum TranscriptText {
     static let listIndent = Space.xl + Space.sm
 
     @MainActor
-    static func build(_ items: [ConversationItem], accent: AccentSwatch, expanded: Set<String>, font: ConversationFont = .default) -> NSAttributedString {
+    static func build(_ items: [ConversationItem], accent: AccentSwatch, expanded: Set<String>, font: ConversationFont = .default,
+                      sentAt: [String: Date] = [:]) -> NSAttributedString {
         let out = NSMutableAttributedString()
         let fonts = FontTable.shared(for: font)
-        for (index, row) in ConversationView.displayRows(items).enumerated() { out.append(buildRow(row, index: index, accent: accent, expanded: expanded, fonts: fonts)) }
+        for (index, row) in ConversationView.displayRows(items).enumerated() {
+            out.append(buildRow(row, index: index, accent: accent, expanded: expanded, fonts: fonts, sent: sentTime(row, sentAt)))
+        }
         if out.string.hasSuffix("\n") { out.deleteCharacters(in: NSRange(location: out.length - 1, length: 1)) }
         return out
     }
 
     /// One row with its trailing "\n". Only the row's items and whether it is row 0 change what it looks like.
     static func buildRow(_ row: ConversationView.DisplayRow, index: Int, accent: AccentSwatch, expanded: Set<String>,
-                         fonts: FontTable) -> NSAttributedString {
-        var builder = Builder(accent: NSColor(accent.text), linkColor: accent.text, expanded: expanded, fonts: fonts)
+                         fonts: FontTable, sent: Date? = nil) -> NSAttributedString {
+        var builder = Builder(accent: NSColor(accent.text), linkColor: accent.text, expanded: expanded, fonts: fonts, sent: sent)
         builder.row(row, index: index)
         return builder.out
+    }
+
+    /// The send time of a user or assistant row. Tool runs and status rows show none.
+    static func sentTime(_ row: ConversationView.DisplayRow, _ sentAt: [String: Date]) -> Date? {
+        guard case .single(let item) = row else { return nil }
+        switch item {
+        case .user, .assistant: return sentAt[item.id]
+        case .tool, .status: return nil
+        }
+    }
+
+    /// `HH:mm` for a message sent today, `d MMM HH:mm` for another day, and the full date and time as hover text.
+    static func sentLabel(_ date: Date, now: Date = Date(), calendar: Calendar = .current,
+                          locale: Locale = .current) -> (text: String, help: String) {
+        let short = DateFormatter(), full = DateFormatter()
+        for formatter in [short, full] { formatter.calendar = calendar; formatter.timeZone = calendar.timeZone; formatter.locale = locale }
+        short.dateFormat = calendar.isDate(date, inSameDayAs: now) ? "HH:mm" : "d MMM HH:mm"
+        full.dateStyle = .full
+        full.timeStyle = .medium
+        return (short.string(from: date), full.string(from: date))
     }
 
     static let runScheme = "orchestrator-run"
@@ -120,6 +143,7 @@ enum TranscriptText {
         let linkColor: Color
         let expanded: Set<String>
         let fonts: FontTable
+        var sent: Date?
         let out = NSMutableAttributedString()
         /// The row label (with its tab), put in front of the row's first paragraph.
         var label: NSAttributedString?
@@ -144,12 +168,14 @@ enum TranscriptText {
                     vertical(block, Space.sm)
                     label = styled("you\t", .section, accent)
                     emit(styled(text, .body, NSInk.text), scope)
+                    sentLine(scope)
                 case .assistant(_, let text, let inProgress):
                     block.fill = NSInk.claudeRowFill
                     vertical(block, Space.sm)
                     label = styled("claude\t", .section, NSInk.textSecondary)
                     markdown(ParseCache.blocks(text, linkColor, cache: !inProgress), scope, leading: Space.none)
                     if label != nil { emit(NSAttributedString(), scope) }
+                    sentLine(scope)
                 case .tool:
                     self.tools(item.id, [item], block, scope)
                 case .status(_, let text):
@@ -159,6 +185,15 @@ enum TranscriptText {
                 }
             }
             block.setWidth(top, type: .absoluteValueType, for: .margin, edge: .minY)
+        }
+
+        /// The send time, when the log gave one: a line under the row's box (in no block), right-aligned to the box's edge.
+        private mutating func sentLine(_ scope: Scope) {
+            guard let sent else { return }
+            let (text, help) = TranscriptText.sentLabel(sent)
+            let line = NSMutableAttributedString(attributedString: styled(text, .meta, NSInk.muted))
+            line.addAttribute(.toolTip, value: help, range: NSRange(location: 0, length: line.length))
+            emit(line, Scope(blocks: [], indent: Space.none, colour: scope.colour), before: Space.xs, align: .right)
         }
 
         private func vertical(_ block: NSTextBlock, _ inset: CGFloat) {
@@ -522,6 +557,7 @@ struct TranscriptTextView: NSViewRepresentable {
     let accent: AccentSwatch
     let expanded: Set<String>
     var font = ConversationFont.default
+    var sentAt: [String: Date] = [:]
     let onToggle: (String) -> Void
 
     static func makeScrollView() -> TranscriptScrollView {
@@ -561,12 +597,12 @@ struct TranscriptTextView: NSViewRepresentable {
 
     func updateNSView(_ scroll: TranscriptScrollView, context: Context) {
         context.coordinator.onToggle = onToggle
-        Self.render(scroll, coordinator: context.coordinator, items: items, accent: accent, expanded: expanded, font: font)
+        Self.render(scroll, coordinator: context.coordinator, items: items, accent: accent, expanded: expanded, font: font, sentAt: sentAt)
     }
 
     static func render(_ scroll: TranscriptScrollView, coordinator: Coordinator, items: [ConversationItem], accent: AccentSwatch, expanded: Set<String>,
-                       font: ConversationFont = .default) {
-        let key = Coordinator.Key(items: items, expanded: expanded, accent: accent.text, font: font)
+                       font: ConversationFont = .default, sentAt: [String: Date] = [:]) {
+        let key = Coordinator.Key(items: items, expanded: expanded, accent: accent.text, font: font, sentAt: sentAt)
         let fonts = FontTable.shared(for: font)
         guard key != coordinator.key, let textView = scroll.documentView as? TranscriptNSTextView, let storage = textView.textStorage else { return }
         let restyled = coordinator.key.map { $0.expanded != expanded || $0.accent != accent.text || $0.font != font } ?? true
@@ -577,8 +613,8 @@ struct TranscriptTextView: NSViewRepresentable {
         let old = restyled ? [] : coordinator.rows
         let inputs = ConversationView.displayRows(items).enumerated().map { index, row -> (row: ConversationView.DisplayRow, input: Coordinator.RowInput) in
             switch row {
-            case .single(let item): return (row, .init(items: [item], isFirst: index == 0))
-            case .tools(_, let run): return (row, .init(items: run, isFirst: index == 0))
+            case .single(let item): return (row, .init(items: [item], isFirst: index == 0, sent: TranscriptText.sentTime(row, sentAt)))
+            case .tools(_, let run): return (row, .init(items: run, isFirst: index == 0, sent: nil))
             }
         }
         var first = zip(inputs, old).prefix { $0.input == $1.input }.count
@@ -592,7 +628,8 @@ struct TranscriptTextView: NSViewRepresentable {
         for index in first..<inputs.count {
             let input = inputs[index].input
             let text = reused(index)
-                ? old[index].text : TranscriptText.buildRow(inputs[index].row, index: index, accent: accent, expanded: expanded, fonts: fonts)
+                ? old[index].text : TranscriptText.buildRow(inputs[index].row, index: index, accent: accent, expanded: expanded, fonts: fonts,
+                                                  sent: inputs[index].input.sent)
             rows.append(.init(input: input, text: text))
             tail.append(text)
         }
@@ -616,12 +653,14 @@ struct TranscriptTextView: NSViewRepresentable {
             let expanded: Set<String>
             let accent: Color
             let font: ConversationFont
+            let sentAt: [String: Date]
         }
 
         /// What a built row depends on besides accent and expanded.
         struct RowInput: Equatable {
             let items: [ConversationItem]
             let isFirst: Bool
+            let sent: Date?
         }
 
         struct Row {

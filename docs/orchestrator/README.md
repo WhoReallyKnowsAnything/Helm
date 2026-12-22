@@ -6,7 +6,7 @@ Built for people who want AI-assisted parallel development but aren't comfortabl
 
 ## What it does
 
-- **Orchestration mode** -- `launch-claude.sh` starts Session 1 as an orchestrator (Opus) that drafts task prompts with you and dispatches each one to a worker. Solo mode launches a plain session instead; `promote-session.sh` turns an already-running session into an orchestrator.
+- **Orchestration mode** -- `launch-claude.sh` starts Session 1 as an orchestrator (Opus) that drafts task prompts with you and dispatches each one to a worker. `--gui-root` launches a plain solo session in your home folder instead.
 - **Isolation** -- each worker runs in its own git worktree on a `session/<label>` branch, in its own tmux window (headless: dispatch opens no iTerm2 tab, and the app's view is how you look at a worker), so two workers can never clobber each other's files.
 - **Shared state** -- a local SQLite store (`.claude/session-state.db`) tracks every session's status, retry count, task title and worktree path, plus declared dependencies between sessions.
 - **Notion pick-up** -- the orchestrator shows the project's open Notion tasks at launch; naming one flips its Status to `In progress` and drafts the worker prompt from it.
@@ -34,17 +34,7 @@ The state store initializes itself the first time you launch in Orchestration mo
 
 ### Launch
 
-```bash
-./orchestration/launch-claude.sh
-```
-
-Interactive: pick root-dir or project mode, an existing or new project, then Orchestration or Solo (default Orchestration). In Orchestration mode Session 1 starts as the orchestrator; describe work in plain language and it drafts one prompt per task and dispatches workers on your go-ahead.
-
-Promote a session that is already running:
-
-```bash
-./orchestration/promote-session.sh [target_dir]    # default: cwd
-```
+In Orchestration mode Session 1 starts as the orchestrator; describe work in plain language and it drafts one prompt per task and dispatches workers on your go-ahead. The app starts it with the flags below.
 
 ### Launch without iTerm (GUI app)
 
@@ -52,7 +42,7 @@ Promote a session that is already running:
 ./orchestration/launch-claude.sh --gui-folder <absolute-folder> --env-file <file>
 ```
 
-This mode starts the orchestrator for one project with no prompts, no stdin, no terminal, no iTerm tab and no iTerm watchdog.
+This mode starts the orchestrator for one project with no prompts, no stdin, no terminal and no iTerm tab. `launch-claude.sh` with none of the `--gui-*` flags prints usage and exits 1.
 
 - `--gui-folder` and `--env-file` are required together. No environment variable starts this mode.
 - The `--gui-folder` value is an absolute path to an existing directory. It must be the top level of a git repository or linked worktree. A linked worktree shares the session and the state of its main repository.
@@ -76,7 +66,7 @@ Known limits of the env file:
 ./orchestration/launch-claude.sh --gui-new <name> --github private|public|skip --env-file <file>
 ```
 
-This mode does what New Project does in the interactive menu, without prompts. It then continues as `--gui-folder` on the new folder.
+This mode creates a new project (git init, scaffold, first commit, GitHub repo, Notion row) with no prompts. It then continues as `--gui-folder` on the new folder.
 
 - All three flags are required, each with a value. `--gui-new`, `--gui-folder` and `--gui-root` exclude each other.
 - `<name>` matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`. The folder is `$PROJECTS_DIR/<name>`. `PROJECTS_DIR` comes from the env file, else the environment, else `~/Documents/Projects`.
@@ -134,7 +124,7 @@ bash test/test-merge-review.sh    # likewise the other test/test-*.sh
 ## Architecture
 
 ```
-launch-claude.sh / promote-session.sh
+launch-claude.sh
         |
         v
 orchestrator session (Session 1) --drafts prompt--> dispatch-task.sh <label> <title>
@@ -148,7 +138,7 @@ worker sessions --------------------------------------------+
         +-- Helm (orchestrator-gui) shows them as hold cards, answers on a press
 ```
 
-`dispatch-task.sh` is the one place worker-launch logic lives; its other modes (`--kill`, `--status-board`, `--resume`, `--blocked-sweep`, `--add-dependency`, `--pending-dependents`, ...) serve the orchestrator and the approval relay. Dispatch creates a tmux window and no tab. The app's view is how you look at a worker. `--status-board` feeds the `/workers` board, and `--resume` restarts the live workers after a reboot (see [docs/approval-relay-setup.md](docs/approval-relay-setup.md)). Shared state helpers live in `orchestration/lib/session-state.sh`.
+`dispatch-task.sh` is the one place worker-launch logic lives; its other modes (`--kill`, `--resume`, `--blocked-sweep`, `--add-dependency`, `--pending-dependents`, ...) serve the orchestrator and the approval relay. Dispatch creates a tmux window and no tab. The app's view is how you look at a worker. `--resume` restarts the live workers after a reboot (see [docs/approval-relay-setup.md](docs/approval-relay-setup.md)). Shared state helpers live in `orchestration/lib/session-state.sh`.
 
 ## Design philosophy
 

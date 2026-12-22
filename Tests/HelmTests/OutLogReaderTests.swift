@@ -69,6 +69,19 @@ struct OutLogReaderTests {
         #expect(reader.read() == .init(lines: ["new"], reset: true))
     }
 
+    /// A killed worker's log is deleted and a re-dispatch writes a new file at the same path. The new file can be longer
+    /// than the old offset, so size alone does not show the swap: the reader must notice the new inode.
+    @Test func aReplacedLongerFileReportsAResetAndReadsFromZero() throws {
+        let path = tempPath()
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        try append("one\ntwo\n", to: path)
+        let reader = OutLogReader(path: path)
+        _ = reader.read()
+        try FileManager.default.removeItem(atPath: path)
+        try append("alpha\nbeta\ngamma\ndelta\n", to: path)
+        #expect(reader.read() == .init(lines: ["alpha", "beta", "gamma", "delta"], reset: true))
+    }
+
     @Test func aMissingFileReportsNothingAndReadsFromZeroOnceCreated() throws {
         let path = tempPath()
         defer { try? FileManager.default.removeItem(atPath: path) }

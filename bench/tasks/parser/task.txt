@@ -1,0 +1,12 @@
+Implement parse(text) in confparse.js for this config format. Return an object mapping section name to an object of key -> value. Keys before any section header go in section "" (the empty string). The existing test must keep passing. Run `node --test` in the repo to check.
+
+Format:
+- Lines are `key = value`. Whitespace around key and value is stripped. Split at the FIRST '=' only, so values may contain '='.
+- `[name]` on its own line starts a section (name stripped). Re-opening a section merges into it.
+- Blank lines are ignored. A line whose first non-space char is '#' or ';' is a comment and is ignored. Inline comments are NOT supported: 'a = 1 # x' has value '1 # x'.
+- A value wrapped in double quotes is a quoted string: the quotes are removed, whitespace inside is kept, and the escapes \n, \t, \" and \\ are decoded. Text after the closing quote (other than whitespace) is an error. An unterminated quote is an error.
+- An unquoted value whose line ends in a single backslash continues on the next line: the backslash is removed and the next line (stripped of leading whitespace) is appended directly. A value may continue over several lines.
+- If a key appears more than once in the same section, the value becomes an array of all values in order. A single occurrence stays a plain string.
+- Errors throw a SyntaxError whose message starts with 'line N:' (N is 1-based, the physical line where the problem starts; a continued value spans several physical lines, and later lines keep counting them). Errors: a non-blank non-comment line without '=' that is not a section header; an empty key; an unclosed or empty section header like '[a' or '[]'; the quoted-string errors above.
+- An empty value (`a =`) is the empty string.
+- The "" section appears in the result only if at least one key was set in it. A named section always appears once its header is seen, even with no keys (empty object).

@@ -35,6 +35,8 @@ struct WorkerState: Equatable {
     /// The orchestrator's own `dashboard` row paths (D-08). Not in `rows`; nil on a database without the columns or the row.
     var dashboardInboxPath: String? = nil
     var dashboardOutPath: String? = nil
+    /// The project's cost cap in dollars (D-20). Nil when no cap is set or the database has no `project_cap` table; neither is in `missing`.
+    var projectCapUsd: Double? = nil
 
     /// A root session starts without a state store, so its dashboard logs sit in `~/.claude/sessions/dashboard`.
     static func rootDashboardPaths(home: String = NSHomeDirectory()) -> (inbox: String, out: String) {
@@ -230,8 +232,14 @@ final class WorkerDatabase: WorkerSource, @unchecked Sendable {
         } else {
             missing.append("dependencies")
         }
+        // Absent on a database from before the cap schema: normal, so not in `missing` and never a failed read.
+        let capColumns = Set(try query(handle, "PRAGMA table_info(project_cap)") { text($0, 1) ?? "" })
+        let projectCap = capColumns.contains("cap_usd")
+            ? try query(handle, "SELECT cap_usd FROM project_cap WHERE id = 1") { sqlite3_column_double($0, 0) }.first
+            : nil
         return .loaded(WorkerState(rows: rows, dependencies: dependencies, missing: missing,
-                                   dashboardInboxPath: dashboard?.0, dashboardOutPath: dashboard?.1))
+                                   dashboardInboxPath: dashboard?.0, dashboardOutPath: dashboard?.1,
+                                   projectCapUsd: projectCap))
     }
 
     /// Finalizes the statement before it returns, so no read transaction stays open.

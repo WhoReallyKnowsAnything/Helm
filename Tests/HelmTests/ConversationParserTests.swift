@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import Helm
@@ -108,6 +109,62 @@ struct ConversationParserTests {
         #expect(parser.turnStartedAt == first)
         parser.feed(#"{"type":"result","result":""}"#)
         #expect(parser.turnStartedAt == nil)
+    }
+
+    @Test func userAndAssistantRowsKeepTheirLogTimestampAndAMissingOneGivesNone() throws {
+        var parser = ConversationParser()
+        parser.feed(#"{"type":"user","isReplay":true,"timestamp":"2026-12-15T09:05:00.250Z","message":{"content":"hi"}}"#)
+        parser.feed(#"{"type":"assistant","timestamp":"2026-12-15T09:05:07Z","message":{"id":"m1","content":[{"type":"text","text":"a"}]}}"#)
+        // a second log line of the same message: the first line's time stays
+        parser.feed(#"{"type":"assistant","timestamp":"2026-12-15T09:05:20Z","message":{"id":"m1","content":[{"type":"text","text":"b"}]}}"#)
+        parser.feed(#"{"type":"user","isReplay":true,"message":{"content":"no time"}}"#)
+        let first = try #require(ISO8601DateFormatter().date(from: "2026-12-15T09:05:07Z"))
+        #expect(parser.sentAt[parser.items[0].id] == ISO8601DateFormatter().date(from: "2026-12-15T09:05:00Z")?.addingTimeInterval(0.25))
+        #expect(parser.sentAt[parser.items[1].id] == first)
+        #expect(parser.sentAt[parser.items[2].id] == first)
+        #expect(parser.sentAt[parser.items[3].id] == nil)
+    }
+
+    @Test func theSentTimeShowsClockTimeTodayAndDateAndTimeOnAnotherDay() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let locale = Locale(identifier: "en_US_POSIX")
+        let now = try #require(ISO8601DateFormatter().date(from: "2026-12-15T18:00:00Z"))
+        let today = try #require(ISO8601DateFormatter().date(from: "2026-12-15T09:05:00Z"))
+        let earlier = try #require(ISO8601DateFormatter().date(from: "2026-12-14T23:59:00Z"))
+        #expect(TranscriptText.sentLabel(today, now: now, calendar: calendar, locale: locale).text == "09:05")
+        #expect(TranscriptText.sentLabel(earlier, now: now, calendar: calendar, locale: locale).text == "14 Dec 23:59")
+        #expect(!TranscriptText.sentLabel(today, now: now, calendar: calendar, locale: locale).help.isEmpty)
+    }
+
+    @MainActor @Test func aRowShowsItsSendTimeOnlyWhenTheLogGaveOne() {
+        let items: [ConversationItem] = [.user(id: "u1", text: "hello"), .assistant(id: "a1", text: "hi there", inProgress: false),
+                                         .status(id: "s1", text: "note")]
+        let sent = Date()
+        let plain = TranscriptText.build(items, accent: Ink.accent, expanded: []).string
+        let timed = TranscriptText.build(items, accent: Ink.accent, expanded: [], sentAt: ["u1": sent, "s1": sent]).string
+        let stamp = TranscriptText.sentLabel(sent).text
+        #expect(!plain.contains(stamp))
+        #expect(timed.components(separatedBy: stamp).count == 2) // user row only: a1 has none, the status row ignores it
+    }
+
+    @MainActor @Test func theSendTimeIsTheRowsLastLineRightAlignedUnderTheBody() throws {
+        let sent = Date()
+        let stamp = TranscriptText.sentLabel(sent).text
+        let text = TranscriptText.build([.user(id: "u1", text: "hello")], accent: Ink.accent, expanded: [], sentAt: ["u1": sent])
+        let lines = text.string.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        #expect(lines.first?.contains("you") == true && lines.first?.contains(stamp) == false)
+        #expect(lines.first?.contains("hello") == true)
+        #expect(lines.last == stamp) // the last paragraph, after the body
+        let at = (text.string as NSString).range(of: stamp).location
+        let style = try #require(text.attribute(.paragraphStyle, at: at, effectiveRange: nil) as? NSParagraphStyle)
+        #expect(style.alignment == .right)
+        #expect(style.paragraphSpacingBefore == Space.xs)
+        #expect(style.tailIndent == 0)
+        #expect(style.textBlocks.isEmpty) // under the grey box, not inside it
+        let body = try #require(text.attribute(.paragraphStyle, at: (text.string as NSString).range(of: "hello").location,
+                                               effectiveRange: nil) as? NSParagraphStyle)
+        #expect(body.textBlocks.count == 1)
     }
 
     @Test func aUserLineWithoutATimestampGivesNoStart() {

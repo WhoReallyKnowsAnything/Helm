@@ -11,6 +11,9 @@ enum OrchestratorPaths {
         bundleResourceURL: Bundle.main.resourceURL,
         applicationSupport: realApplicationSupport())
 
+    /// The price table (D-17). The bundled app copies the whole `orchestration/` folder, so it ships.
+    static var priceTablePath: String { orchestratorRepo + "/orchestration/price-table.json" }
+
     /// Bundled app: the runtime copy in `<Application Support>/Helm`. `swift test` and `swift run`
     /// have no bundled `orchestration`, so use the repo checkout.
     /// Fallback: `#filePath` is `<repo>/Sources/Helm/OrchestratorPaths.swift`, so drop 3 components.

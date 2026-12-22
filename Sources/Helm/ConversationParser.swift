@@ -134,6 +134,8 @@ struct ConversationParser: Equatable {
     private(set) var clearCount = 0
     /// The log timestamp of the user line that started the running turn. Nil when idle or when the line has none.
     private(set) var turnStartedAt: Date?
+    /// Log `timestamp` of the line a user or assistant text item came from, by item id. A line without one has no entry.
+    private(set) var sentAt: [String: Date] = [:]
 
     mutating func feed(_ lines: [String]) { lines.forEach { feed($0) } }
 
@@ -144,7 +146,7 @@ struct ConversationParser: Equatable {
             if let previous = sessionId, previous != session {
                 // A new session_id is how /clear shows in the log; a --resume keeps the id (resume-live.jsonl).
                 items = []; toolIndex = [:]; textBlocks = [:]; turnHadText = false
-                subagents = []; children = [:]; taskTools = [:]; backgrounded = []; tasks = []; userMarks = []
+                subagents = []; children = [:]; taskTools = [:]; backgrounded = []; tasks = []; userMarks = []; sentAt = [:]
                 turnRunning = false; turnStartedAt = nil; clearCount += 1
             }
             sessionId = session
@@ -351,7 +353,9 @@ struct ConversationParser: Equatable {
             if let relayed = Self.crossSession(text) ?? Self.taskNotification(text) {
                 append(.status(id: nextId("x"), text: relayed))
             } else {
-                append(.user(id: nextId("u"), text: Self.skillLine(text)))
+                let id = nextId("u")
+                sentAt[id] = Self.date(object["timestamp"])
+                append(.user(id: id, text: Self.skillLine(text)))
                 if let uuid = object["uuid"] as? String { userMarks.append(UserMark(id: uuid, text: Self.skillLine(text))) }
             }
         }
@@ -465,7 +469,10 @@ struct ConversationParser: Equatable {
                 turnHadText = true
                 let position = textBlocks[messageId, default: 0]
                 textBlocks[messageId] = position + 1
-                append(.assistant(id: "\(messageId)#\(position)", text: text, inProgress: false))
+                let id = "\(messageId)#\(position)"
+                // a message can span log lines: the first line's time stands for all its items
+                sentAt[id] = sentAt["\(messageId)#0"] ?? Self.date(object["timestamp"])
+                append(.assistant(id: id, text: text, inProgress: false))
             case "tool_use":
                 guard let id = block["id"] as? String, let name = block["name"] as? String,
                       toolIndex[id] == nil else { continue }

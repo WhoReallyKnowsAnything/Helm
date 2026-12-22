@@ -1,0 +1,118 @@
+{
+  "schema": 1,
+  "variant": "change",
+  "modelAlias": "ergo",
+  "reps": 1,
+  "baseSha": "c4a71fd47ebb838147f451f6ba2ca7b20e23fbf6",
+  "changeSha": "52cdd287818f7c5d8e00f7067096b17463616744",
+  "basePromptHash": "eaabfca1a98bb6574fac1a64c23fd999604fb610c3926d5c1c5eaae2f87f58fc",
+  "changePromptHash": "7c07a3827094e594092101b358cf83305e74aee4885edda83e3be98fb3edda92",
+  "changeCoveredHash": "6eac0680ebe44be00a1d41a78f82c57bf934adb0dd84d720160a4bf59213ed3f",
+  "claudeVersion": "2.1.352",
+  "rulesFingerprint": "95fa29408fd003e93890609347cb92a666a2f8a839525f28ad7443c2a2c813de",
+  "models": [
+    "global.amazon.ergo-1.0"
+  ],
+  "tasks": [
+    {
+      "task": "off-by-one",
+      "rep": 1,
+      "passed": 5,
+      "total": 6,
+      "wallSecs": 66,
+      "endedBy": "done",
+      "costUsd": 0.660899,
+      "costComputable": true,
+      "tokens": 653841,
+      "turns": 0,
+      "models": [],
+      "claudeVersion": "2.1.352",
+      "rulesFingerprint": "95fa29408fd003e93890609347cb92a666a2f8a839525f28ad7443c2a2c813de"
+    },
+    {
+      "task": "docstring",
+      "rep": 1,
+      "passed": 8,
+      "total": 8,
+      "wallSecs": 118,
+      "endedBy": "done",
+      "costUsd": 1.026631,
+      "costComputable": true,
+      "tokens": 1011213,
+      "turns": 0,
+      "models": [],
+      "claudeVersion": "2.1.352",
+      "rulesFingerprint": "95fa29408fd003e93890609347cb92a666a2f8a839525f28ad7443c2a2c813de"
+    },
+    {
+      "task": "two-file-bug",
+      "rep": 1,
+      "passed": 8,
+      "total": 8,
+      "wallSecs": 88,
+      "endedBy": "done",
+      "costUsd": 0.965728,
+      "costComputable": true,
+      "tokens": 955862,
+      "turns": 0,
+      "models": [],
+      "claudeVersion": "2.1.352",
+      "rulesFingerprint": "95fa29408fd003e93890609347cb92a666a2f8a839525f28ad7443c2a2c813de"
+    },
+    {
+      "task": "refactor",
+      "rep": 1,
+      "passed": 5,
+      "total": 5,
+      "wallSecs": 106,
+      "endedBy": "done",
+      "costUsd": 1.167551,
+      "costComputable": true,
+      "tokens": 1155529,
+      "turns": 0,
+      "models": [],
+      "claudeVersion": "2.1.352",
+      "rulesFingerprint": "95fa29408fd003e93890609347cb92a666a2f8a839525f28ad7443c2a2c813de"
+    },
+    {
+      "task": "parser",
+      "rep": 1,
+      "passed": 13,
+      "total": 13,
+      "wallSecs": 625,
+      "endedBy": "done",
+      "costUsd": 3.924514,
+      "costComputable": true,
+      "tokens": 3736088,
+      "turns": 0,
+      "models": [],
+      "claudeVersion": "2.1.352",
+      "rulesFingerprint": "95fa29408fd003e93890609347cb92a666a2f8a839525f28ad7443c2a2c813de"
+    },
+    {
+      "task": "concurrency",
+      "rep": 1,
+      "passed": 5,
+      "total": 5,
+      "wallSecs": 232,
+      "endedBy": "idle",
+      "costUsd": 2.758495,
+      "costComputable": true,
+      "tokens": 2828696,
+      "turns": 1,
+      "models": [
+        "global.amazon.ergo-1.0"
+      ],
+      "claudeVersion": "2.1.352",
+      "rulesFingerprint": "95fa29408fd003e93890609347cb92a666a2f8a839525f28ad7443c2a2c813de"
+    }
+  ],
+  "aggregate": {
+    "passed": 44,
+    "total": 45,
+    "costUsd": 10.503818,
+    "tokens": 10341229,
+    "turns": 1,
+    "wallSecs": 1235
+  }
+}

@@ -127,4 +127,96 @@ struct GateHold: Equatable {
         guard let head = bytes.first, bytes.count <= max, first(head) else { return false }
         return bytes.dropFirst().allSatisfy(rest)
     }
+
+    /// The cost-cap kind of this hold, or nil for an ordinary hold. Hold files are untrusted input, so the kind is read
+    /// only from an id that starts `cap-` and an op text that is exactly the cap hook's line (see `CapHold.parse`).
+    var cap: CapHold? { CapHold.parse(id: id, text: command) }
+}
+
+/// A cost-cap hold, as the cap hook (`orchestration/hooks/worker-cap.sh`) writes it: tool name `cap`, so the op text is
+/// `cap: scope=<worker|project|unknown> spend=<n.nn> margin=<n.nn> cap=<n.nn|none> why=<code>`. `scope=unknown` means the
+/// spend could not be worked out: a raise cannot help, only Stop is offered. Money is kept in whole cents.
+struct CapHold: Equatable {
+    enum Scope: String { case worker, project, unknown }
+    enum Why: String {
+        case overWorkerCap = "over-worker-cap", overProjectCap = "over-project-cap", noUsage = "no-usage"
+        case unpricedModel = "unpriced-model", unreadableLog = "unreadable-log", noDatabase = "no-database", checkFailed = "check-failed"
+    }
+
+    let scope: Scope
+    let why: Why
+    let spendCents: Int
+    let marginCents: Int
+    /// nil only for scope unknown.
+    let capCents: Int?
+
+    /// Exactly the hook's line, or nil. A bad number, a scope or code outside the closed lists, a missing or extra field,
+    /// a scope that disagrees with its code, or an id without the `cap-` prefix leaves the hold ordinary: no Raise button.
+    static func parse(id: String, text: String) -> CapHold? {
+        guard id.hasPrefix("cap-") else { return nil }
+        let parts = text.split(separator: " ", omittingEmptySubsequences: false)
+        guard parts.count == 6, parts[0] == "cap:",
+              let scope = value(parts[1], "scope=").flatMap({ Scope(rawValue: String($0)) }),
+              let spend = value(parts[2], "spend=").flatMap(cents),
+              let margin = value(parts[3], "margin=").flatMap(cents),
+              let capText = value(parts[4], "cap="),
+              let why = value(parts[5], "why=").flatMap({ Why(rawValue: String($0)) }) else { return nil }
+        let cap = capText == "none" ? nil : cents(capText)
+        if capText != "none", cap == nil { return nil }
+        switch scope {
+        case .worker: guard why == .overWorkerCap, cap != nil else { return nil }
+        case .project: guard why == .overProjectCap, cap != nil else { return nil }
+        case .unknown: guard why != .overWorkerCap, why != .overProjectCap, cap == nil else { return nil }
+        }
+        return CapHold(scope: scope, why: why, spendCents: spend, marginCents: margin, capCents: cap)
+    }
+
+    private static func value(_ part: Substring, _ key: String) -> Substring? {
+        part.hasPrefix(key) ? part.dropFirst(key.count) : nil
+    }
+
+    /// `n.nn` in plain ASCII digits: 1 to 9 before the dot and exactly 2 after.
+    private static func cents(_ text: Substring) -> Int? {
+        let sides = text.split(separator: ".", omittingEmptySubsequences: false)
+        guard sides.count == 2, (1...9).contains(sides[0].utf8.count), sides[1].utf8.count == 2,
+              text.utf8.allSatisfy({ $0 == 0x2E || ($0 >= 0x30 && $0 <= 0x39) }) else { return nil }
+        return Int(sides[0] + sides[1])
+    }
+
+    /// The cap Raise sets, in whole dollars: the larger of 1.5 times the shown cap and the shown spend plus margin plus 1,
+    /// rounded up. nil when a raise cannot help.
+    var raiseAmount: Int? {
+        guard scope != .unknown, let capCents else { return nil }
+        let wanted = max((capCents * 3 + 1) / 2, spendCents + marginCents + 100)
+        return (wanted + 99) / 100
+    }
+
+    static func dollars(_ cents: Int) -> String { "$\(cents / 100)." + String(format: "%02d", cents % 100) }
+
+    /// What the card says, in plain words. Built here from the parsed numbers, never from text the file carried.
+    func sentence(label: String) -> String {
+        let spend = Self.dollars(spendCents), margin = Self.dollars(marginCents)
+        switch scope {
+        case .worker:
+            return "Cost cap: worker \(label) spent \(spend), one more call could cost \(margin), and passes its cap \(Self.dollars(capCents ?? 0))."
+        case .project:
+            return "Cost cap: the project has spent \(spend), one more call from worker \(label) could cost \(margin), and passes the project cap \(Self.dollars(capCents ?? 0))."
+        case .unknown:
+            return "Cost cap: worker \(label) is held because its cost cannot be worked out: \(reason). Raising a cap cannot help; stop the worker."
+        }
+    }
+
+    private var reason: String {
+        switch why {
+        case .noUsage: "a result carried no usage numbers"
+        case .unpricedModel: "its model has no price"
+        case .unreadableLog: "its output log cannot be read"
+        case .noDatabase: "the state database cannot be read"
+        case .checkFailed, .overWorkerCap, .overProjectCap: "the cap check could not run"
+        }
+    }
+
+    func title(label: String) -> String {
+        scope == .unknown ? "Cost cap: \(label) is held, cost unknown" : "Cost cap: \(label) is held"
+    }
 }

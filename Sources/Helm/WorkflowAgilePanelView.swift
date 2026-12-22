@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The agile panel of the Board tab: release, current item and step from `agile.mjs next`, or why that read failed.
+/// The agile panel of the Board tab: open release, sprint and step (`agile.mjs step` plus `git.release_branch_name`), or why that read failed.
 struct WorkflowAgilePanelView: View {
     let agile: Result<CadenceAgile, CadenceLocator.Failure>
 

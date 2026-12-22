@@ -77,8 +77,10 @@ mv "$FHOME/.claude/plugins/installed_plugins.json" "$TMP/plugins.bak"
 run_case '{"ok":true,"total":2}' 0; expect "(d) no plugins file: exit 2" 2 $?
 mv "$TMP/plugins.bak" "$FHOME/.claude/plugins/installed_plugins.json"
 
-# Agile path: state.json marker, agile.mjs stub driven by aout/arc files.
-cat > "$CAD/cadence-core/bin/agile.mjs" <<'EOF'
+# Agile path (Cadence 5.x): state.json marker; an open release is
+# git.release_branch_name from `config.mjs get`, a config.mjs stub driven by
+# aout/arc files. agile.mjs is a stub too, only to prove it is never run.
+cat > "$CAD/cadence-core/bin/config.mjs" <<'EOF'
 import fs from 'node:fs';
 const d = new URL('../../', import.meta.url).pathname;
 fs.writeFileSync(d + 'aran', '');
@@ -86,32 +88,40 @@ fs.appendFileSync(d + 'aargv', process.argv.slice(2).join('\n') + '\n');
 process.stdout.write(fs.readFileSync(d + 'aout', 'utf8'));
 process.exit(Number(fs.readFileSync(d + 'arc', 'utf8')));
 EOF
+cat > "$CAD/cadence-core/bin/agile.mjs" <<'EOF'
+import fs from 'node:fs';
+fs.writeFileSync(new URL('../../', import.meta.url).pathname + 'agile-ran', '');
+process.stdout.write('{"ok":true,"step":"build","sprint":1,"warnings":[]}');
+EOF
 mkdir -p "$PROJ/.planning/records"
 printf '{"path":"agile"}' > "$PROJ/.planning/records/state.json"
 # agile_case <stub stdout> <stub rc> -> exit status; clears stub records
 agile_case() {
     printf '%s' "$1" > "$CAD/aout"
     printf '%s' "$2" > "$CAD/arc"
-    rm -f "$CAD/ran" "$CAD/aran" "$CAD/aargv"
+    rm -f "$CAD/ran" "$CAD/aran" "$CAD/aargv" "$CAD/agile-ran"
     printf '{"ok":true,"total":2}' > "$CAD/out"; printf '0' > "$CAD/rc"
     HOME="$FHOME" ORCH_PROJECT_ROOT="$PROJ" bash "$DISPATCH" --cycle-open >/dev/null 2>&1
 }
-agile_case '{"ok":true,"release":"Alpha","next":{}}' 0; expect "(h) agile release open: exit 0" 0 $?
+OPEN='{"ok":true,"values":{"git.release_branch_name":"release/v1.2"},"source":"repo"}'
+agile_case "$OPEN" 0; expect "(h) agile release open: exit 0" 0 $?
 [ ! -e "$CAD/ran" ] && pass "(h) planning.mjs not run on agile" || fail "(h) planning.mjs not run on agile"
-if [ "$(cat "$CAD/aargv" 2>/dev/null)" = "$(printf 'next\n--dir\n%s' "$PROJ/.planning")" ]; then
-    pass "(h) agile argv is next --dir <project>/.planning"
+[ ! -e "$CAD/agile-ran" ] && pass "(h) agile.mjs not run on agile" || fail "(h) agile.mjs not run on agile"
+if [ "$(cat "$CAD/aargv" 2>/dev/null)" = "$(printf 'get\n--file\n%s\ngit.release_branch_name' "$PROJ/.planning/config.json")" ]; then
+    pass "(h) config argv is get --file <project>/.planning/config.json git.release_branch_name"
 else
-    fail "(h) agile argv is next --dir <project>/.planning"
+    fail "(h) config argv is get --file <project>/.planning/config.json git.release_branch_name"
 fi
-agile_case '{"ok":true,"release":null,"next":null}' 0; expect "(i) agile release null: exit 1" 1 $?
-agile_case '{"ok":false,"reason":"release-damaged"}' 1; expect "(j) agile ok:false, node exit 1: exit 1" 1 $?
-agile_case '{"ok":true,"release":"Alpha"}' 3; expect "(j2) agile node exit non-zero: exit 1" 1 $?
+agile_case '{"ok":true,"values":{"git.release_branch_name":null}}' 0; expect "(i) agile release null: exit 1" 1 $?
+agile_case '{"ok":true,"values":{"git.release_branch_name":7}}' 0; expect "(i2) agile release not a string: exit 1" 1 $?
+agile_case '{"ok":false,"reason":"unknown-key"}' 1; expect "(j) agile ok:false, node exit 1: exit 1" 1 $?
+agile_case "$OPEN" 3; expect "(j2) agile node exit non-zero: exit 1" 1 $?
 agile_case 'not json at all' 0; expect "(k) agile non-JSON: exit 1" 1 $?
-mv "$CAD/cadence-core/bin/agile.mjs" "$TMP/agile.bak"
-agile_case '{"ok":true,"release":"Alpha"}' 0; expect "(l) agile.mjs missing: exit 1" 1 $?
-mv "$TMP/agile.bak" "$CAD/cadence-core/bin/agile.mjs"
+mv "$CAD/cadence-core/bin/config.mjs" "$TMP/config.bak"
+agile_case "$OPEN" 0; expect "(l) config.mjs missing: exit 1" 1 $?
+mv "$TMP/config.bak" "$CAD/cadence-core/bin/config.mjs"
 mv "$FHOME/.claude/plugins/installed_plugins.json" "$TMP/plugins.bak"
-agile_case '{"ok":true,"release":"Alpha"}' 0; expect "(m) agile no plugins file: exit 1" 1 $?
+agile_case "$OPEN" 0; expect "(m) agile no plugins file: exit 1" 1 $?
 mv "$TMP/plugins.bak" "$FHOME/.claude/plugins/installed_plugins.json"
 
 # Another path value, or no state.json: old planning.mjs route and old codes

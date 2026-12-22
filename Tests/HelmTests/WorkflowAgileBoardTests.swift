@@ -6,25 +6,32 @@ import Testing
 
 @MainActor
 struct WorkflowAgileBoardTests {
-    private func scripts(_ output: String, exit code: Int = 0) throws -> CadenceLocator.Scripts {
+    private static let nextBuild = #"{"ok":true,"step":"build","sprint":2,"warnings":[]}"#
+    private static let releaseOpen = #"{"ok":true,"values":{"git.release_branch_name":"release/v1.2"}}"#
+    private static let releaseNone = #"{"ok":true,"values":{"git.release_branch_name":null}}"#
+    private static let openRelease = (next: nextBuild, get: releaseOpen)
+    private static let noRelease = (next: #"{"ok":true,"step":"nothing","warnings":[]}"#, get: releaseNone)
+
+    /// One stub for both scripts: `next` answers the agile step, `get` the release name.
+    private func scripts(_ answers: (next: String, get: String), exit code: Int = 0) throws -> CadenceLocator.Scripts {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let path = dir.appendingPathComponent("a.sh").path
-        try "echo '\(output)'; exit \(code)".write(toFile: path, atomically: true, encoding: .utf8)
+        try "case \"$1\" in step) echo '\(answers.next)';; get) echo '\(answers.get)';; esac; exit \(code)"
+            .write(toFile: path, atomically: true, encoding: .utf8)
         return CadenceLocator.Scripts(node: "/bin/sh", planning: path, config: path, agile: path)
     }
 
     @Test func aReleaseBoardHoldsThePanelDataAndTheSeldonChip() throws {
-        let board = WorkflowStore.agileBoard(
-            try scripts(#"{"ok":true,"release":"Alpha","next":{"id":"E-01","name":"First","step":"refine"}}"#), project: "/tmp")
-        #expect(board.milestone == "Alpha")
+        let board = WorkflowStore.agileBoard(try scripts(Self.openRelease), project: "/tmp")
+        #expect(board.milestone == "release/v1.2")
         #expect(board.rows.isEmpty && board.chips.map(\.label) == ["seldon"] && board.status == nil && board.audit == nil && board.health == nil)
         guard case .success(let agile)? = board.agile else { Issue.record("no agile result"); return }
-        #expect(agile.release == "Alpha")
+        #expect(agile.release == "release/v1.2" && agile.step == "build" && agile.sprint == 2)
     }
 
     @Test func noReleaseGivesTheDefaultMilestone() throws {
-        let board = WorkflowStore.agileBoard(try scripts(#"{"ok":true,"release":null,"next":null}"#), project: "/tmp")
+        let board = WorkflowStore.agileBoard(try scripts(Self.noRelease), project: "/tmp")
         #expect(board.milestone == "Agile project")
         guard case .success(let agile)? = board.agile else { Issue.record("no agile result"); return }
         #expect(agile.release == nil)
@@ -32,7 +39,7 @@ struct WorkflowAgileBoardTests {
 
     @Test func aFailedRunStaysInsideTheBoard() throws {
         let board = WorkflowStore.agileBoard(
-            try scripts(#"{"ok":false,"reason":"release-damaged"}"#, exit: 1), project: "/tmp")
+            try scripts((next: #"{"ok":false,"reason":"release-damaged"}"#, get: Self.releaseNone), exit: 1), project: "/tmp")
         guard case .failure(let failure)? = board.agile else { Issue.record("expected failure"); return }
         #expect(failure.reason.contains("release-damaged"))
         #expect(board.milestone == "Agile project")
@@ -50,8 +57,7 @@ struct WorkflowAgileBoardTests {
     }
 
     @Test func agileAndOldBoardsBothDraw() throws {
-        let agile = WorkflowStore.agileBoard(
-            try scripts(#"{"ok":true,"release":"Alpha","next":{"id":"E-01","name":"First","step":"refine"}}"#), project: "/tmp")
+        let agile = WorkflowStore.agileBoard(try scripts(Self.openRelease), project: "/tmp")
         for dark in [false, true] {
             #expect(try snap(WorkflowBoardView(board: agile, failure: nil), dark: dark).pixelsWide > 0)
             #expect(try snap(WorkflowBoardView(board: WorkflowBoardFixture.board, failure: nil,
@@ -64,7 +70,7 @@ struct WorkflowAgileBoardTests {
     }
 
     @Test func aStoreFedAnAgileBoardHasAPanel() async throws {
-        let board = WorkflowStore.agileBoard(try scripts(#"{"ok":true,"release":null,"next":null}"#), project: "/tmp")
+        let board = WorkflowStore.agileBoard(try scripts(Self.noRelease), project: "/tmp")
         let store = WorkflowStore(
             source: { _ in .success(board) }, liveness: { _ in nil },
             routing: StageRouting(defaults: UserDefaults(suiteName: "WorkflowAgileBoardTests.\(UUID().uuidString)")!),

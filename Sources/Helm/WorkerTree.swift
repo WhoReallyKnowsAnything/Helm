@@ -65,7 +65,7 @@ struct WorkerTree: Equatable {
                     status = .running
                 }
                 // A turn that ended (its `result` is the last turn event) means the worker waits for the user (D-02).
-                if status == .running, log[row.agentId]?.fold.turnInProgress == false {
+                if status == .running, log[row.agentId]?.fold.waitsForUser == true {
                     status = .waiting
                 }
                 return WorkerTreeNode(key: row.agentId, kind: .worker, title: row.agentId, taskTitle: row.taskTitle, status: status)

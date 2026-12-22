@@ -31,10 +31,9 @@ private final class Gate: @unchecked Sendable {
         #expect(store.board == nil)
     }
 
-    @Test func chipsPublishAndASuggestFailureKeepsTheOthers() async {
+    @Test func chipsPublishOnTheBoard() async {
         let rows = [WorkflowBoard.Row(n: "2", name: "a", display: .stage(.verify))]
-        let chips = CadenceChips.make(rows: rows, next: nil, drift: 0, suggest: [.init(subject: "s", evidence: "e")],
-                                      decisions: [:], reviewerModel: nil, reviewerEffort: nil)
+        let chips = CadenceChips.make(rows: rows, next: nil, drift: 0, decisions: [:], reviewerModel: nil, reviewerEffort: nil)
         let shown: WorkflowBoard = {
             var copy = WorkflowBoard(milestone: "m", rows: rows)
             copy.chips = chips
@@ -43,19 +42,8 @@ private final class Gate: @unchecked Sendable {
         let store = WorkflowStore(source: { _ in .success(shown) })
         store.point(at: "/p")
         await settle { store.board != nil }
-        #expect(store.board?.chips.map(\.skill) == ["/cadence:cad-coverage", "/cadence:cad-minimalism-review", "/cadence:cad-suggest"])
+        #expect(store.board?.chips.map(\.skill) == ["/cadence:cad-coverage", "/cadence:cad-minimalism-review"])
         #expect(store.board?.chips[1].innerRole == "cad-reviewer: unknown / unknown")
-        let failed: WorkflowBoard = {
-            var copy = shown
-            copy.chips = Array(chips.dropLast())
-            copy.suggestReason = "Cadence suggest timed out after 20 seconds."
-            return copy
-        }()
-        let second = WorkflowStore(source: { _ in .success(failed) })
-        second.point(at: "/p")
-        await settle { second.board != nil }
-        #expect(second.board?.chips.count == 2)
-        #expect(second.board?.suggestReason?.contains("timed out") == true)
     }
 
     @Test func decisionCountsReadContextAndSkipUnreadable() throws {
@@ -374,24 +362,6 @@ private final class Probe: @unchecked Sendable {
                                      createdAt: "2026-11-11 08:00:00")])
         await heldStore.pressChip(.init(skill: "/cadence:cad-spike", phase: nil, argument: "Another?", rule: "r"))
         #expect(heldProbe.lines.isEmpty && heldStore.message?.contains("cad-spike") == true)
-    }
-
-    @Test func pricedPairSendsTheConfigLineAndRefusesWhenHeldOrBad() async {
-        let probe = Probe()
-        let store = store(chipBoard([]), probe)
-        await start(store)
-        await store.pressConfigPair(action: "workflow.max_plan_tasks", proposed: "7")
-        #expect(probe.lines == ["Cadence stage: skill=/cadence:cad-config arg=workflow.max_plan_tasks=7 model=sonnet effort=none"])
-        await store.pressConfigPair(action: "--global", proposed: "7")
-        #expect(probe.lines.count == 1 && store.message?.contains("--global") == true)
-
-        let heldProbe = Probe()
-        let heldStore = self.store(chipBoard([]), heldProbe)
-        await start(heldStore)
-        heldStore.setRows([WorkerRow(agentId: "cad-config", status: "running", taskTitle: nil, lastEvent: nil,
-                                     createdAt: "2026-11-11 08:00:00")])
-        await heldStore.pressConfigPair(action: "workflow.max_plan_tasks", proposed: "7")
-        #expect(heldProbe.lines.isEmpty && heldStore.message?.contains("cad-config") == true)
     }
 
     @Test func heldChipLabelAndNoLiveWindowDeliverNothing() async {

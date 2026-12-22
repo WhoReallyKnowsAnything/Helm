@@ -1,0 +1,189 @@
+{
+  "schema": 1,
+  "kind": "helm",
+  "createdAt": "2026-12-17T19:37:20Z",
+  "expectedFix": "Removing restatements, drift and incident text from the orchestrator prompt and the worker prompt, and writing the orchestrator-name sentence once, keeps every boundary rule in place, makes the covered files smaller, and leaves Opus, Sonnet and Ergo bench scores at or above the baseline commit's. The rules text a worker receives is byte-identical, so the one-source edit changes no worker input. The orchestrator-prompt edits and the worker protocol-rule edits (peer messages, dependencies, verify stage, finishing) are not covered by bench tasks.",
+  "promptHash": "f987abcbdec4ff4c8d9f799aa87832f4ef856718bd142f04b369168b0fb96f01",
+  "parts": [
+    {
+      "name": "orchestrator-prompt",
+      "files": [
+        "orchestration/prompts/task-drafting-mode.md"
+      ],
+      "sha256": "63525fa22e11bd96059372fb464106537f5b0d89ef16ebe4d60b795bf5091f8b"
+    },
+    {
+      "name": "worker-prompt",
+      "files": [
+        "orchestration/prompts/worker-dependency-awareness.md"
+      ],
+      "sha256": "eaabfca1a98bb6574fac1a64c23fd999604fb610c3926d5c1c5eaae2f87f58fc"
+    },
+    {
+      "name": "dispatch-text",
+      "files": [
+        "orchestration/lib/dispatch-task.sh"
+      ],
+      "sha256": "80344d85c8aacdcc64eba67a79cf96e678e965882fabebf89bd5e8c67d55702f"
+    },
+    {
+      "name": "worker-rules-text",
+      "files": [
+        "orchestration/lib/worker-rules.sh"
+      ],
+      "sha256": "6aeaf639d68a2a3140433b0d0ed9a610254594782a62fc97b8c158cb14d627d4"
+    }
+  ],
+  "outcomes": [
+    {
+      "recordedAt": "2026-12-18T15:47:39Z",
+      "model": "opus",
+      "tasks": [
+        "concurrency",
+        "docstring",
+        "off-by-one",
+        "parser",
+        "refactor",
+        "two-file-bug"
+      ],
+      "baseFile": "outcome-1-base.json",
+      "changeFile": "outcome-1-change.json",
+      "base": {
+        "passed": 45,
+        "total": 45,
+        "costUsd": 6.488642
+      },
+      "change": {
+        "passed": 44,
+        "total": 45,
+        "costUsd": 5.339884
+      },
+      "scoreDeltaPp": -2.22,
+      "costDeltaUsd": -1.1488
+    },
+    {
+      "recordedAt": "2026-12-18T15:47:40Z",
+      "model": "sonnet",
+      "tasks": [
+        "concurrency",
+        "docstring",
+        "off-by-one",
+        "parser",
+        "refactor",
+        "two-file-bug"
+      ],
+      "baseFile": "outcome-2-base.json",
+      "changeFile": "outcome-2-change.json",
+      "base": {
+        "passed": 44,
+        "total": 45,
+        "costUsd": 2.3796315
+      },
+      "change": {
+        "passed": 44,
+        "total": 45,
+        "costUsd": 2.3851337
+      },
+      "scoreDeltaPp": 0,
+      "costDeltaUsd": 0.0055
+    },
+    {
+      "recordedAt": "2026-12-18T15:47:40Z",
+      "model": "ergo",
+      "tasks": [
+        "concurrency",
+        "docstring",
+        "off-by-one",
+        "parser",
+        "refactor",
+        "two-file-bug"
+      ],
+      "baseFile": "outcome-3-base.json",
+      "changeFile": "outcome-3-change.json",
+      "base": {
+        "passed": 44,
+        "total": 45,
+        "costUsd": 6.118376
+      },
+      "change": {
+        "passed": 44,
+        "total": 45,
+        "costUsd": 4.684087
+      },
+      "scoreDeltaPp": 0,
+      "costDeltaUsd": -1.4343
+    },
+    {
+      "recordedAt": "2026-12-19T18:14:49Z",
+      "model": "opus",
+      "tasks": [
+        "concurrency",
+        "docstring",
+        "off-by-one",
+        "parser",
+        "refactor",
+        "two-file-bug"
+      ],
+      "baseFile": "outcome-4-base.json",
+      "changeFile": "outcome-4-change.json",
+      "base": {
+        "passed": 45,
+        "total": 45,
+        "costUsd": 5.8536274
+      },
+      "change": {
+        "passed": 45,
+        "total": 45,
+        "costUsd": 5.5871474
+      },
+      "scoreDeltaPp": 0,
+      "costDeltaUsd": -0.2665
+    },
+    {
+      "recordedAt": "2026-12-20T20:47:03Z",
+      "model": "opus",
+      "tasks": [
+        "concurrency",
+        "docstring",
+        "off-by-one",
+        "parser",
+        "refactor",
+        "two-file-bug"
+      ],
+      "baseFile": "outcome-5-base.json",
+      "changeFile": "outcome-5-change.json",
+      "base": {
+        "passed": 44,
+        "total": 45,
+        "costUsd": 6.2151822
+      },
+      "change": {
+        "passed": 45,
+        "total": 45,
+        "costUsd": 5.519981
+      },
+      "scoreDeltaPp": 2.22,
+      "costDeltaUsd": -0.6952
+    }
+  ],
+  "regressions": [
+    {
+      "recordedAt": "2026-12-18T15:47:39Z",
+      "outcome": 1,
+      "model": "opus",
+      "scoreDeltaPp": -2.22,
+      "costDeltaUsd": -1.1488,
+      "scoreLower": true,
+      "costHigher": false
+    },
+    {
+      "recordedAt": "2026-12-18T15:47:40Z",
+      "outcome": 2,
+      "model": "sonnet",
+      "scoreDeltaPp": 0,
+      "costDeltaUsd": 0.0055,
+      "scoreLower": false,
+      "costHigher": true
+    }
+  ]
+}

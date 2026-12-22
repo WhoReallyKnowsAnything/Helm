@@ -54,16 +54,19 @@ struct KitNodeCard: View {
 
 /// The bordered shell of a hold card: the command, a state line, the decision buttons and an outcome line.
 /// The caller fills the command and decision slots, so the command text logic stays with the screen.
-/// The border is the waiting colour, because a hold card waits on the person.
+/// The border is the waiting colour unless the caller sets one: a hold card waits on the person, a card that waits on no one says so.
 struct KitHoldCard<Command: View, Decision: View>: View {
     var stateLine: String?
     var outcome: String?
+    var border: Color
     let command: Command
     let decision: Decision
 
-    init(stateLine: String? = nil, outcome: String? = nil, @ViewBuilder command: () -> Command, @ViewBuilder decision: () -> Decision) {
+    init(stateLine: String? = nil, outcome: String? = nil, border: Color = Ink.waiting,
+         @ViewBuilder command: () -> Command, @ViewBuilder decision: () -> Decision) {
         self.stateLine = stateLine
         self.outcome = outcome
+        self.border = border
         self.command = command()
         self.decision = decision()
     }
@@ -84,7 +87,7 @@ struct KitHoldCard<Command: View, Decision: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Space.sm)
         .background(Ink.panel, in: shape)
-        .overlay(shape.strokeBorder(Ink.waiting, lineWidth: Metric.hairline))
+        .overlay(shape.strokeBorder(border, lineWidth: Metric.hairline))
         .accessibilityElement(children: .contain)
     }
 }

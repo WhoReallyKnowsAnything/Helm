@@ -14,6 +14,7 @@
 # No tmux and no pane code, ever: the channel is files only.
 
 source "$(dirname "${BASH_SOURCE[0]}")/session-state.sh" 2>/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/failure-log.sh" 2>/dev/null
 
 # The hold directory's name; the gate denies commands that contain it (D-06).
 GATE_HOLD_DIRNAME="gate-holds"
@@ -141,12 +142,33 @@ gate_hold_cleanup() {
     rm -f "$1/$2.decision" "$1/$2.notified" "$1/$2.pending"
 }
 
-# gate_hold_run dir id label op_hash cwd tool_name op_text deadline_secs
+# _gate_hold_log_failure dir label tool_name op_text outcome
+# Phase 7, D-08: one failure-log line for a hold the human denied or that reached
+# its deadline; any other outcome, and the cap hold (tool name "cap", a stop and not
+# a denied call), add nothing. dir is <root>/.claude/gate-holds. Always returns 0.
+_gate_hold_log_failure() {
+    local detail
+    declare -f failure_log_append >/dev/null 2>&1 || return 0
+    [[ "$3" == cap ]] && return 0
+    case "$5" in
+        deny) detail="Helm user denied held $3 call" ;;
+        deadline) detail="hold reached its deadline with no answer for held $3 call" ;;
+        *) return 0 ;;
+    esac
+    failure_log_append "$(dirname "$(dirname "$1")")" "gate denial" "$detail" "" "$2" gate "$3: $4"
+    return 0
+}
+
+# gate_hold_run dir id label op_hash cwd tool_name op_text deadline_secs [release_fn]
 # The wait half of a hold, shared by every hook that holds a worker's call. It
 # runs in the CALLER's shell, never a subshell: the traps below must belong to
 # the hook process, and $$ in the pending record must be the hook's PID.
-# Sets GATE_HOLD_OUTCOME to allow, deny or deadline and returns 0. Returns 1 when
-# the pending record could not be written; the caller decides what that ends in.
+# Sets GATE_HOLD_OUTCOME to allow, deny, deadline or released and returns 0.
+# Returns 1 when the pending record could not be written; the caller decides what
+# that ends in. The optional ninth argument names a shell function the wait loop
+# calls about every 2 seconds (never more often); when it returns 0 the outcome is
+# `released` (the hold ended with no decision, e.g. a cap raised elsewhere). A
+# decision file always wins over it. Absent, nothing changes.
 # The caller formats the hook output. Reads no pane, sends no keystroke.
 gate_hold_run() {
     local verdict end
@@ -169,14 +191,23 @@ gate_hold_run() {
     # The caller's deadline sits below the 900 s hook registration timeout so this
     # script, not Claude Code's timeout, decides (D-03). Tests shorten it.
     end=$((SECONDS + $8))
+    local tick=0
     until verdict=$(gate_hold_decision_read "$1" "$2" "$4"); do
         if (( SECONDS >= end )); then
             GATE_HOLD_OUTCOME=deadline
+            _gate_hold_log_failure "$1" "$3" "$6" "$7" deadline
             return 0
         fi
         sleep 0.5
+        # Every 4th half-second tick; the decision is re-read first so it wins.
+        if [[ -n "${9:-}" ]] && (( ++tick % 4 == 0 )) \
+            && ! gate_hold_decision_read "$1" "$2" "$4" >/dev/null && "$9"; then
+            GATE_HOLD_OUTCOME=released
+            return 0
+        fi
     done
     GATE_HOLD_OUTCOME="$verdict"
+    _gate_hold_log_failure "$1" "$3" "$6" "$7" "$verdict"
     return 0
 }
 

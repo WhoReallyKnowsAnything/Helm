@@ -23,6 +23,7 @@ export HOME="$SCRATCH/home"
 mkdir -p "$HOME" "$SCRATCH/bin" "$SCRATCH/Helm Support"
 [ "$HOME" = "$SCRATCH/home" ] && [ -d "$SCRATCH" ] || { echo "FAIL: HOME is not the scratch folder; refusing to run"; exit 1; }
 
+export HELM_SUPPORT_DIR="$SCRATCH/Helm Support" # the folder install.sh accepts; other homes below use it too
 ORCH="$SCRATCH/Helm Support/orchestration"
 cp -R "$REPO_ROOT/orchestration" "$ORCH"
 # A copy of the real file, so a test that deletes the duplicate check edits only this one.
@@ -36,8 +37,9 @@ export PATH="$SCRATCH/bin:$PATH"
 S="$HOME/.claude/settings.json"
 W1="$HOME/.claude/hooks/git-gate-wrapper.sh"
 W2="$HOME/.claude/hooks/permission-hold-wrapper.sh"
+W3="$HOME/.claude/hooks/worker-cap-wrapper.sh"
 PL="$HOME/Library/LaunchAgents/io.github.whoreallyknowsanything.helm.blocked-sweep.plist"
-hashes() { shasum "$W1" "$W2" "$PL" 2>/dev/null; }
+hashes() { shasum "$W1" "$W2" "$W3" "$PL" 2>/dev/null; }
 
 echo "test-install"
 
@@ -67,7 +69,7 @@ bash "$INSTALL" >"$SCRATCH/run1.out" 2>&1; rc=$?
 [ "$rc" -eq 0 ] && pass "first run exits 0" || { fail "first run exit $rc: $(cat "$SCRATCH/run1.out")"; }
 
 # --- wrappers and plist ---
-for w in "$W1" "$W2"; do
+for w in "$W1" "$W2" "$W3"; do
   [ -x "$w" ] && pass "$(basename "$w") is executable" || fail "$(basename "$w") missing or not executable"
   grep -qF "$ORCH/hooks/" "$w" && pass "$(basename "$w") holds the scratch orchestration path" || fail "$(basename "$w") lacks the scratch path"
   grep -q "/Users/\|@ORCH_DIR@" "$w" && fail "$(basename "$w") holds an owner path or a token" || pass "$(basename "$w") holds no owner path or token"
@@ -82,12 +84,18 @@ bash "$INSTALL" >/dev/null 2>&1
 [ "$(hashes)" = "$H1" ] && pass "second run leaves wrappers and plist byte-identical" || fail "second run changed wrappers or plist"
 [ "$(shasum "$S")" = "$S1" ] && pass "second run leaves settings byte-identical" || fail "second run changed settings"
 LINES=$(grep -c . "$LOG")
-# Each run: bootout+bootstrap of the blocked-sweep plist, then of the cache-ping plist (44c15110).
-PING="${PL%blocked-sweep.plist}cache-ping.plist"
-{ [ "$LINES" -eq 8 ] \
-  && sed -n '1p;5p' "$LOG" | grep -q "^bootout gui/[0-9]* $PL\$" && sed -n '2p;6p' "$LOG" | grep -q "^bootstrap gui/[0-9]* $PL\$" \
-  && sed -n '3p;7p' "$LOG" | grep -q "^bootout gui/[0-9]* $PING\$" && sed -n '4p;8p' "$LOG" | grep -q "^bootstrap gui/[0-9]* $PING\$"; } \
+# Each run: bootout+bootstrap of the blocked-sweep plist and nothing else.
+{ [ "$LINES" -eq 4 ] \
+  && sed -n '1p;3p' "$LOG" | grep -q "^bootout gui/[0-9]* $PL\$" && sed -n '2p;4p' "$LOG" | grep -q "^bootstrap gui/[0-9]* $PL\$"; } \
   && pass "launchctl got bootout then bootstrap with the plist path" || fail "launchctl log wrong: $(cat "$LOG")"
+# The cache-ping job is gone (review D-08); this test names its label only to prove it is not installed.
+CPLABEL="io.github.whoreallyknowsanything.helm.cache-ping"
+CPPL="$HOME/Library/LaunchAgents/$CPLABEL.plist"
+[ ! -e "$CPPL" ] && ! grep -q "$CPLABEL" "$LOG" && pass "a fresh run installs no cache-ping plist and makes no cache-ping call" || fail "cache-ping installed or called on a fresh run"
+# The sleep job is opt-in (D-10); its opt-in and opt-out are tested in test-sleep-job.sh.
+[ ! -e "$HOME/Library/LaunchAgents/io.github.whoreallyknowsanything.helm.sleep-job.plist" ] \
+  && pass "a default run installs no sleep plist" || fail "sleep plist installed by a default run"
+grep -q 'sleep-job' "$LOG" && fail "a default run made a sleep-job launchctl call" || pass "a default run makes no sleep-job launchctl call"
 
 # --- settings content ---
 cat > "$SCRATCH/check.js" <<'EOF'
@@ -117,6 +125,23 @@ EOF
 node "$SCRATCH/check.js" "$S" "$SCRATCH/settings.orig.json" "$ORCH" 2>"$SCRATCH/check.err" \
   && pass "unrelated entries equal, each managed event has 1 entry on the scratch root, old root moved" \
   || fail "settings check: $(cat "$SCRATCH/check.err")"
+# worker-cap: its own wrapper entry on PreToolUse and UserPromptSubmit, timeout 900, no onFailure key;
+# the other managed counts above are unchanged and still checked, and the first PreToolUse group is byte for byte.
+cat > "$SCRATCH/capcheck.js" <<'EOF'
+const fs = require("fs"), assert = require("assert");
+const s = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+for (const ev of ["PreToolUse", "UserPromptSubmit"]) {
+  const hs = (s.hooks[ev] || []).flatMap((g) => g.hooks).filter((h) => h.command.includes("worker-cap-wrapper.sh"));
+  assert.strictEqual(hs.length, 1, ev);
+  assert.strictEqual(hs[0].timeout, 900, ev);
+  assert.ok(!("onFailure" in hs[0]), ev + " has onFailure");
+  assert.ok((s.hooks[ev] || []).some((g) => g.matcher === undefined && g.hooks.length === 1 && g.hooks[0].command.includes("worker-cap-wrapper.sh")), ev + " not its own entry");
+}
+for (const ev of ["PostToolUse", "SessionStart", "Stop"]) assert.ok(!JSON.stringify(s.hooks[ev]).includes("worker-cap"), ev);
+EOF
+node "$SCRATCH/capcheck.js" "$S" 2>"$SCRATCH/capcheck.err" \
+  && pass "worker-cap: one wrapper entry on PreToolUse and on UserPromptSubmit, timeout 900, no onFailure key" \
+  || fail "worker-cap registration: $(cat "$SCRATCH/capcheck.err")"
 [ -f "$S.bak-before-install" ] && cmp -s "$S.bak-before-install" "$SCRATCH/settings.orig.json" && pass "backup holds the original file" || fail "backup missing or wrong"
 
 # --- registered command strings run with a space in the root ---
@@ -138,6 +163,30 @@ bash "$INSTALL" >/dev/null 2>&1
 : > "$LOG"
 bash "$INSTALL" >/dev/null 2>&1
 grep -q "claude-multi-session-orchestrator" "$LOG" && fail "migration not silent when the old label is absent" || pass "no old-label calls when the old label is absent"
+
+# --- leftover cache-ping job: booted out and removed once, never bootstrapped ---
+: > "$LOG"
+echo leftover > "$CPPL"
+bash "$INSTALL" >/dev/null 2>&1
+{ [ ! -e "$CPPL" ] && grep -q "^bootout gui/[0-9]*/$CPLABEL\$" "$LOG" && ! grep -q "^bootstrap .*$CPLABEL" "$LOG"; } \
+  && pass "leftover cache-ping plist booted out and removed, not bootstrapped" || fail "cache-ping removal wrong: $(cat "$LOG")"
+
+# --- only the App Support copy may install ---
+RH="$SCRATCH/refuse"; mkdir -p "$RH/.claude"
+cp -R "$REPO_ROOT/orchestration" "$SCRATCH/elsewhere"
+echo '{"model":"untouched"}' > "$RH/.claude/settings.json"
+RS=$(shasum "$RH/.claude/settings.json")
+env -u HELM_SUPPORT_DIR HOME="$RH" bash "$SCRATCH/elsewhere/install.sh" >"$SCRATCH/refuse.out" 2>&1; rc=$?
+{ [ "$rc" -ne 0 ] && [ "$(shasum "$RH/.claude/settings.json")" = "$RS" ] && [ ! -e "$RH/.claude/hooks" ] && [ ! -e "$RH/Library" ] \
+  && grep -qF "$SCRATCH/elsewhere" "$SCRATCH/refuse.out"; } \
+  && pass "install.sh from another folder: exit $rc, nothing written, settings unchanged" || fail "install.sh ran from another folder (exit $rc): $(cat "$SCRATCH/refuse.out")"
+
+AH="$SCRATCH/appsupport"; AO="$AH/Library/Application Support/Helm/orchestration"; mkdir -p "$AH/.claude" "$(dirname "$AO")"
+cp -R "$REPO_ROOT/orchestration" "$AO"
+env -u HELM_SUPPORT_DIR HOME="$AH" bash "$AO/install.sh" >"$SCRATCH/as.out" 2>&1; rc=$?
+{ [ "$rc" -eq 0 ] && grep -qF "$AO/hooks/" "$AH/.claude/hooks/git-gate-wrapper.sh" && grep -qF "$AO/hooks/" "$AH/.claude/hooks/permission-hold-wrapper.sh" \
+  && grep -qF "$AO/lib/dispatch-task.sh" "$AH/Library/LaunchAgents/io.github.whoreallyknowsanything.helm.blocked-sweep.plist"; } \
+  && pass "App Support copy with no override installs, wrappers and plist hold its path" || fail "App Support run (exit $rc): $(cat "$SCRATCH/as.out")"
 
 # --- malformed settings ---
 echo '{ not json' > "$S"
@@ -215,6 +264,25 @@ for c in 'git push origin main' 'gh pr create --title x'; do
   case "$O" in *'"allow"'*) fail "gate wrapper: '$c' got allow";; *'"permissionDecision":"ask"'*) pass "gate wrapper: '$c' gets ask";; *) fail "gate wrapper: '$c' got [$O]";; esac
 done
 
+# --- the worker-cap wrapper: missing script denies a worker's call, passes everyone else; present passes through ---
+CW_HOOK="$ORCH/hooks/worker-cap.sh"; CW_SAVE="$SCRATCH/worker-cap.sh.saved"
+CWW="$FH/.claude/hooks/worker-cap-wrapper.sh"
+CWP() { # event cwd
+  node -e 'process.stdout.write(JSON.stringify({session_id:"s",cwd:process.argv[2],hook_event_name:process.argv[1],tool_name:"Bash",tool_input:{command:"ls"}}))' "$1" "$2" | HOME="$FH" PATH="/usr/bin:/bin" bash "$CWW" 2>/dev/null
+}
+mv "$CW_HOOK" "$CW_SAVE"
+O=$(CWP PreToolUse /x/.claude/worktrees/w); R=$?
+{ [ "$R" = 0 ] && printf '%s' "$O" | jq -e '.hookSpecificOutput.hookEventName == "PreToolUse" and .hookSpecificOutput.permissionDecision == "deny" and (.hookSpecificOutput.permissionDecisionReason | contains("worker-cap.sh"))' >/dev/null; } \
+  && pass "worker-cap wrapper: script missing, a worktree PreToolUse is denied naming the script (no node on PATH)" || fail "worker-cap wrapper PreToolUse: [$O]"
+O=$(CWP UserPromptSubmit /x/.claude/worktrees/w)
+printf '%s' "$O" | jq -e '.decision == "block" and (.reason | contains("worker-cap.sh"))' >/dev/null \
+  && pass "worker-cap wrapper: script missing, a worktree UserPromptSubmit is blocked naming the script" || fail "worker-cap wrapper UserPromptSubmit: [$O]"
+O=$(CWP PreToolUse /tmp/elsewhere); R=$?
+{ [ -z "$O" ] && [ "$R" = 0 ]; } && pass "worker-cap wrapper: script missing, any other cwd prints nothing and exits 0" || fail "worker-cap wrapper other cwd: [$O]"
+printf '#!/bin/bash\ncat\nprintf STUB-RAN\n' > "$CW_HOOK"; chmod 755 "$CW_HOOK"
+O=$(CWP PreToolUse /x/.claude/worktrees/w)
+case "$O" in *'"cwd":"/x/.claude/worktrees/w"'*STUB-RAN) pass "worker-cap wrapper: script present, payload and output pass through untouched" ;; *) fail "worker-cap wrapper pass-through: [$O]" ;; esac
+mv -f "$CW_SAVE" "$CW_HOOK"
 
 echo "passed=$PASS_COUNT failed=$FAIL_COUNT"
 [ "$FAIL_COUNT" -eq 0 ]

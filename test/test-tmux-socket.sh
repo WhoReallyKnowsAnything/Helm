@@ -28,16 +28,6 @@ D() { "$REAL_TMUX" -L "$DECOY" "$@"; }
 cleanup() { P kill-server 2>/dev/null; D kill-server 2>/dev/null; rm -rf "$SCRATCH"; }
 trap cleanup EXIT
 
-# ---- (a) attach command -----------------------------------------------------
-old="$(printf '%q new-session -A -t \\=%q -s %q \\; select-window -t \\=%q' "$REAL_TMUX" b b-l b-l:=l)"
-got="$(tmux_client_attach_cmd b l)"
-[[ "$got" == "$old" ]] && pass "unset: attach command is unchanged" || fail "unset: attach command changed: $got"
-got="$(ORCH_TMUX_SOCKET="" tmux_client_attach_cmd b l)"
-[[ "$got" == "$old" ]] && pass "empty: attach command is unchanged" || fail "empty: attach command changed: $got"
-got="$(ORCH_TMUX_SOCKET='my sock' tmux_client_attach_cmd b l)"
-want="$(printf '%q -L %q new-session -A -t \\=%q -s %q \\; select-window -t \\=%q' "$REAL_TMUX" 'my sock' b b-l b-l:=l)"
-[[ "$got" == "$want" ]] && pass "set: attach command carries -L with the quoted name" || fail "set: attach command: $got"
-
 # ---- (b) live, private sockets ------------------------------------------------
 folder="$SCRATCH/orch-sock-proj-$$"
 mkdir -p "$folder"

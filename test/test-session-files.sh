@@ -197,17 +197,17 @@ else
     fail "--kill ../x: rc=$RC"
 fi
 
-# --- Task 7: --attach is refused; no tab, no tmux call, no worker ---
+# --- Task 7: --attach is an unknown flag: the generic Usage refusal, no tmux call, no worker ---
 LOGD=$(mktemp -d); LOGBIN=$(mktemp -d)
 for c in osascript tmux; do printf '#!/bin/bash\necho "$0 $*" >> "%s/calls"\nexit 0\n' "$LOGD" > "$LOGBIN/$c"; chmod +x "$LOGBIN/$c"; done
 BR_BEFORE=$(git -C "$TMP_MAIN" branch --list | sort)
 ROWS_BEFORE=$(sqlite3 "$DB" "SELECT group_concat(agent_id) FROM (SELECT agent_id FROM sessions ORDER BY agent_id)")
 ERR=$(cd "$TMP_MAIN" && PATH="$LOGBIN:$PATH" "$DISPATCH" --attach alpha 2>&1 >/dev/null); RC=$?
 ATTACH_ROWS=$(sqlite3 "$DB" "SELECT group_concat(agent_id) FROM (SELECT agent_id FROM sessions ORDER BY agent_id)")
-if [ $RC -ne 0 ] && [ ! -s "$LOGD/calls" ] && [ "$ATTACH_ROWS" = "$ROWS_BEFORE" ] \
+if [ $RC -eq 1 ] && [ "$ERR" = "Usage: dispatch-task.sh _label" ] && [ ! -s "$LOGD/calls" ] && [ "$ATTACH_ROWS" = "$ROWS_BEFORE" ] \
    && [ "$BR_BEFORE" = "$(git -C "$TMP_MAIN" branch --list | sort)" ] \
    && ! git -C "$TMP_MAIN" branch --list 'session/attach*' | grep -q .; then
-    pass "--attach alpha exits non-zero, calls neither osascript nor tmux, starts no worker"
+    pass "--attach alpha exits 1 with the generic Usage line, calls neither osascript nor tmux, starts no worker"
 else
     fail "--attach alpha: rc=$RC calls=$(cat "$LOGD/calls" 2>/dev/null) rows=$ATTACH_ROWS err=$ERR"
 fi

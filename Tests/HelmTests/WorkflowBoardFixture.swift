@@ -20,7 +20,7 @@ enum WorkflowBoardFixture {
                     rule: "board rule: phase 2 is in verify", innerRole: "cad-reviewer: sonnet / medium"),
         CadenceChip(skill: "/cadence:cad-decision-review", phase: "3", argument: ".planning/phases/3/CONTEXT.md",
                     rule: "board rule: phase 3 has decisions"),
-        CadenceChip(skill: "/cadence:cad-suggest", phase: nil, argument: nil, rule: "suggest: 2 ideas"),
+        CadenceChip(skill: "/cadence:cad-map", phase: nil, argument: nil, rule: "board rule: planning.code_map is on"),
     ]
 
     static let status = CadenceStatus(

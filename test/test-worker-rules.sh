@@ -28,8 +28,26 @@ ok "each source appears once" '[[ "$(grep -c "^imported rule$" "$f1")" == 1 ]]'
 ok "rules sorted by path" '[[ "${txt%%a rule*}" != *"b rule"* ]]'
 sum1="$(cksum < "$f1")"; f2="$(worker_rules_file "$T/proj" dashboard-x)"
 ok "second build gives the same bytes" '[[ "$(cksum < "$f2")" == "$sum1" ]]'
-ok "no temp file left behind" '[[ "$(ls "$T/proj/.claude" | wc -l | tr -d " ")" == 1 ]]'
+ok "no temp file left behind" '[[ "$(ls "$T/proj/.claude" | grep -v -E "^worker-(rules|memory-index)\.md$" | wc -l | tr -d " ")" == 0 ]]'
 ok "unwritable project dir fails (old launch path)" '! worker_rules_file "$T/proj/CLAUDE.md/x" x 2>/dev/null'
+
+# Memory index snapshot: a MEMORY.md edit must not change the rules bytes inside the window
+# (each changed byte makes the prompt cache write the whole system prompt again).
+snap="$T/proj/.claude/worker-memory-index.md"
+mem_f="$HOME/.claude/projects/$slug/memory/MEMORY.md"
+ok "memory index snapshot is written" '[[ -s "$snap" ]] && grep -q "memory line" "$snap"'
+printf -- '- later memory line\n' >> "$mem_f"
+f3="$(worker_rules_file "$T/proj" dashboard-x)"
+ok "MEMORY.md edit inside the window keeps the same bytes" '[[ "$(cksum < "$f3")" == "$sum1" ]]'
+ok "the new memory line is not in the rules yet" '! grep -q "later memory line" "$f3"'
+touch -t 200001010000 "$snap"
+f4="$(worker_rules_file "$T/proj" dashboard-x)"
+ok "an aged snapshot is refreshed from MEMORY.md" 'grep -q "later memory line" "$f4"'
+printf -- '- third memory line\n' >> "$mem_f"
+touch -t 200001010000 "$snap"
+WORKER_MEMORY_INDEX_MIN=0 worker_rules_file "$T/proj" dashboard-x >/dev/null
+ok "the window length is WORKER_MEMORY_INDEX_MIN" 'grep -q "third memory line" "$f4"'
+ok "no temp file left by the snapshot" '[[ -z "$(ls "$T/proj/.claude" | grep -v -E "^worker-(rules|memory-index)\.md$")" ]]'
 
 # Launch order: dispatch builds the command before the worktree exists, so the
 # builder must find the project root without git -C "$session_dir".
@@ -40,8 +58,17 @@ tmux_headless_cmd() { printf '%s' "claude_cmd=$3"; }
 cmd="$(PROJECT_ROOT="$T/proj" _build_launch_cmd lbl "$T/no-such-worktree" haiku "" "$T/in" "$T/out" "" dashboard-x 2>"$T/err")"
 ok "missing worktree: launch has DISABLE_CLAUDE_MDS" '[[ "$cmd" == *CLAUDE_CODE_DISABLE_CLAUDE_MDS=1* ]]'
 ok "missing worktree: launch reads the rules file" '[[ "$cmd" == *"worker-rules.md"* ]]'
+# Two labels on one model: the launch command differs only by the label, and the rules file it reads is the same bytes.
+cmdA="$(PROJECT_ROOT="$T/proj" _build_launch_cmd label-aaa "$T/no-such-worktree" sonnet "" "$T/in" "$T/out" "" dashboard-x 2>/dev/null)"
+sumA="$(cksum < "$T/proj/.claude/worker-rules.md")"
+printf -- '- edit between launches\n' >> "$mem_f"
+cmdB="$(PROJECT_ROOT="$T/proj" _build_launch_cmd label-bbb "$T/no-such-worktree" sonnet "" "$T/in" "$T/out" "" dashboard-x 2>/dev/null)"
+ok "two labels, same model: same launch command bar the label" '[[ "${cmdA//label-aaa/L}" == "${cmdB//label-bbb/L}" ]]'
+ok "two labels, same model: same rules bytes despite a MEMORY.md edit" '[[ "$(cksum < "$T/proj/.claude/worker-rules.md")" == "$sumA" ]]'
 cmd2="$(PROJECT_ROOT="$T/proj/CLAUDE.md/x" _build_launch_cmd lbl "$T/no-such-worktree" haiku "" "$T/in" "$T/out" "" dashboard-x 2>"$T/err")"
 ok "failed rules build: old launch" '[[ "$cmd2" != *CLAUDE_CODE_DISABLE_CLAUDE_MDS* ]]'
 ok "failed rules build: one stderr line" '[[ "$(wc -l < "$T/err" | tr -d " ")" == 1 ]]'
+ok "failed rules build: old launch still names the orchestrator" '[[ "$cmd2" == *"Your orchestrator session name in the peer roster is: dashboard-x. Use exactly"* ]]'
+ok "orchestrator-name sentence is written once under orchestration/" '[[ "$(grep -rF "Your orchestrator session name in the peer roster" "$ROOT/orchestration" | wc -l | tr -d " ")" == 1 ]]'
 
 echo "Results: $pass passed, $fail failed"; [[ $fail -eq 0 ]]

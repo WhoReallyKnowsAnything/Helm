@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template: install.sh replaces @ORCH_DIR@ (the orchestration folder) and @HOME@ (the home folder), XML-escaped. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>io.github.whoreallyknowsanything.helm.sleep-job</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>-c</string>
+        <string>timeout 1200 /bin/bash "$1"; rc=$?; if [ "$rc" -eq 124 ]; then echo "sleep-job timed out after 1200 s -- reads under a TCC-protected folder hang when /bin/bash lacks Full Disk Access; see docs/orchestrator/approval-relay-setup.md" &gt;&amp;2; fi; exit "$rc"</string>
+        <string>_</string>
+        <string>@ORCH_DIR@/lib/sleep-job.sh</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>@HOME@/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
+    <key>WorkingDirectory</key>
+    <string>/tmp</string>
+    <key>StartInterval</key>
+    <integer>3600</integer>
+    <key>StandardOutPath</key>
+    <string>@HOME@/.claude/logs/sleep-job-launchd.log</string>
+    <key>StandardErrorPath</key>
+    <string>@HOME@/.claude/logs/sleep-job-launchd.log</string>
+    <key>RunAtLoad</key>
+    <false/>
+</dict>
+</plist>

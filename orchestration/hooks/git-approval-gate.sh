@@ -62,9 +62,9 @@ json_field() {
   " "$1" 2>/dev/null
 }
 
-# live_worker_agent lives in session-state.sh (shared with worker-relay.sh). Both
-# call sites below sit behind a GATE_LIB_OK check, so a failed library load never
-# reaches an undefined function.
+# find_live_worker lives in session-state.sh (shared with permission-hold.sh and
+# worker-relay.sh). Both call sites below sit behind a GATE_LIB_OK check, so a
+# failed library load never reaches an undefined function.
 
 # Deny a live worker's command that names the hold directory: a worker could
 # otherwise approve its own git op with a parallel tool call that writes the
@@ -75,7 +75,7 @@ json_field() {
 # Best-effort and knowingly dodgeable ($IFS, variable indirection); it does not
 # cover file tools such as ctx_patch. Do not add parsing to chase those.
 if [[ -n "$GATE_LIB_OK" && "$CMD" == *"$GATE_HOLD_DIRNAME"* ]] \
-    && live_worker_agent "$(json_field cwd)" include-done >/dev/null; then
+    && find_live_worker "$(json_field cwd)" include-done; then
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"This command names the approval decision directory (%s). Workers may not read or write approval decisions."}}' "$GATE_HOLD_DIRNAME"
   exit 0
 fi
@@ -100,38 +100,6 @@ GIT_OP=$(git_write_op)
 # `gh pr create` waits for approval.
 GH_PR_OP=$(echo "$CMD" | grep -oE '\bgh\b[^;|&]*\bpr[[:space:]]+(create|merge)\b' | grep -oE '(create|merge)$' | head -1)
 if [[ "$GIT_OP" != push && -z "$GH_PR_OP" ]]; then
-  exit 0
-fi
-
-# cadence_guard_covers_pr: Cadence >= 4.5 in a Cadence project (.planning/ in the
-# cwd or an ancestor). Its git-guard asks on `gh pr create` regardless of
-# git.guard_bypass (Cadence v4.5.0 CHANGELOG), and a worker's ask already becomes a
-# Helm hold card, so holding here too would be a double approval. Any failure or
-# unreadable version returns false: keep holding. git-guard is registered on the
-# Bash matcher only, so any other tool_name (ctx_shell) or a missing one is not
-# covered: keep holding.
-cadence_guard_covers_pr() {
-  local dir parent ver
-  [[ "$(json_field tool_name)" == Bash ]] || return 1
-  dir=$(json_field cwd) || return 1
-  [[ -n "$dir" ]] || return 1
-  while [[ ! -d "$dir/.planning" ]]; do
-    parent=$(dirname "$dir")
-    [[ "$parent" != "$dir" ]] || return 1
-    dir=$parent
-  done
-  ver="${GATE_CADENCE_VERSION:-}"
-  if [[ -z "$ver" ]]; then
-    ver=$(node -e '
-      const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).plugins["cadence@cadence"];
-      process.stdout.write(String([].concat(p)[0].version));
-    ' "${HOME}/.claude/plugins/installed_plugins.json" 2>/dev/null) || return 1
-  fi
-  [[ "$ver" =~ ^([0-9]+)\.([0-9]+) ]] || return 1
-  (( 10#${BASH_REMATCH[1]} > 4 || (10#${BASH_REMATCH[1]} == 4 && 10#${BASH_REMATCH[2]} >= 5) ))
-}
-
-if [[ "$GIT_OP" != push ]] && cadence_guard_covers_pr; then
   exit 0
 fi
 
@@ -171,8 +139,7 @@ hold_denied() {
 # the caller prints the plain ask for the human. From the moment the cwd resolves
 # to a live worker every failure ends in hold_denied, which exits. This script
 # must never crash or exit non-zero outside its block paths: the registration
-# carries onFailure "block". Reads no pane, sends no keystroke, and never reads
-# pending_operation/op_seq.
+# carries onFailure "block". Reads no pane, sends no keystroke.
 hold_for_band() {
   local tool_name stdin_cwd agent limit
   [[ -n "$GATE_LIB_OK" ]] || return 1
@@ -180,7 +147,12 @@ hold_for_band() {
   stdin_cwd=$(json_field cwd) || return 1
   [[ -n "$stdin_cwd" ]] || return 1
   # Only a live dispatched worker waits (D-10).
-  agent=$(live_worker_agent "$stdin_cwd" include-done) || return 1
+  find_live_worker "$stdin_cwd" include-done || return 1
+  # The hold folder, the pending record and the blocked event resolve the state
+  # store from the process cwd: make that the worker's own worktree, as
+  # permission-hold.sh does.
+  cd "$WORKER_ROOT" 2>/dev/null \
+    || hold_denied "$agent" "the worker worktree could not be entered, so no hold could be set up"
 
   GATE_TOOL_ID=$(json_field tool_use_id) && gate_hold_id_valid "$GATE_TOOL_ID" \
     || hold_denied "$agent" "no usable tool_use_id, so no hold could be set up"
@@ -214,7 +186,43 @@ hold_for_band() {
 
 hold_for_band
 
-# Still here: no hold was made. A cwd inside a worker worktree must never get the
+# cadence_guard_covers_pr: Cadence >= 4.5 in a Cadence project (.planning/ in the
+# cwd or an ancestor). Its git-guard asks before a pull request is opened or merged
+# (`gh pr create` or `gh pr merge`), regardless of git.guard_bypass (Cadence 4.5.0
+# CHANGELOG: git-guard asks before a pull request is opened or merged), so for a
+# person at a prompt the gate's bare ask would be a double approval. It is
+# consulted only after hold_for_band: a live worker runs --permission-mode auto,
+# which passes a bare ask unseen, so the Helm hold is the only decision it gets. A
+# merged worker has no hold, so it takes this skip as before. Any failure or
+# unreadable version returns false: keep holding. git-guard is registered on the
+# Bash matcher only, so any other tool_name (ctx_shell) or a missing one is not
+# covered: keep holding.
+cadence_guard_covers_pr() {
+  local dir parent ver
+  [[ "$(json_field tool_name)" == Bash ]] || return 1
+  dir=$(json_field cwd) || return 1
+  [[ -n "$dir" ]] || return 1
+  while [[ ! -d "$dir/.planning" ]]; do
+    parent=$(dirname "$dir")
+    [[ "$parent" != "$dir" ]] || return 1
+    dir=$parent
+  done
+  ver="${GATE_CADENCE_VERSION:-}"
+  if [[ -z "$ver" ]]; then
+    ver=$(node -e '
+      const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).plugins["cadence@cadence"];
+      process.stdout.write(String([].concat(p)[0].version));
+    ' "${HOME}/.claude/plugins/installed_plugins.json" 2>/dev/null) || return 1
+  fi
+  [[ "$ver" =~ ^([0-9]+)\.([0-9]+) ]] || return 1
+  (( 10#${BASH_REMATCH[1]} > 4 || (10#${BASH_REMATCH[1]} == 4 && 10#${BASH_REMATCH[2]} >= 5) ))
+}
+
+if [[ "$GIT_OP" != push ]] && cadence_guard_covers_pr; then
+  exit 0
+fi
+
+# Still here: no hold was made and no Cadence skip applied. A cwd inside a worker worktree must never get the
 # plain ask, because workers run with --permission-mode auto and pass it unseen.
 # Any status that is not live or done (merged, dead), a missing row or an
 # unreadable db is denied. The orchestrator and the main checkout keep the ask.

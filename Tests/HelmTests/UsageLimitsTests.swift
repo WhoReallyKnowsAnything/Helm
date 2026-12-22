@@ -20,12 +20,15 @@ struct UsageLimitsTests {
             .compactMap { $0 }.joined(separator: ",")
     }
 
-    static func entry(five: Window? = nil, seven: Window? = nil, age: TimeInterval) -> SessionStatusStore.Entry {
+    /// The event is stamped `age` seconds before `now`; the file's mtime is the same unless `modifiedAge` says otherwise.
+    static func entry(five: Window? = nil, seven: Window? = nil, age: TimeInterval,
+                      modifiedAge: TimeInterval? = nil) -> SessionStatusStore.Entry {
         let windows = [five.map { "\"five_hour\":{\(json($0))}" }, seven.map { "\"seven_day\":{\(json($0))}" }]
             .compactMap { $0 }.joined(separator: ",")
+        let stamp = Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(now.addingTimeInterval(-age))
         var fold = SessionStatusFold()
-        fold.feed("{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"unifiedWindows\":{\(windows)}}}")
-        return SessionStatusStore.Entry(fold: fold, modified: now.addingTimeInterval(-age))
+        fold.feed("{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"unifiedWindows\":{\(windows)}},\"written_at\":\"\(stamp)\"}")
+        return SessionStatusStore.Entry(fold: fold, modified: now.addingTimeInterval(-(modifiedAge ?? age)))
     }
 
     static func update(_ entries: [String: SessionStatusStore.Entry], held: UsageState = UsageState()) -> UsageState {
@@ -65,19 +68,37 @@ struct UsageLimitsTests {
         #expect(newer.fiveHour?.usedPercentage == 30)
     }
 
-    @Test func theHigherPercentWinsAmongEntriesWithTheSameReset() {
+    @Test func theNewerSampleWinsAmongEntriesWithTheSameResetEvenWhenItsPercentIsLower() {
         let state = Self.update([
             "%0": Self.entry(five: Self.window(21, resetsIn: 200), seven: Self.window(40, resetsIn: 9000), age: 50),
-            "%14": Self.entry(five: Self.window(3, resetsIn: 200), seven: Self.window(38, resetsIn: 9000), age: 1),
+            "%14": Self.entry(five: Self.window(3, resetsIn: 200), seven: Self.window(1, resetsIn: 9000), age: 1),
         ])
-        #expect(state.fiveHour?.usedPercentage == 21)
-        #expect(state.sevenDay?.usedPercentage == 40)
+        #expect(state.fiveHour?.usedPercentage == 3)
+        #expect(state.sevenDay?.usedPercentage == 1)
     }
 
-    @Test func aHeldValueIsNotReplacedByANewerLowerSampleOfTheSameWindow() {
-        let held = Self.update(["%0": Self.entry(five: Self.window(21, resetsIn: 200), age: 50)])
-        let state = Self.update(["%14": Self.entry(five: Self.window(3, resetsIn: 200), age: 0)], held: held)
+    @Test func aNewerLowerSampleOfTheSameWindowReplacesTheHeldValue() {
+        let held = Self.update(["%0": Self.entry(five: Self.window(21, resetsIn: 200), seven: Self.window(39, resetsIn: 9000), age: 50)])
+        let state = Self.update(["%14": Self.entry(five: Self.window(3, resetsIn: 200), seven: Self.window(1, resetsIn: 9000), age: 0)], held: held)
+        #expect(state.fiveHour?.usedPercentage == 3)
+        #expect(state.sevenDay?.usedPercentage == 1)
+    }
+
+    @Test func anOlderLowerSampleOfTheSameWindowDoesNotReplaceTheHeldValue() {
+        let held = Self.update(["%0": Self.entry(five: Self.window(21, resetsIn: 200), age: 5)])
+        let state = Self.update(["%14": Self.entry(five: Self.window(3, resetsIn: 200), age: 50)], held: held)
         #expect(state.fiveHour?.usedPercentage == 21)
+    }
+
+    /// An idle session rewrites its log, so its mtime is fresh while its newest event is old.
+    @Test func anIdleLogWithABumpedMtimeDoesNotBeatANewerSample() {
+        let state = Self.update([
+            "%idle": Self.entry(five: Self.window(29, resetsIn: 200), seven: Self.window(39, resetsIn: 9000), age: 5000, modifiedAge: 0),
+            "%live": Self.entry(seven: Self.window(1, resetsIn: 9000), age: 10, modifiedAge: 3000),
+        ])
+        #expect(state.sevenDay?.usedPercentage == 1)
+        // The live log's newer event has no five_hour, so the idle log's older one may not show it.
+        #expect(state.fiveHour == nil)
     }
 
     @Test func aLaterResetBeatsAHigherPercentFromAnOlderWindow() {
@@ -101,6 +122,24 @@ struct UsageLimitsTests {
             "%2": Self.entry(five: Self.window(10, resetsIn: 200), age: 5),
         ])
         #expect(state.fiveHour?.sampled == Self.now.addingTimeInterval(-5))
+    }
+
+    @Test func aNewestEventWithoutAFiveHourWindowClearsIt() {
+        let held = Self.update(["%1": Self.entry(five: Self.window(20, resetsIn: 200), seven: Self.window(5, resetsIn: 9000), age: 50)])
+        let state = Self.update([
+            "%1": Self.entry(five: Self.window(20, resetsIn: 200), seven: Self.window(5, resetsIn: 9000), age: 50),
+            "%2": Self.entry(seven: Self.window(6, resetsIn: 9000), age: 1),
+        ], held: held)
+        #expect(state.fiveHour == nil)
+        #expect(state.sevenDay?.usedPercentage == 6)
+    }
+
+    @Test func aNewestEventWithAFiveHourWindowKeepsTheFiveHourLine() {
+        let state = Self.update([
+            "%1": Self.entry(seven: Self.window(5, resetsIn: 9000), age: 50),
+            "%2": Self.entry(five: Self.window(20, resetsIn: 200), seven: Self.window(6, resetsIn: 9000), age: 1),
+        ])
+        #expect(state.fiveHour?.usedPercentage == 20)
     }
 
     @Test func anEntryWithoutRateLimitsKeepsTheHeldValues() {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run every test/test-*.sh in its own bash process, each with a time limit.
-# Skips the 4 live-Claude tests (test-real-claude-*.sh). Runs all tests even after a failure.
+# Skips the 6 live-Claude tests (test-real-claude-*.sh). Runs all tests even after a failure.
 # Exit 1 when any test failed. A failed test prints the last 25 lines of its output. Usage: bash test/run-all.sh   (any working directory)
 # Env: TEST_TIMEOUT seconds per test (default 120)
 set -u
@@ -35,7 +35,7 @@ pass=0 fail=0
 for f in "$DIR"/test-*.sh; do
   name="$(basename "$f")"
   case "$name" in
-    test-real-claude-control.sh|test-real-claude-messaging.sh|test-real-claude-permission.sh|test-real-claude-worker.sh) continue ;;
+    test-real-claude-control.sh|test-real-claude-messaging.sh|test-real-claude-permission.sh|test-real-claude-report.sh|test-real-claude-worker.sh|test-real-claude-grouping.sh) continue ;;
   esac
   run_limited "$f"; rc=$?
   if [[ $rc -eq 0 ]]; then echo "PASS $name"; pass=$((pass + 1))

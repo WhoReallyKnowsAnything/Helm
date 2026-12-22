@@ -238,7 +238,7 @@ enum CardTitle {
 
 extension GateHold {
     /// A plain title for the card, or nil when Helm cannot name the request.
-    var title: String? { CardTitle.hold(command) }
+    var title: String? { cap?.title(label: label) ?? CardTitle.hold(command) }
 }
 
 extension PermissionRequest {

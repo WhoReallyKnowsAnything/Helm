@@ -14,6 +14,8 @@ final class OutLogReader {
     private var offset: UInt64 = 0
     /// Bytes after the last newline. Held as bytes so a multi-byte character cut by a read stays whole.
     private var partial = Data()
+    /// Inode of the file read last, 0 before the first read.
+    private var inode: UInt64 = 0
 
     init(path: String) { self.path = path }
 
@@ -24,8 +26,13 @@ final class OutLogReader {
             return result
         }
         defer { try? handle.close() }
+        // A new file at the same path (a re-dispatched label) can be longer than the old offset, so size alone misses it.
+        var info = stat()
+        let inode = fstat(handle.fileDescriptor, &info) == 0 ? info.st_ino : 0
+        let swapped = self.inode != 0 && inode != self.inode
+        self.inode = inode
         let size = (try? handle.seekToEnd()) ?? 0
-        if size < offset { result.reset = rewind() }
+        if size < offset || swapped { result.reset = rewind() }
         guard size > offset, (try? handle.seek(toOffset: offset)) != nil,
               let data = try? handle.read(upToCount: Int(size - offset)), !data.isEmpty else { return result }
         offset += UInt64(data.count)

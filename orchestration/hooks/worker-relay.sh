@@ -53,6 +53,46 @@ json_field() {
   " "$1" 2>/dev/null
 }
 
+# record_test_failure command: D-12. A failed test run (runner command, non-zero
+# [exit:N] in the output text, failure signature) becomes one line in the
+# project's failure log. Returns early on a command that is no runner, so the
+# common ctx_shell call costs no extra process. Callers silence it.
+record_test_failure() {
+  local cmd="$1" text line dbp root runner="bash" r rest w path=""
+  source "$SCRIPT_DIR/lib/test-failure.sh" 2>/dev/null || return 0
+  source "$SCRIPT_DIR/lib/failure-log.sh" 2>/dev/null || return 0
+  test_failure_runner "$cmd" || return 0
+  # Every string leaf of tool_response, newline-joined. The script sits in a
+  # variable: bash 3.2 mis-parses it inside $( ).
+  local js='
+    let d="";
+    process.stdin.on("data",c=>d+=c);
+    process.stdin.on("end",()=>{
+      try{
+        const out=[];
+        const walk=v=>{ if(typeof v==="string") out.push(v); else if(v&&typeof v==="object") Object.values(v).forEach(walk) };
+        walk(JSON.parse(d).tool_response);
+        process.stdout.write(out.join("\n"));
+      }catch{}
+    });
+  '
+  text="$(printf '%s' "$INPUT" | "$_NODE_BIN" -e "$js")" || return 0
+  line="$(test_failure_match "$cmd" "$text")" || return 0
+  dbp="$(session_state_db_path "$WORKER_ROOT")" || return 0
+  root="${dbp%/.claude/session-state.db}"
+  [[ "$root" != "$dbp" ]] || return 0
+  # The path: the first word after the runner's own words that names a regular
+  # file under the payload cwd. shortcut: plain whitespace split, no quoting.
+  for r in "${_TEST_FAILURE_RUNNERS[@]}"; do
+    [[ "$TEST_FAILURE_FIRST" == "$r" || "$TEST_FAILURE_FIRST" == "$r"[[:space:]]* ]] && runner="$r"
+  done
+  rest="${TEST_FAILURE_FIRST#"$runner"}"
+  for w in $rest; do
+    [[ "$w" != -* && "$w" != /* && "$w" != *..* && -f "$CWD/$w" ]] && { path="$w"; break; }
+  done
+  failure_log_append "$root" "test failure" "$line" "$path" "$AGENT" worker-hook "$cmd"
+}
+
 CWD="$(json_field cwd)" || exit 0
 # An absolute path only: CWD goes to `git -C` below, and a relative or
 # dash-leading value must never be read as an option.
@@ -61,21 +101,12 @@ CWD="$(json_field cwd)" || exit 0
 # payload cwd, not from wherever the hook runner started.
 cd "$CWD" 2>/dev/null || exit 0
 
-# live_worker_agent reads the state db of the process cwd and resolves the
-# nearest git root, so a worker whose cwd sits in a nested git repo would be
-# missed. Ask from each ancestor that has a .git entry in turn, as
-# permission-hold.sh does, and work from the worker's own worktree.
-AGENT=""
-WORKER_ROOT="$CWD"
-while :; do
-  if [[ -e "$WORKER_ROOT/.git" ]] \
-    && AGENT="$(cd "$WORKER_ROOT" 2>/dev/null && live_worker_agent "$WORKER_ROOT" 2>/dev/null)" \
-    && [[ -n "$AGENT" ]]; then
-    break
-  fi
-  [[ "$WORKER_ROOT" == / || -z "$WORKER_ROOT" ]] && exit 0
-  WORKER_ROOT="${WORKER_ROOT%/*}"; WORKER_ROOT="${WORKER_ROOT:-/}"
-done
+# find_live_worker (session-state.sh) asks from each ancestor that has a .git
+# entry in turn, so a worker whose cwd sits in a nested git repo is still found,
+# as in permission-hold.sh. Work from the worker's own worktree.
+agent=""; WORKER_ROOT=""
+find_live_worker "$CWD" || exit 0
+AGENT="$agent"
 cd "$WORKER_ROOT" 2>/dev/null || exit 0
 
 case "$(json_field hook_event_name)" in
@@ -195,8 +226,14 @@ case "$(json_field hook_event_name)" in
       Bash|mcp__lean-ctx__ctx_shell)
         # Same pattern as git-approval-gate.sh. A false positive (a git log that
         # mentions "commit") only records the latest subject again.
-        if printf '%s' "$(json_field tool_input.command)" | grep -qE -- '\bgit\b[^;|&]*\bcommit\b'; then
+        TOOL_CMD="$(json_field tool_input.command)"
+        if printf '%s' "$TOOL_CMD" | grep -qE -- '\bgit\b[^;|&]*\bcommit\b'; then
           session_state_record_event "$AGENT" commit "$(git -C "$CWD" log -1 --format=%s 2>/dev/null)" >/dev/null
+        fi
+        # ctx_shell only: its exit sits in the text as [exit:N]. A native Bash
+        # failure fires PostToolUseFailure, which this hook is not registered for.
+        if [[ "$(json_field tool_name)" == mcp__lean-ctx__ctx_shell ]]; then
+          record_test_failure "$TOOL_CMD" >/dev/null 2>&1 || true
         fi
         ;;
     esac

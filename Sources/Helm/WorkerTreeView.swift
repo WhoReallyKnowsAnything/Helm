@@ -36,6 +36,9 @@ struct WorkerTreeView: View {
     var onRequestAnswer: (_ key: String, _ allow: Bool, _ source: RequestStore.DenySource) -> Void = { _, _, _ in }
     var questionBinding = QuestionBinding.none
     var requestStamp = 0
+    /// The report ids the user dismissed this run, and the call that dismisses one (D-15). The reports come from `log`.
+    var dismissedReports: Set<String> = []
+    var onDismissReport: (_ id: String) -> Void = { _ in }
 
     /// While a drag runs, the node and its lines follow this in-memory position only. UserDefaults is written when the drag ends.
     @State private var drag: (key: String, base: CGPoint, position: CGPoint)?
@@ -122,7 +125,8 @@ struct WorkerTreeView: View {
                 // and only the first card is drawn. The measured height is that one card.
                 ForEach(tree.nodes.filter { hasCards($0) }, id: \.key) { node in
                     let queue = CardQueue(holds: node.kind == .worker ? holds.filter { $0.label == node.key } : [],
-                                          requests: requests.filter { $0.nodeKey == node.key })
+                                          requests: requests.filter { $0.nodeKey == node.key },
+                                          reports: reports(of: node))
                     let origin = positions[node.key] ?? .zero
                     let size = sizes[node.key] ?? TreeLayout.nodeSize
                     // Text under a clipped or covered card does not count as shown, so no button arms from it.
@@ -137,6 +141,8 @@ struct WorkerTreeView: View {
                             RequestCards(entries: [request], card: requestCard, onAnswer: onRequestAnswer,
                                          onScreen: onScreen, question: questionBinding, stamp: requestStamp,
                                          queueNote: queue.note)
+                        case .report(let report)?:
+                            ReportCards(report: report, onDismiss: onDismissReport, queueNote: queue.note)
                         case nil:
                             EmptyView()
                         }
@@ -177,10 +183,15 @@ struct WorkerTreeView: View {
         cardHeights.filter { entry in tree.nodes.contains { $0.key == entry.key && hasCards($0) } }
     }
 
-    /// A node has cards when it has a hold whose label is its key or an open permission request.
+    /// A node has cards when it has a hold whose label is its key, an open permission request or a report not yet dismissed.
     private func hasCards(_ node: WorkerTreeNode) -> Bool {
         (node.kind == .worker && holds.contains { $0.label == node.key })
             || requests.contains { $0.nodeKey == node.key }
+            || !reports(of: node).isEmpty
+    }
+
+    private func reports(of node: WorkerTreeNode) -> [ProblemReport] {
+        ProblemReport.visible(in: log, node: node.key, dismissed: dismissedReports)
     }
 
     private func resolvedSizes(for tree: WorkerTree, defaultSize: CGSize) -> [String: CGSize] {

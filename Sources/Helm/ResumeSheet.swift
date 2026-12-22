@@ -11,6 +11,16 @@ enum ResumeTarget: Equatable {
         return .folder(folder)
     }
 
+    /// The folder claude runs in. Claude writes `init` (and so the session's `cwd`) with the first message only, so until then
+    /// the target's own folder stands in.
+    func cwd(session: String) -> String {
+        if !session.isEmpty { return session }
+        switch self {
+        case .root: return NSHomeDirectory()
+        case .folder(let folder): return folder
+        }
+    }
+
     /// The launch itself: target, resume id, fork id, resume-at uuid and claude flags. Tests pass a recorder so no environment is captured.
     typealias Launch = @Sendable (ResumeTarget, String?, String?, String?, [String]) throws -> Void
 
@@ -60,6 +70,8 @@ struct ResumeSheet: View {
                     }
                 }
                 .frame(maxHeight: Metric.resumeListMaxHeight)
+            } else {
+                KitNotice(text: "Loading past conversations")
             }
         }
         .task { await load() }

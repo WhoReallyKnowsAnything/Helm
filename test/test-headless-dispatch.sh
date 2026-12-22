@@ -1,8 +1,8 @@
 #!/bin/bash
 # test/test-headless-dispatch.sh
 # Headless dispatch (Phase 2, plan 4): the worker command comes from one shared
-# builder, dispatch creates a tmux window and never an iTerm tab, and the row
-# is stored with model and effort. tmux, claude and osascript are stubbed on
+# builder, dispatch creates a tmux window, and the row
+# is stored with model and effort. tmux and claude are stubbed on
 # PATH and ORCH_PROJECT_ROOT points at a disposable fixture repo (same idiom as
 # test-dispatch-guard.sh), so no real worker or tab is ever created.
 
@@ -45,15 +45,12 @@ export DISPATCH_READY_TIMEOUT="${DISPATCH_READY_TIMEOUT:-0}"
 # new-window (the worker command) in $STUB_NW_FILE. STUB_TMUX_FAIL makes
 # new-window fail. STUB_NW_RELEASE makes new-window wait until that file exists.
 # list-windows prints $STUB_WINDOWS; has-session succeeds for a name found in
-# $STUB_SESSIONS. osascript logs every call to $STUB_OSA_LOG and prints
-# $STUB_OSA_ID when it is set (its stdin script is kept in $STUB_OSA_STDIN).
+# $STUB_SESSIONS.
 STUB_BIN=$(mktemp -d)
 export STUB_TMUX_LOG="$STUB_BIN/tmux.log"
 export STUB_NW_FILE="$STUB_BIN/new-window.cmd"
 export STUB_WINDOWS="$STUB_BIN/windows"
 export STUB_SESSIONS="$STUB_BIN/sessions"
-export STUB_OSA_LOG="$STUB_BIN/osascript.log"
-export STUB_OSA_STDIN="$STUB_BIN/osascript.stdin"
 export STUB_DB="$DB"
 cat > "$STUB_BIN/tmux" <<'EOF'
 #!/bin/bash
@@ -63,6 +60,7 @@ case "$1" in
         printf '%s' "${@: -1}" > "$STUB_NW_FILE"
         # the row must exist by now: record what the worker's hook would find
         sqlite3 "$STUB_DB" "SELECT status FROM sessions WHERE agent_id = '$5';" > "$STUB_NW_FILE.row" 2>/dev/null
+        sqlite3 "$STUB_DB" "SELECT cap_usd FROM sessions WHERE agent_id = '$5';" > "$STUB_NW_FILE.cap" 2>/dev/null
         [ -n "${STUB_NW_REGISTER:-}" ] && echo "$5" >> "$STUB_WINDOWS"
         if [ -n "${STUB_NW_RELEASE:-}" ]; then
             while [ ! -e "$STUB_NW_RELEASE" ]; do sleep 0.1; done
@@ -74,24 +72,8 @@ case "$1" in
     *) exit 0 ;;
 esac
 EOF
-cat > "$STUB_BIN/osascript" <<'EOF'
-#!/bin/bash
-echo "call $*" >> "$STUB_OSA_LOG"
-cat > "$STUB_OSA_STDIN"
-[ -n "${STUB_OSA_ID:-}" ] && echo "$STUB_OSA_ID"
-exit 0
-EOF
 printf '#!/bin/bash\nexit 0\n' > "$STUB_BIN/claude"
-chmod +x "$STUB_BIN/tmux" "$STUB_BIN/osascript" "$STUB_BIN/claude"
-# tmux_close_terminal_tab skips osascript when iTerm2 is not running: show one iTerm2
-# process for `ps -Ao comm=` so the sweep's tab-close assertion holds on any host; every
-# other ps call goes to the real ps.
-cat > "$STUB_BIN/ps" <<'EOF'
-#!/bin/bash
-if [ "$*" = "-Ao comm=" ]; then echo /Applications/iTerm.app/Contents/MacOS/iTerm2; exit 0; fi
-exec /bin/ps "$@"
-EOF
-chmod +x "$STUB_BIN/ps"
+chmod +x "$STUB_BIN/tmux" "$STUB_BIN/claude"
 
 # dispatch <env assignments...> -- <args>: runs from the fixture root with the stubs
 dispatch() {
@@ -106,11 +88,14 @@ sql() { sqlite3 "$DB" "$1"; }
 # Expected strings were captured from the dispatch-task.sh that existed before
 # the builder (stub tmux logging the new-window command); @DIR@ is the worktree,
 # @ROOT@ the checkout holding orchestration/.
-EXPECT_DEFAULT="cd '@DIR@' && command -v lean-ctx &>/dev/null && lean-ctx session task '@LABEL@'; claude update >/dev/null 2>&1 || true; tail -n +1 -f '@INBOX@' | { env -u TMUX CLAUDE_IN_TMUX=1 CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages --model 'sonnet[1m]' --permission-mode auto --permission-prompt-tool stdio --name '@LABEL@' --append-system-prompt-file '@ROOT@/orchestration/prompts/worker-dependency-awareness.md'@ORCH@ >> '@OUT@'; kill 0; }"
-EXPECT_OPUS="cd '@DIR@' && command -v lean-ctx &>/dev/null && lean-ctx session task '@LABEL@'; claude update >/dev/null 2>&1 || true; tail -n +1 -f '@INBOX@' | { env -u TMUX CLAUDE_IN_TMUX=1 CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages --model 'opus' --effort 'high' --permission-mode auto --permission-prompt-tool stdio --name '@LABEL@' --append-system-prompt-file '@ROOT@/orchestration/prompts/worker-dependency-awareness.md'@ORCH@ >> '@OUT@'; kill 0; }"
+# The report tool's launch flags (Phase 3 Plan 1): additive MCP config plus a named allow rule.
+REPORT_FLAGS=" --mcp-config '{\"mcpServers\":{\"helm-report\":{\"type\":\"stdio\",\"command\":\"node\",\"args\":[\"@ROOT@/orchestration/lib/report-problem-mcp.js\"],\"alwaysLoad\":true}}}' --allowedTools 'mcp__helm-report__report_problem'"
+EXPECT_DEFAULT="cd '@DIR@' && command -v lean-ctx &>/dev/null && lean-ctx session task '@LABEL@'; claude update >/dev/null 2>&1 || true; tail -n +1 -f '@INBOX@' | { env -u TMUX CLAUDE_IN_TMUX=1 CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages --model 'sonnet[1m]' --permission-mode auto --permission-prompt-tool stdio${REPORT_FLAGS} --name '@LABEL@' --append-system-prompt-file '@ROOT@/orchestration/prompts/worker-dependency-awareness.md'@ORCH@ >> '@OUT@'; kill 0; }"
+EXPECT_OPUS="cd '@DIR@' && command -v lean-ctx &>/dev/null && lean-ctx session task '@LABEL@'; claude update >/dev/null 2>&1 || true; tail -n +1 -f '@INBOX@' | { env -u TMUX CLAUDE_IN_TMUX=1 CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages --model 'opus' --effort 'high' --permission-mode auto --permission-prompt-tool stdio${REPORT_FLAGS} --name '@LABEL@' --append-system-prompt-file '@ROOT@/orchestration/prompts/worker-dependency-awareness.md'@ORCH@ >> '@OUT@'; kill 0; }"
 source "$REPO_DIR/orchestration/lib/tmux-session.sh" 2>/dev/null
 # The worker is told its orchestrator's roster name (dashboard-<project>).
-orch_flag() { printf " --append-system-prompt \"\$(cat '%s/.claude/worker-rules.md')\"" "$TMP_MAIN"; }
+# The family's addendum follows the rules text on the same inline flag; FAMILY names it.
+orch_flag() { printf " --append-system-prompt \"\$(printf '%%s\\\\n\\\\n%%s' \"\$(cat '%s/.claude/worker-rules.md')\" \"\$(cat '@ROOT@/orchestration/prompts/worker-addendum-%s.md')\")\"" "$TMP_MAIN" "${FAMILY:-sonnet}"; }
 # The extracted builder (resume test below) cannot find worker-rules.sh, so it launches the legacy way.
 orch_flag_legacy() { printf " --append-system-prompt 'Your orchestrator session name in the peer roster is: %s. Use exactly this name as the SendMessage target for the orchestrator. Never use the bare name dashboard.'" "$(orch_session_name "$TMP_MAIN")"; }
 expect() { # template label ; ORCH_LEGACY=1 expects the legacy launch
@@ -139,6 +124,18 @@ if [ "$(grep -o -- '--permission-prompt-tool stdio' "$STUB_NW_FILE" | wc -l | tr
 else
     fail "stdio flag count in default command: $(grep -o -- '--permission-prompt-tool stdio' "$STUB_NW_FILE" | wc -l)"
 fi
+if [ "$(grep -o -- ' --mcp-config ' "$STUB_NW_FILE" | wc -l | tr -d ' ')" = "1" ] \
+    && [ "$(grep -o -- " --allowedTools 'mcp__helm-report__report_problem'" "$STUB_NW_FILE" | wc -l | tr -d ' ')" = "1" ] \
+    && ! grep -q -- '--strict-mcp-config' "$STUB_NW_FILE"; then
+    pass "default dispatch command holds --mcp-config once and the report tool's --allowedTools once"
+else
+    fail "report flags in default command: $(cat "$STUB_NW_FILE")"
+fi
+if ! grep -q -e '--mcp-config' -e '--allowedTools' "$REPO_DIR/orchestration/launch-claude.sh"; then
+    pass "the orchestrator launch carries neither report flag"
+else
+    fail "launch-claude.sh holds a report flag"
+fi
 if [ "$(sql "SELECT model || '|' || effort FROM sessions WHERE agent_id='hl-default'")" = "sonnet[1m]|" ]; then
     pass "default dispatch stores model sonnet[1m] and an empty effort"
 else
@@ -146,7 +143,7 @@ else
 fi
 
 dispatch DISPATCH_MODEL=opus DISPATCH_EFFORT=high -- hl-opus "Opus task" >/dev/null 2>&1
-if [ "$(cat "$STUB_NW_FILE")" = "$(expect "$EXPECT_OPUS" hl-opus)" ]; then
+if [ "$(cat "$STUB_NW_FILE")" = "$(FAMILY=opus expect "$EXPECT_OPUS" hl-opus)" ]; then
     pass "opus/high dispatch gives tmux the saved command string"
 else
     fail "opus/high command differs: $(cat "$STUB_NW_FILE")"
@@ -161,6 +158,8 @@ fi
 # resolves its prompt-file root from this test file's location, so the expected
 # root for the two direct calls below is that, not the checkout.
 eval "$(sed -n '/^_sq_quote() {/,/^}/p; /^_build_launch_cmd() {/,/^}/p' "$DISPATCH")"
+# The sentence has one source, worker-rules.sh; the extracted builder cannot source it, so it is pulled by name too.
+eval "$(sed -n '/^orchestrator_name_sentence() {/,/^}/p' "$REPO_DIR/orchestration/lib/worker-rules.sh")"
 DEF_DIR="$TMP_MAIN/.claude/worktrees/hl-r"
 EXTRACTED_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 source "$REPO_DIR/orchestration/lib/tmux-session.sh" 2>/dev/null
@@ -190,6 +189,17 @@ elif [ -z "$BAD_OUT" ] && [ ! -e "$STUB_BIN/pwned" ]; then
 else
     fail "bad resume id printed output: $BAD_OUT"
 fi
+# A script directory whose name holds a dollar sign would be expanded by Claude: both flags are left out.
+UNSAFE_DIR="$STUB_BIN/un\$afe"; mkdir -p "$UNSAFE_DIR/orchestration/lib"
+sed -n '/^_sq_quote() {/,/^}/p; /^_build_launch_cmd() {/,/^}/p' "$DISPATCH" > "$UNSAFE_DIR/orchestration/lib/builder.sh"
+UNSAFE_CMD="$(source "$UNSAFE_DIR/orchestration/lib/builder.sh"; PROJECT_ROOT="$TMP_MAIN" _build_launch_cmd hl-r "$DEF_DIR" opus high "$SF/inbox.jsonl" "$SF/out.jsonl" '' "$ORCH" 2>"$STUB_BIN/unsafe.err")"
+case "$UNSAFE_CMD" in
+    *--mcp-config*|*--allowedTools*) fail "an unsafe script directory still got the report flags" ;;
+    *"--permission-prompt-tool stdio --name 'hl-r'"*)
+        if grep -q 'without the report tool' "$STUB_BIN/unsafe.err"; then pass "an unsafe script directory skips both report flags, warns, and keeps the rest"
+        else fail "no warning for the unsafe script directory"; fi ;;
+    *) fail "unsafe-directory command lost its other flags: $UNSAFE_CMD" ;;
+esac
 QUOTED="$(_sq_quote "it's a \$(x) dir")"
 if [ "$(eval "printf %s $QUOTED")" = "it's a \$(x) dir" ]; then
     pass "a single quote in a value round-trips through the shell unchanged"
@@ -197,18 +207,17 @@ else
     fail "quote handling: $QUOTED"
 fi
 
-# --- Task 2: no iTerm tab, row first, dead on failure -------------------------
-: > "$STUB_TMUX_LOG"; rm -f "$STUB_OSA_LOG" "$STUB_NW_FILE" "$STUB_NW_FILE.row"
+# --- Task 2: row first, dead on failure -------------------------
+: > "$STUB_TMUX_LOG"; rm -f "$STUB_NW_FILE" "$STUB_NW_FILE.row"
 ERR_OUT="$(dispatch -- hl-quiet "Quiet task" 2>&1 1>/dev/null)"; RC=$?
-if [ "$RC" -eq 0 ] && [ ! -s "$STUB_OSA_LOG" ] && ! echo "$ERR_OUT" | grep -qi iterm \
-    && grep -q '^new-window ' "$STUB_TMUX_LOG"; then
-    pass "default dispatch: exit 0, tmux new-window ran, osascript never called, no iTerm warning"
+if [ "$RC" -eq 0 ] && grep -q '^new-window ' "$STUB_TMUX_LOG"; then
+    pass "default dispatch: exit 0, tmux new-window ran"
 else
-    fail "headless dispatch: rc=$RC osascript-log=$(cat "$STUB_OSA_LOG" 2>/dev/null) stderr=$ERR_OUT"
+    fail "headless dispatch: rc=$RC stderr=$ERR_OUT"
 fi
-ROW="$(sql "SELECT status || '|' || ifnull(iterm_session_id,'NULL') || '|' || task_title || '|' || model FROM sessions WHERE agent_id='hl-quiet'")"
-if [ "$ROW" = "running|NULL|Quiet task|sonnet[1m]" ]; then
-    pass "default dispatch row: running, NULL iterm_session_id, the task title, the model"
+ROW="$(sql "SELECT status || '|' || task_title || '|' || model || '|' || ifnull(pid,'NULL') FROM sessions WHERE agent_id='hl-quiet'")"
+if [ "$ROW" = "running|Quiet task|sonnet[1m]|NULL" ]; then
+    pass "default dispatch row: running, the task title, the model, NULL pid"
 else
     fail "default row: $ROW"
 fi
@@ -256,24 +265,22 @@ else
 fi
 rm -f "$STUB_WINDOWS"
 
-# --- Task 4: --launch-sweep removes the window of a dead or merged row, with or without a tab id; --kill too ---
-mkrow() { # label status [iterm_id]
-    sql "INSERT OR REPLACE INTO sessions (agent_id, worktree_path, status, iterm_session_id, task_title)
-         VALUES ('$1', '/wt/$1', '$2', $( [ -n "${3:-}" ] && echo "'$3'" || echo NULL ), 'T $1');"
+# --- Task 4: --launch-sweep removes the window of a dead or merged row; --kill too ---
+mkrow() { # label status
+    sql "INSERT OR REPLACE INTO sessions (agent_id, worktree_path, status, task_title)
+         VALUES ('$1', '/wt/$1', '$2', 'T $1');"
 }
 mkrow ls-dead dead
 mkrow ls-merged merged
 mkrow ls-run running
-mkrow ls-deadid dead "w0t1p0:SW1"
 mkrow ls-sib dead
 mkrow ls-kill running
-printf '%s\n' ls-dead ls-merged ls-run ls-deadid ls-sib-2 ls-kill > "$STUB_WINDOWS"
-: > "$STUB_TMUX_LOG"; rm -f "$STUB_OSA_LOG" "$STUB_OSA_STDIN"
+printf '%s\n' ls-dead ls-merged ls-run ls-sib-2 ls-kill > "$STUB_WINDOWS"
+: > "$STUB_TMUX_LOG"
 dispatch -- --launch-sweep >/dev/null 2>&1; RC=$?
 has() { grep -qxF -- "$1" "$STUB_TMUX_LOG"; }
-if [ "$RC" -eq 0 ] && has "kill-window -t =$BASE:=ls-dead" && has "kill-window -t =$BASE:=ls-merged" \
-    && has "kill-window -t =$BASE:=ls-deadid"; then
-    pass "--launch-sweep kills the window of a dead row, a merged row and a dead row with a tab id"
+if [ "$RC" -eq 0 ] && has "kill-window -t =$BASE:=ls-dead" && has "kill-window -t =$BASE:=ls-merged"; then
+    pass "--launch-sweep kills the window of a dead row and a merged row"
 else
     fail "sweep kills: rc=$RC log=$(cat "$STUB_TMUX_LOG")"
 fi
@@ -286,11 +293,6 @@ if ! grep -Eq '^kill-(window|session) .*ls-sib( |$)' "$STUB_TMUX_LOG"; then
     pass "--launch-sweep does not call the teardown for a dead row whose only look-alike window is ls-sib-2"
 else
     fail "sweep reached a sibling's window: $(cat "$STUB_TMUX_LOG")"
-fi
-if [ "$(grep -c call "$STUB_OSA_LOG" 2>/dev/null)" = 1 ] && grep -q 'w0t1p0:SW1' "$STUB_OSA_STDIN"; then
-    pass "--launch-sweep still closes the tab of the dead row that has an id, and only that one"
-else
-    fail "sweep tab close: calls=$(cat "$STUB_OSA_LOG" 2>/dev/null) stdin=$(cat "$STUB_OSA_STDIN" 2>/dev/null | head -3)"
 fi
 
 # --- Phase 6: --launch-sweep keeps a blocked row only while a live gate hold waits for it ---
@@ -369,6 +371,35 @@ if [ -n "$TRAP_SET" ] && [ -n "$WIN_MK" ] && [ -n "$TRAP_CLR" ] && [ "$TRAP_SET"
     pass "the trap is set before the window call and cleared right after it"
 else
     fail "trap order: set=$TRAP_SET window=$WIN_MK clear=$TRAP_CLR"
+fi
+
+# --- DISPATCH_CAP_USD (D-14, D-20) ---
+# Through run-as-decider.sh (none): the real ancestry check must not see this test's own parents.
+ERR="$(cd "$TMP_MAIN" && env DISPATCH_CAP_USD=12.5 PATH="$STUB_BIN:$PATH" "$SCRIPT_DIR/fixtures/run-as-decider.sh" none "$DISPATCH" hl-cap "Cap task" 2>&1 >/dev/null)"; RC=$?
+if [ "$RC" -eq 0 ] && [ "$(sql "SELECT cap_usd FROM sessions WHERE agent_id='hl-cap'")" = "12.5" ] \
+    && [ "$(cat "$STUB_NW_FILE.cap")" = "12.5" ]; then
+    pass "DISPATCH_CAP_USD valid cap is in the new row before the window command runs"
+else
+    fail "DISPATCH_CAP_USD valid cap: rc=$RC err=$ERR row=$(sql "SELECT cap_usd FROM sessions WHERE agent_id='hl-cap'") at window=$(cat "$STUB_NW_FILE.cap")"
+fi
+if [ -z "$(sql "SELECT ifnull(cap_usd, '') FROM sessions WHERE agent_id='hl-default'")" ]; then
+    pass "DISPATCH_CAP_USD unset leaves the cap null"
+else
+    fail "DISPATCH_CAP_USD unset left a cap on hl-default"
+fi
+ERR="$(dispatch DISPATCH_CAP_USD=1e3 -- hl-badcap "Bad cap task" 2>&1 >/dev/null)"; RC=$?
+if [ "$RC" -eq 1 ] && grep -q 'invalid DISPATCH_CAP_USD' <<<"$ERR" \
+    && [ -z "$(sql "SELECT agent_id FROM sessions WHERE agent_id='hl-badcap'")" ] \
+    && [ ! -d "$TMP_MAIN/.claude/worktrees/hl-badcap" ] && ! git -C "$TMP_MAIN" show-ref -q "refs/heads/session/hl-badcap"; then
+    pass "DISPATCH_CAP_USD invalid value fails before any row, worktree or branch exists"
+else
+    fail "DISPATCH_CAP_USD invalid: rc=$RC err=$ERR"
+fi
+dispatch -- hl-cap "Cap task" >/dev/null 2>&1; RC=$?
+if [ "$RC" -eq 0 ] && [ -z "$(sql "SELECT ifnull(cap_usd, '') FROM sessions WHERE agent_id='hl-cap'")" ]; then
+    pass "DISPATCH_CAP_USD re-dispatch under the same label without it shows a null cap again"
+else
+    fail "DISPATCH_CAP_USD re-dispatch: rc=$RC cap=$(sql "SELECT cap_usd FROM sessions WHERE agent_id='hl-cap'")"
 fi
 
 echo ""

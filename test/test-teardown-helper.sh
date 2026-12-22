@@ -99,7 +99,7 @@ check "R2 no server: reports no session" $(echo "$OUT" | grep -qi 'no session' &
 check "R2 no server: execution continued" $(echo "$OUT" | grep -qx reached && echo 0 || echo 1)
 
 # ---- no kill-server in the helper ----
-# (tmux_watchdog_kill holds the library's one kill-server, so only this function's body is checked)
+# (only this function's body is checked)
 HELPER_BODY="$(sed -n '/^tmux_kill_session_group() {/,/^}/p' "$REPO_DIR/orchestration/lib/tmux-session.sh")"
 check "tmux_kill_session_group body found" $(grep -q 'kill-session' <<<"$HELPER_BODY" && echo 0 || echo 1)
 check "tmux_kill_session_group has no kill-server" $(grep -q 'kill-server' <<<"$HELPER_BODY" && echo 1 || echo 0)

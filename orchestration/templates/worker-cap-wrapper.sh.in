@@ -1,0 +1,17 @@
+#!/bin/bash
+# Template: install.sh replaces @ORCH_DIR@ with the absolute orchestration folder.
+# Body of the worker cost-cap hook (PreToolUse and UserPromptSubmit). With the script in
+# place it runs it, so the payload and the output pass through untouched. With the script
+# missing it fails closed for a worker only: a cwd under /.claude/worktrees/ is denied,
+# every other session prints nothing. No node: node may be what is missing.
+G="@ORCH_DIR@/hooks/worker-cap.sh"
+[ -x "$G" ] && exec "$G"
+IN=$(cat)
+f() { printf %s "$IN" | grep -o '"'"$1"'"[[:space:]]*:[[:space:]]*"[^"\\]*"' | head -1 | sed 's/^[^:]*:[[:space:]]*"\(.*\)"$/\1/'; }
+case "$(f cwd)" in */.claude/worktrees/*) ;; *) exit 0;; esac
+M="The cost-cap hook script is missing, so this call from a live worker is denied. Restore orchestration/hooks/worker-cap.sh and retry."
+case "$(f hook_event_name)" in
+  PreToolUse) printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}' "$M" ;;
+  UserPromptSubmit) printf '{"decision":"block","reason":"%s"}' "$M" ;;
+esac
+exit 0

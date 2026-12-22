@@ -15,7 +15,7 @@ struct CadenceChip: Equatable {
 
 /// The chip rules as pure functions of the board state. No state is kept, so a chip stays while its rule holds.
 enum CadenceChips {
-    static func make(rows: [WorkflowBoard.Row], next: WorkflowGates.Next?, drift: Int, suggest: [CadenceSuggest.Entry],
+    static func make(rows: [WorkflowBoard.Row], next: WorkflowGates.Next?, drift: Int,
                      decisions: [String: Int], reviewerModel: String?, reviewerEffort: String?, agile: Bool = false,
                      codeMap: Bool = false, docsVerify: Bool = false, spike: Bool = false,
                      seldon: Bool = false, seldonFolders: [String] = []) -> [CadenceChip] {
@@ -24,7 +24,7 @@ enum CadenceChips {
         for row in rows {
             switch row.display {
             case .stage(.verify):
-                // D-02: coverage, suggest, health and audit are hidden on an agile project; the two reviews are not.
+                // D-02: coverage, health and audit are hidden on an agile project; the two reviews are not.
                 if !agile {
                     chips.append(CadenceChip(skill: "/cadence:cad-coverage", phase: row.n,
                                              rule: "board rule: phase \(row.n) is in verify"))
@@ -38,11 +38,6 @@ enum CadenceChips {
                                          innerRole: reviewer))
             default: break
             }
-        }
-        if !agile, !suggest.isEmpty {
-            var seen = Set<String>()
-            let texts = suggest.map { "\($0.subject): \($0.evidence)" }.filter { seen.insert($0).inserted }
-            chips.append(CadenceChip(skill: "/cadence:cad-suggest", phase: nil, rule: texts.joined(separator: "; ")))
         }
         if !agile, drift > 0 {
             chips.append(CadenceChip(skill: "/cadence:cad-health", phase: nil, rule: "board rule: status drift is \(drift)"))

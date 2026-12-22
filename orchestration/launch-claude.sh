@@ -1,21 +1,15 @@
 #!/usr/bin/env bash
 set +o posix
 # launch-claude.sh
-# Claude Session
-#   Ask: Root Dir Mode  OR  Project Mode
-#     Project Mode: New Project | Existing Project
-#       New Project: create dir, optionally auto-run /cadence:cad-new-project
-#       Existing: pick from /Documents/Projects list
-#   Conversation: new / resume
-#
-# Non-interactive start (the orchestrator-gui app):
+# Claude Session, started by the orchestrator-gui app. Flag-driven only: a run
+# with none of the --gui-* trigger flags prints usage on stderr and exits 1.
 #   launch-claude.sh --gui-folder <absolute-folder> [--resume <id>] --env-file <file>
 #   launch-claude.sh --gui-root [--resume <id> [--resume-session-at <uuid>]] --env-file <file>
 #   launch-claude.sh --gui-new <name> --github private|public|skip --env-file <file>
-# --gui-root is interactive option 1 (Root Dir Mode): a plain solo session in ~
+# --gui-root is Root Dir Mode: a plain solo session in ~
 # with no orchestration, no git check and the user's default model. It takes no
 # --gui-folder. The exit codes, stdout line and env file rules below are the same.
-# --gui-new is interactive New Project without the prompts. It creates
+# --gui-new creates a new project. It creates
 # $PROJECTS_DIR/<name> (<name> matches ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$), then
 # goes on as --gui-folder on it. All three flags are required, each with a value;
 # --gui-new, --gui-folder and --gui-root exclude each other. The steps: git init;
@@ -55,7 +49,7 @@ set +o posix
 # --ide and --chrome (no value, either, with --gui-root or --gui-folder only) start claude with `--ide` and `--chrome`, in
 # that order after the flags above.
 # The flags above are the only trigger (never an environment variable). No
-# prompt, no stdin, no tty, no iTerm attach, no watchdog. The folder is an
+# prompt, no stdin, no tty, nothing attaches. The folder is an
 # existing git repository top level or a linked worktree of one; a linked
 # worktree starts the session of its main repository.
 #   Exit 0  started a new base session
@@ -78,47 +72,12 @@ set +o posix
 # (the user's own environment), and a server that already runs is left
 # untouched. An existing base session is not given them.
 
-PYTHON_CMD="/opt/anaconda3/bin/python3"
-if [[ ! -x "$PYTHON_CMD" ]]; then
-    PYTHON_CMD=$(which python3 2>/dev/null || echo "python3")
-fi
-
 PROJECTS_DIR="${PROJECTS_DIR:-$HOME/Documents/Projects}"
 
 # Task dispatch functions
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-list_projects() {
-    project_dirs=()
-    if [[ -d "$PROJECTS_DIR" ]]; then
-        while IFS= read -r d; do
-            [[ -d "$d" ]] && project_dirs+=("$(basename "$d")")
-        done < <(find "$PROJECTS_DIR" -maxdepth 1 -mindepth 1 -type d | sort)
-    fi
-}
-
-pick_project() {
-    # Populates PICKED_DIR
-    list_projects
-    if [[ ${#project_dirs[@]} -eq 0 ]]; then
-        echo "  No projects found in $PROJECTS_DIR."
-        PICKED_DIR="$HOME"
-        return
-    fi
-    echo ""
-    for idx in "${!project_dirs[@]}"; do
-        printf "  %2d) %s\n" "$((idx+1))" "${project_dirs[$idx]}"
-    done
-    read -rp "Select project (1-${#project_dirs[@]}): " pidx
-    if [[ "$pidx" -ge 1 && "$pidx" -le ${#project_dirs[@]} ]] 2>/dev/null; then
-        PICKED_DIR="$PROJECTS_DIR/${project_dirs[$((pidx-1))]}"
-    else
-        echo "  Invalid – using first project."
-        PICKED_DIR="$PROJECTS_DIR/${project_dirs[0]}"
-    fi
-}
-
-# Shared by the interactive New Project path and --gui-new. Each runs inside the new git repository.
+# Used by --gui-new. Each runs inside the new git repository.
 scaffold_project() {
     local proj_name="$1"
     # .gitignore
@@ -389,6 +348,15 @@ if [[ "$_gui_folder_set" == true || "$_gui_env_set" == true || "$_gui_root" == t
         echo "Error: $_gui_folder already exists" >&2
         exit 4
     fi
+else
+    # No trigger flag: nothing has started, no tmux library is loaded, no state is touched.
+    cat >&2 <<'USAGE'
+Usage:
+  launch-claude.sh --gui-folder <absolute-folder> [--resume <id>] --env-file <file>
+  launch-claude.sh --gui-root [--resume <id>] --env-file <file>
+  launch-claude.sh --gui-new <name> --github private|public|skip --env-file <file>
+USAGE
+    exit 1
 fi
 
 # --gui-new: create the project (steps 1-6), then go on as --gui-folder on it.
@@ -418,117 +386,12 @@ fi
 
 # CLAUDE SESSION
 
-if [[ "$GUI_MODE" != true ]]; then
-echo ""
-echo "│           CLAUDE SESSION                │"
-echo ""
-echo "Mode:"
-echo "  1) Root Dir Mode  (~)"
-echo "  2) Project Mode"
-read -rp "Enter 1-2: " claude_mode
-
-TARGET_DIR="$HOME"
-AUTO_CADENCE=false
-ROOT_MODE=false
-
-case "$claude_mode" in
-    2)
-        echo ""
-        echo "Project:"
-        echo "  1) New Project"
-        echo "  2) Existing Project"
-        read -rp "Enter 1-2: " project_mode
-
-        case "$project_mode" in
-            1)
-                read -rp "Project name: " proj_name
-                if [[ -n "$proj_name" ]]; then
-                    TARGET_DIR="$PROJECTS_DIR/$proj_name"
-                    mkdir -p "$TARGET_DIR"
-                    cd "$TARGET_DIR"
-
-                    # git
-                    git init -q
-                    echo "  git init"
-
-                    scaffold_project "$proj_name"
-
-                    commit_initial_scaffold
-
-                    # GitHub repo
-                    echo ""
-                    echo "  Create GitHub repo?"
-                    echo "    1) Private"
-                    echo "    2) Public"
-                    echo "    3) Skip"
-                    read -rp "  Enter 1-3: " gh_choice
-                    gh_repo_url=""
-                    case "$gh_choice" in
-                        1)
-                            create_github_repo "$proj_name" private
-                            ;;
-                        2)
-                            create_github_repo "$proj_name" public
-                            ;;
-                        *)
-                            echo "  GitHub: skipped"
-                            ;;
-                    esac
-
-                    create_notion_project_row "$proj_name" "$gh_repo_url"
-
-                    # Index with SymDex
-                    SYMDEX_STATE_DIR=.symdex symdex index . --repo "$proj_name" >/dev/null 2>&1
-                    echo "  Indexed with SymDex"
-
-                    echo ""
-                    echo "  Created: $TARGET_DIR"
-                    AUTO_CADENCE=true
-                else
-                    echo "  No name given – using home."
-                fi
-                ;;
-            2)
-                echo ""
-                echo "Projects in $PROJECTS_DIR:"
-                pick_project
-                TARGET_DIR="$PICKED_DIR"
-                ;;
-            *)
-                echo "  Invalid – using home."
-                ROOT_MODE=true
-                ;;
-        esac
-        ;;
-    *)
-        TARGET_DIR="$HOME"
-        ROOT_MODE=true
-        ;;
-esac
-
-echo ""
-echo "  Claude session dir: $TARGET_DIR"
-
-# Orchestration or solo mode selection (D-01) -- skipped in Root Dir Mode,
-# which is always a plain solo session
-if [[ "$ROOT_MODE" == true ]]; then
-    ORCHESTRATION_MODE=false
-else
-    read -rp "Orchestration or solo session? (1=Orchestration, 2=Solo, default Orchestration): " session_mode_choice
-    case "$session_mode_choice" in
-        2) ORCHESTRATION_MODE=false ;;
-        *) ORCHESTRATION_MODE=true ;;
-    esac
-fi
-else
-    # Non-interactive mode: no prompt, no auto-cadence. --gui-folder: orchestration.
-    # --gui-root: the plain solo session in ~ (interactive option 1).
-    TARGET_DIR="$_gui_folder"
-    AUTO_CADENCE=false
-    ROOT_MODE="$_gui_root"
-    ORCHESTRATION_MODE=true
-    [[ "$_gui_root" == true ]] && ORCHESTRATION_MODE=false
-fi
+# --gui-folder: orchestration. --gui-root: the plain solo session in ~ (no
+# orchestration, no git check).
+TARGET_DIR="$_gui_folder"
+ROOT_MODE="$_gui_root"
+ORCHESTRATION_MODE=true
+[[ "$_gui_root" == true ]] && ORCHESTRATION_MODE=false
 
 # Where project state lives: the folder itself, except in non-interactive mode,
 # where a linked worktree holds no state of its own and the main repository does
@@ -578,9 +441,6 @@ else
     TMUX_HELPER_ENABLED=true
     BASE_SESSION="$(tmux_base_session_name "$TARGET_DIR")"
 fi
-
-# Multi-session prompt for project sessions (D-02 guarded by ORCHESTRATION_MODE)
-EXTRA_SESSION_LABELS=()
 
 # Conversation selection. Orchestration seeds Session 1 with the Notion task-list
 # prompt (D-03, NOTION-01) and pins the conversation to a stored id, so a relaunch
@@ -662,28 +522,18 @@ fi
 
 # Build main command
 main_cmd="$CLAUDE_CMD $CONV_ARG"
-# CLAUDE_IN_TMUX: breadcrumb for promote-session.sh, since TMUX itself is
+# CLAUDE_IN_TMUX: marks a session that runs in tmux, since TMUX itself is
 # stripped below -- Claude Code drops to 256-colour output when it sees TMUX
 env_part="CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 CLAUDE_IN_TMUX=1"
 # Marks Orchestration Session 1 for orchestrator-clear.sh (never set for Solo/Root)
 [[ "$ORCHESTRATION_MODE" == true ]] && env_part="$env_part ORCH_SESSION1=1"
 
 CLAUDE_TITLE="Main Session - Claude Code"
-$AUTO_CADENCE && CLAUDE_TITLE="$CLAUDE_TITLE [new project – /cadence:cad-new-project]"
 
 # LAUNCH
 
 echo ""
 echo "Launching session..."
-
-# ---- Repowire daemon ----
-if command -v repowire &>/dev/null; then
-    if ! repowire status &>/dev/null; then
-        echo "  Starting repowire daemon..."
-        repowire setup --daemon &>/dev/null &
-        sleep 0.5
-    fi
-fi
 
 # ---- Claude session ----
 if [[ "$TMUX_HELPER_ENABLED" != true ]]; then
@@ -833,7 +683,7 @@ fi
 
 # Write session record for Tab 1 (main/dashboard)
 if [[ "$STATE_STORE_ENABLED" == true ]]; then
-    if ! ( cd "$TARGET_DIR" && session_state_write "dashboard" "$TARGET_DIR" "running" "$$" ) 2>/dev/null; then
+    if ! ( cd "$TARGET_DIR" && session_state_write "dashboard" "$TARGET_DIR" "running" ) 2>/dev/null; then
         echo "  [state-store] Warning: Could not write session record for dashboard tab" >&2
     # session_state_write is INSERT OR REPLACE and wipes the path columns: store them after it
     elif ! ( cd "$TARGET_DIR" && session_state_set_session_files "dashboard" "$_sf_inbox" "$_sf_out" ) 2>/dev/null; then
@@ -847,33 +697,7 @@ if [[ "$STATE_STORE_ENABLED" == true ]]; then
     ( cd "$TARGET_DIR" && "$SCRIPT_DIR/lib/dispatch-task.sh" --launch-sweep ) >/dev/null 2>&1 || true
 fi
 
-# Non-interactive mode ends here: the base name is the last stdout line and
-# nothing attaches, watches iTerm or reads stdin.
-if [[ "$GUI_MODE" == true ]]; then
-    printf '%s\n' "$BASE_SESSION"
-    [[ "$_gui_reused" == true ]] && exit 3
-    exit 0
-fi
-
-# Attach current terminal to the base session as a tmux client (Pattern 1) --
-# the grouped-session attach gives independent focus while sharing windows.
-_attach_cmd="$(tmux_client_attach_cmd "$BASE_SESSION" dashboard)"
-# iTerm quit -> tmux_watchdog_kill: end the tmux server, or only the sessions of projects
-# the GUI app did not start when one is marked CLAUDE_GUI. Detach closes the tab too, and
-# with QuitWhenAllWindowsClosed that also ends the server -- accepted.
-# Detached process on purpose: anything inside the tab dies with the tab.
-# ps not pgrep: hardened runtime hides iTerm2 from pgrep entirely, so pgrep
-# reported it dead on the first tick and killed the server at launch.
-if ! pgrep -f 'orchestrator-iterm-watchdog' >/dev/null 2>&1; then
-    nohup bash -c ': orchestrator-iterm-watchdog; while ps -Ao comm= | grep -q "/iTerm2$"; do sleep 5; done; source "$1" && tmux_watchdog_kill' orchestrator-iterm-watchdog "$SCRIPT_DIR/lib/tmux-session.sh" >/dev/null 2>&1 &
-    disown
-fi
-
-# Title escape from inside the tmux temp script (L353) is swallowed by tmux --
-# only one printed here, in the real terminal right before exec, reaches iTerm.
-if [[ "$ORCHESTRATION_MODE" == true ]]; then
-    printf '\033]0;Orchestrator\007'
-else
-    printf '\033]0;%s\007' "$(basename "$TARGET_DIR")"
-fi
-exec bash -c "$_attach_cmd"
+# The base name is the last stdout line; nothing attaches or reads stdin.
+printf '%s\n' "$BASE_SESSION"
+[[ "$_gui_reused" == true ]] && exit 3
+exit 0

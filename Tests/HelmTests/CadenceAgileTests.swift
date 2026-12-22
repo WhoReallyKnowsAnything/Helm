@@ -19,34 +19,53 @@ import Testing
         #expect(!CadenceAgile.isAgile(project: try project(state: #"{"path":"old"}"#)))
     }
 
-    @Test func parsesNullRelease() throws {
-        let value = try CadenceAgile.parse(#"{"ok":true,"release":null,"next":null}"#).get()
-        #expect(value.release == nil && value.next == nil)
-        #expect(value.display == ["no release open"])
+    @Test func parsesNothingStepWithNoRelease() throws {
+        let value = try CadenceAgile.parse(#"{"ok":true,"step":"nothing","warnings":[]}"#).get()
+        #expect(value.release == nil && value.sprint == nil && value.step == "nothing")
+        #expect(value.display == ["no release open", "nothing"])
     }
 
-    @Test func parsesRefineStep() throws {
-        let value = try CadenceAgile.parse(
-            #"{"ok":true,"release":"Alpha","next":{"id":"E-01","name":"First epic","status":"backlog","step":"refine"}}"#).get()
-        #expect(value.release == "Alpha")
-        #expect(value.next?.step == "refine")
-        #expect(value.display == ["Alpha", "E-01 First epic", "refine"])
+    @Test func parsesBuildStepWithSprint() throws {
+        let value = try CadenceAgile.parse(#"{"ok":true,"step":"build","sprint":3,"warnings":[]}"#).get()
+        #expect(value.step == "build" && value.sprint == 3)
+        #expect(value.display == ["no release open", "sprint 3", "build"])
     }
 
-    @Test func parsesBuildStepWithStory() throws {
-        let value = try CadenceAgile.parse(
-            #"{"ok":true,"release":"Alpha","next":{"id":"E-01","name":"First epic","status":"active","step":"build","story":{"id":"S-02","title":"Do it","size":"S","status":"ready"}}}"#).get()
-        #expect(value.next?.storyId == "S-02")
-        #expect(value.display == ["Alpha", "S-02 Do it", "build"])
+    @Test func parsesPlanningStepsAndKeepsAnUnknownOne() throws {
+        #expect(try CadenceAgile.parse(#"{"ok":true,"step":"sprint-planning"}"#).get().step == "sprint-planning")
+        #expect(try CadenceAgile.parse(#"{"ok":true,"step":"refinement"}"#).get().step == "refinement")
+        #expect(try CadenceAgile.parse(#"{"ok":true,"step":"retrospective","sprint":2}"#).get().step == "retrospective")
+        #expect(try CadenceAgile.parse(#"{"ok":true,"step":"later-word"}"#).get().step == "later-word")
     }
 
-    @Test func parsesCloseStepWithNoId() throws {
-        let value = try CadenceAgile.parse(
-            #"{"ok":true,"release":"Alpha","next":{"step":"close","requirements":["R-1"]},"closing":true}"#).get()
-        #expect(value.next?.step == "close" && value.next?.id == nil)
-        #expect(value.display == ["Alpha", "close"])
+    @Test func aStepWordIsRequiredAndASprintMustBeANumber() {
+        guard case .failure = CadenceAgile.parse(#"{"ok":true,"sprint":1}"#) else { Issue.record("no step loaded"); return }
+        guard case .failure = CadenceAgile.parse(#"{"ok":true,"step":"build","sprint":"one"}"#) else {
+            Issue.record("text sprint loaded"); return
+        }
     }
 
+    @Test func releaseNameComesFromTheConfigAnswer() throws {
+        let open = try CadenceAgile.parseRelease(#"{"ok":true,"values":{"git.release_branch_name":"release/v1.2"},"source":"repo"}"#).get()
+        #expect(open == "release/v1.2")
+        let none = try CadenceAgile.parseRelease(#"{"ok":true,"values":{"git.release_branch_name":null}}"#).get()
+        #expect(none == nil)
+        guard case .failure = CadenceAgile.parseRelease(#"{"ok":true,"values":{"git.release_branch_name":7}}"#) else {
+            Issue.record("numeric release loaded"); return
+        }
+        guard case .failure(let refused) = CadenceAgile.parseRelease(#"{"ok":false,"reason":"unknown-key"}"#) else {
+            Issue.record("refusal loaded"); return
+        }
+        #expect(refused.reason.contains("unknown-key"))
+    }
+
+    @Test func displayNamesTheReleaseThenTheSprintThenTheStep() {
+        let value = CadenceAgile(release: "release/v1.2", step: "review", sprint: 4)
+        #expect(value.display == ["release/v1.2", "sprint 4", "review"])
+        #expect(CadenceAgile(release: "release/v1.2", step: "refinement", sprint: nil).display == ["release/v1.2", "refinement"])
+    }
+
+    /// One stub for both scripts: `step` answers the agile step, `get` answers the release name.
     private func stub(_ body: String) throws -> CadenceLocator.Scripts {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -55,14 +74,37 @@ import Testing
         return CadenceLocator.Scripts(node: "/bin/sh", planning: path, config: path, agile: path)
     }
 
-    @Test func runParsesStdoutAndPassesTheArguments() throws {
+    private func stub(next: String, get: String, exit code: Int = 0, log: String? = nil) throws -> CadenceLocator.Scripts {
+        let record = log.map { "echo \"$*\" >> '\($0)'; " } ?? ""
+        return try stub("\(record)case \"$1\" in step) echo '\(next)';; get) echo '\(get)';; esac; exit \(code)")
+    }
+
+    @Test func runReadsTheStepAndTheReleaseAndPassesTheArguments() throws {
         let folder = try project(state: nil)
-        let argsFile = folder + "/args.txt"
-        let scripts = try stub("echo \"$*\" > '\(argsFile)'; echo '{\"ok\":true,\"release\":null,\"next\":null}'")
+        let log = folder + "/args.txt"
+        let scripts = try stub(
+            next: #"{"ok":true,"step":"build","sprint":3,"warnings":[]}"#,
+            get: #"{"ok":true,"values":{"git.release_branch_name":"release/v1.2"}}"#, log: log)
         let value = try CadenceAgile.run(scripts, project: folder).get()
-        #expect(value.release == nil)
-        let args = try String(contentsOfFile: argsFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
-        #expect(args == "next --dir \(folder)/.planning")
+        #expect(value == CadenceAgile(release: "release/v1.2", step: "build", sprint: 3))
+        let args = try String(contentsOfFile: log, encoding: .utf8).split(separator: "\n").map(String.init)
+        #expect(args == ["step --dir \(folder)/.planning", "get --file \(folder)/.planning/config.json git.release_branch_name"])
+    }
+
+    @Test func runWithNoReleaseOpenStillShowsTheStep() throws {
+        let folder = try project(state: nil)
+        let scripts = try stub(
+            next: #"{"ok":true,"step":"sprint-planning","warnings":[]}"#,
+            get: #"{"ok":true,"values":{"git.release_branch_name":null}}"#)
+        let value = try CadenceAgile.run(scripts, project: folder).get()
+        #expect(value.release == nil && value.display == ["no release open", "sprint-planning"])
+    }
+
+    @Test func aFailedConfigReadFailsTheRun() throws {
+        let folder = try project(state: nil)
+        let refused = try stub(next: #"{"ok":true,"step":"build","sprint":1}"#, get: #"{"ok":false,"reason":"unknown-key"}"#)
+        guard case .failure(let failure) = CadenceAgile.run(refused, project: folder) else { Issue.record("loaded"); return }
+        #expect(failure.reason.contains("unknown-key"))
     }
 
     @Test func runFailuresCarryTheirReason() throws {

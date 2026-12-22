@@ -43,16 +43,11 @@ CREATE TABLE IF NOT EXISTS sessions (
     agent_id TEXT PRIMARY KEY,
     worktree_path TEXT NOT NULL UNIQUE,
     status TEXT NOT NULL CHECK(status IN ('running','blocked','done','merged','stalled','dead')),
-    retry_count INTEGER NOT NULL DEFAULT 0,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     pid INTEGER,
     last_activity_at DATETIME,
-    iterm_session_id TEXT,
-    pending_operation TEXT,
-    task_title TEXT,
-    nomatch_strikes INTEGER NOT NULL DEFAULT 0,
-    op_seq INTEGER NOT NULL DEFAULT 0
+    task_title TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_status ON sessions(status);
@@ -68,6 +63,13 @@ CREATE TABLE IF NOT EXISTS dependencies (
 );
 
 CREATE INDEX IF NOT EXISTS idx_dep_upstream ON dependencies(upstream_agent_id);
+
+-- One project-wide cost cap. id = 1 is the only row the CHECK admits.
+CREATE TABLE IF NOT EXISTS project_cap (
+    id INTEGER PRIMARY KEY CHECK(id = 1),
+    cap_usd REAL NOT NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 SCHEMA_EOF
 then
   echo "Error: failed to create database schema" >&2
@@ -87,7 +89,7 @@ fi
 # (hooks write the first three, dispatch the last two). Two inits can race on
 # the same db (dispatch + resume): the loser's ALTER fails "duplicate column",
 # so a failed ALTER only counts as an error if the column is still missing.
-for COLUMN in pending_operation task_title last_event last_message claude_session_id model effort inbox_path out_path; do
+for COLUMN in task_title last_event last_message claude_session_id model effort inbox_path out_path; do
   if ! sqlite3 "$DB_PATH" "PRAGMA table_info(sessions);" | cut -d'|' -f2 | grep -qx "$COLUMN"; then
     if ! sqlite3 "$DB_PATH" "ALTER TABLE sessions ADD COLUMN $COLUMN TEXT;" &&
        ! sqlite3 "$DB_PATH" "PRAGMA table_info(sessions);" | cut -d'|' -f2 | grep -qx "$COLUMN"; then
@@ -97,20 +99,12 @@ for COLUMN in pending_operation task_title last_event last_message claude_sessio
   fi
 done
 
-# nomatch_strikes is INTEGER NOT NULL DEFAULT 0, not TEXT -- kept out of the
-# loop above so its ALTER TABLE statement can carry the right type/default.
-if ! sqlite3 "$DB_PATH" "PRAGMA table_info(sessions);" | cut -d'|' -f2 | grep -qx "nomatch_strikes"; then
-  if ! sqlite3 "$DB_PATH" "ALTER TABLE sessions ADD COLUMN nomatch_strikes INTEGER NOT NULL DEFAULT 0;"; then
-    echo "Error: failed to add nomatch_strikes column to $DB_PATH" >&2
-    exit 1
-  fi
-fi
-
-# op_seq counts pending_operation recordings per row (a per-dialog sequence
-# number); same INTEGER NOT NULL DEFAULT 0 shape and guard as nomatch_strikes.
-if ! sqlite3 "$DB_PATH" "PRAGMA table_info(sessions);" | cut -d'|' -f2 | grep -qx "op_seq"; then
-  if ! sqlite3 "$DB_PATH" "ALTER TABLE sessions ADD COLUMN op_seq INTEGER NOT NULL DEFAULT 0;"; then
-    echo "Error: failed to add op_seq column to $DB_PATH" >&2
+# Per-worker cost cap: nullable REAL (null = no cap). Same guard and race rule
+# as the TEXT columns above; set by dispatch after the row write, never by it.
+if ! sqlite3 "$DB_PATH" "PRAGMA table_info(sessions);" | cut -d'|' -f2 | grep -qx cap_usd; then
+  if ! sqlite3 "$DB_PATH" "ALTER TABLE sessions ADD COLUMN cap_usd REAL;" &&
+     ! sqlite3 "$DB_PATH" "PRAGMA table_info(sessions);" | cut -d'|' -f2 | grep -qx cap_usd; then
+    echo "Error: failed to add cap_usd column to $DB_PATH" >&2
     exit 1
   fi
 fi

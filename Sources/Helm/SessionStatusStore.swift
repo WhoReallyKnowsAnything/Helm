@@ -9,6 +9,14 @@ final class SessionStatusStore: ObservableObject {
         let fold: SessionStatusFold
         /// The log file's modification time, not an event timestamp (D-05).
         let modified: Date
+        /// The log file's creation date: when the session started, for a node with no database row (the orchestrator).
+        let started: Date?
+
+        init(fold: SessionStatusFold, modified: Date, started: Date? = nil) {
+            self.fold = fold
+            self.modified = modified
+            self.started = started
+        }
     }
 
     /// A path whose file does not exist has no entry (D-08).
@@ -25,9 +33,9 @@ final class SessionStatusStore: ObservableObject {
             let read = reader.read()
             if read.reset { fold = SessionStatusFold() }
             fold.feed(read.lines)
-            guard let modified = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
-            else { return nil }
-            return Entry(fold: fold, modified: modified)
+            let attributes = try? FileManager.default.attributesOfItem(atPath: path)
+            guard let modified = attributes?[.modificationDate] as? Date else { return nil }
+            return Entry(fold: fold, modified: modified, started: attributes?[.creationDate] as? Date)
         }
     }
 

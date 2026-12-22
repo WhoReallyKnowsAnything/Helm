@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "kind": "helm",
+  "createdAt": "2026-12-17T17:22:45Z",
+  "expectedFix": "Marking dispatch text and worker-rules text and adding prediction rule change no prompt text, so orchestrator prompt, worker prompt and text every worker receives stay byte-identical, and base run and change run on same tree should score and cost same within run-to-run noise.",
+  "promptHash": "c7ff8018cd5b098002bf047ac15ed5bd2f359d3bf4c2c7de725eab5f988a4d6d",
+  "parts": [
+    {
+      "name": "orchestrator-prompt",
+      "files": [
+        "orchestration/prompts/task-drafting-mode.md"
+      ],
+      "sha256": "552ce80eee9ff843d46cced72c5346722c5d1f233426f5ee06434bd4e856ca78"
+    },
+    {
+      "name": "worker-prompt",
+      "files": [
+        "orchestration/prompts/worker-dependency-awareness.md"
+      ],
+      "sha256": "1cc5e4bb5dd55275597149bdcea44164ccf05f685100479916add83d0e177ae7"
+    },
+    {
+      "name": "dispatch-text",
+      "files": [
+        "orchestration/lib/dispatch-task.sh"
+      ],
+      "sha256": "0b76ab464d13f0063b39482aa547b7c43411093cb8a225cec49c5cdddab95d7c"
+    },
+    {
+      "name": "worker-rules-text",
+      "files": [
+        "orchestration/lib/worker-rules.sh"
+      ],
+      "sha256": "c388cdae4e601896d8189f01729dec95a72201efde6bd8d2e556308c36657970"
+    }
+  ],
+  "outcomes": [
+    {
+      "recordedAt": "2026-12-17T17:22:50Z",
+      "model": "sonnet",
+      "tasks": [
+        "docstring",
+        "off-by-one"
+      ],
+      "baseFile": "outcome-1-base.json",
+      "changeFile": "outcome-1-change.json",
+      "base": {
+        "passed": 13,
+        "total": 14,
+        "costUsd": 0.7355145
+      },
+      "change": {
+        "passed": 13,
+        "total": 14,
+        "costUsd": 0.7060001
+      },
+      "scoreDeltaPp": 0,
+      "costDeltaUsd": -0.0295
+    }
+  ],
+  "regressions": []
+}

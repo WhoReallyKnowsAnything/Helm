@@ -197,12 +197,12 @@ The workflow area is one shell with a phase picker and a tab per stage:
 
 | Tab | What it shows |
 |---|---|
-| **Board** | One row per phase of the current milestone, with the milestone's "N of M" progress, each phase's stage, its worker's status (running, waiting to merge, ended, question waiting, plan ready) and a read-only mark for any held git operation. One primary **Next** button starts the next stage with the right model and effort. Phase checks (coverage, minimalism review, decision review) are 1-click buttons on their row; project-wide checks (suggest, health, audit) are in the **Suggested** menu. Approve and Deny stay in the project's hold bar. |
+| **Board** | One row per phase of the current milestone, with the milestone's "N of M" progress, each phase's stage, its worker's status (running, waiting to merge, ended, question waiting, plan ready) and a read-only mark for any held git operation. One primary **Next** button starts the next stage with the right model and effort. Phase checks (coverage, minimalism review, decision review) are 1-click buttons on their row; project-wide checks (health, audit, map, docs verify) are in the **Suggested** menu. Approve and Deny stay in the project's hold bar. |
 | **Context** | The gray areas Cadence asks about, as cards you answer, and the decisions and acceptance criteria it records. |
 | **Plan** | The phase plans, the plan check and the plan review. **Approve** moves on to execute. |
 | **Execute** | Live progress of an execute run: waves, plans, each plan's commits and any checkpoint that needs you. |
 | **Verify** | The UAT checklist. Mark each item **Pass** or **Fail**; a failed item can be sent back for a fix. |
-| **Run record** | Cadence's run record: what each role did, its cost, and tuning suggestions you can apply to the Cadence config. |
+| **Run record** | Cadence's run record: the review and risk-check outcomes `trace render` reports. Cadence 5.1 keeps no per-agent figures. |
 | **Milestone** | The milestone audit, the close, and the land step (push, pull request, merge, tag). |
 
 Each stage runs as its own worker (for example `cad-execute-p2`). Stage gates
@@ -212,7 +212,23 @@ files.
 
 The app follows Cadence 4.3's layout, where run records live under
 `.planning/records/` and each phase's reviews and reports live under
-`.planning/phases/<N>/records/`.
+`.planning/phases/<N>/records/`. It is checked against Cadence 5.1.2
+(`docs/cadence-5x-compat-2026-12-15.md`).
+
+### After a Cadence update
+
+Run these commands in this order:
+
+1. Update the plugin: `claude plugin update cadence@cadence`
+2. Add the lean-ctx tools to the new agents: `~/.claude/cadence-local-patches/apply-lean-ctx.sh`
+3. Check every place Helm uses Cadence: `node scripts/cadence-compat-check.mjs`
+
+The check finds the new install through `~/.claude/plugins/installed_plugins.json`.
+To check another install, give its folder as the argument or in `CADENCE_ROOT`.
+Exit 0 means every touch point is still there. Exit 1 prints one line for each
+miss. Fix Helm, or update `scripts/cadence-touchpoints.txt` when Helm changes
+what it uses. The check proves names and flags only, so open the Board on a
+project after an update as well.
 
 ## Safety model
 
@@ -296,7 +312,8 @@ Helm needs Apple silicon and macOS 27 or later, as Requirements says.
 
 5. Open Helm once. It copies the orchestrator to
    `~/Library/Application Support/Helm/orchestration`.
-6. Run `install.sh` from that folder. It needs `node`.
+6. Run `install.sh` from that folder. It needs `node`. It refuses to run from
+   any other folder.
 
    ```bash
    "$HOME/Library/Application Support/Helm/orchestration/install.sh"
@@ -319,7 +336,8 @@ Then finish the setup:
 1. Open `/Applications/Helm.app` once. It copies the orchestrator to
    `~/Library/Application Support/Helm/orchestration`.
 2. Run `install.sh` from that folder. It registers the hooks in
-   `~/.claude/settings.json` and installs the LaunchAgent. It needs `node`.
+   `~/.claude/settings.json` and installs the LaunchAgent. It needs `node`. It
+   refuses to run from any other folder.
 
    ```bash
    "$HOME/Library/Application Support/Helm/orchestration/install.sh"

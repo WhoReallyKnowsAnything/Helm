@@ -12,10 +12,16 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The prompt audit check reads the baseline commit and each entry's origin from history.
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Install tmux and jq
         run: brew install tmux jq coreutils
-      - name: Run the orchestrator shell tests
-        run: bash test/run-all.sh
+      - name: Run the orchestrator shell tests with an empty home
+        run: HOME="$(mktemp -d)" bash test/run-all.sh
 
   swift-tests:
     # Hosted macOS 27 image (preview). Package.swift needs macOS 27 and tools 6.4.

@@ -22,9 +22,8 @@ struct WorkflowBoard: Equatable {
     var health: CadenceHealth?
     /// The config check (CONFIG-01). A failure holds its reason and leaves the rest of the board alone.
     var configCheck: Result<CadenceConfigCheck, CadenceLocator.Failure>?
-    /// The suggested-skill chips, and why the suggest read failed (that reason replaces only the suggest chip).
+    /// The suggested-skill chips.
     var chips: [CadenceChip] = []
-    var suggestReason: String?
     /// Set only on a Cadence agile project (D-01); nil means old path. A failed `agile.mjs` run stays in here.
     var agile: Result<CadenceAgile, CadenceLocator.Failure>?
 
@@ -418,14 +417,6 @@ final class WorkflowStore: ObservableObject {
         _ = await deliver(label: Self.agileLabel, WorkflowDispatch.agileLine(brief: slug, routing: panel.agile))
     }
 
-    /// A priced run-record tweak. Same gates as a chip press: the chips-off reason, the utility routing, the held-label check.
-    func pressConfigPair(action: String, proposed: String) async {
-        guard let panel else { return }
-        if let why = panel.chipsOff { message = why; return }
-        _ = await deliver(label: WorkflowDispatch.label(skill: "/cadence:cad-config", phase: nil),
-                          WorkflowDispatch.suggestionConfigLine(action: action, proposed: proposed, routing: panel.utility))
-    }
-
     private func send(_ target: WorkflowPanel.Target, reason: String?) async -> Bool {
         await deliver(label: WorkflowDispatch.label(stage: target.stage, phase: target.phase),
                       WorkflowDispatch.line(stage: target.stage, phase: target.phase, routing: target.routing, reason: reason))
@@ -556,12 +547,6 @@ final class WorkflowStore: ObservableObject {
         let openHasContext = open.map { WorkflowStageMap.hasContext(project: project, phase: $0.n) } ?? false
         let (next, skipAhead) = WorkflowBoard.derive(status: status, config: config, hasContext: openHasContext, audit: audit)
         let configCheck = CadenceConfigCheck.run(scripts, project: project)
-        var suggest: [CadenceSuggest.Entry] = []
-        var suggestReason: String?
-        switch CadenceSuggest.run(scripts, project: project) {
-        case .success(let found): suggest = found
-        case .failure(let problem): suggestReason = problem.reason
-        }
         let decisions = CadenceChips.decisionCounts(project: project, rows: rows)
         var reviewer: (model: String, effort: String)?
         var codeMap = false
@@ -575,21 +560,20 @@ final class WorkflowStore: ObservableObject {
             milestone: WorkflowStageMap.milestoneName(roadmap: roadmap, status: status), rows: rows,
             status: status, config: config, audit: audit, next: next, skipAhead: skipAhead,
             health: health, configCheck: configCheck,
-            chips: CadenceChips.make(rows: rows, next: next, drift: status.drift, suggest: suggest, decisions: decisions,
+            chips: CadenceChips.make(rows: rows, next: next, drift: status.drift, decisions: decisions,
                                      reviewerModel: reviewer?.model, reviewerEffort: reviewer?.effort, codeMap: codeMap,
                                      docsVerify: true, spike: true, seldon: true,
-                                     seldonFolders: CadenceChips.seldonFolders(project: project)),
-            suggestReason: suggestReason))
+                                     seldonFolders: CadenceChips.seldonFolders(project: project))))
     }
 
-    /// The board of an agile project (D-03): the agile result only, no rows, status, audit, health or suggest runs.
+    /// The board of an agile project (D-03): the agile result only, no rows, status, audit or health runs.
     nonisolated static func agileBoard(_ scripts: CadenceLocator.Scripts, project: String) -> WorkflowBoard {
         let agile = CadenceAgile.run(scripts, project: project)
         var milestone = "Agile project"
         if case .success(let found) = agile, let release = found.release { milestone = release }
         return WorkflowBoard(
             milestone: milestone, rows: [],
-            chips: CadenceChips.make(rows: [], next: nil, drift: 0, suggest: [], decisions: [:],
+            chips: CadenceChips.make(rows: [], next: nil, drift: 0, decisions: [:],
                                      reviewerModel: nil, reviewerEffort: nil, agile: true, seldon: true,
                                      seldonFolders: CadenceChips.seldonFolders(project: project)),
             agile: agile)

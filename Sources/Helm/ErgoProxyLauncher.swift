@@ -6,10 +6,14 @@ import OSLog
 enum ErgoProxyLauncher {
     static let defaultScript = NSHomeDirectory() + "/.config/helm-ergo/ergo.sh"
 
+    static func isInstalled(script: String = defaultScript) -> Bool {
+        FileManager.default.isExecutableFile(atPath: script)
+    }
+
     /// Runs `zsh <script> up` detached (it blocks up to 40 s). Returns false when the script is missing or not executable.
     @discardableResult
     static func start(script: String = defaultScript) -> Bool {
-        guard FileManager.default.isExecutableFile(atPath: script) else { return false }
+        guard isInstalled(script: script) else { return false }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/zsh")
         p.arguments = [script, "up"]

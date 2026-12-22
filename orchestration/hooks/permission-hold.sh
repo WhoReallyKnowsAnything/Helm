@@ -44,7 +44,7 @@ LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)/lib"
 LIB_OK=""
 source "$LIB_DIR/session-state.sh" 2>/dev/null \
   && source "$LIB_DIR/gate-hold.sh" 2>/dev/null \
-  && declare -F live_worker_agent gate_hold_run gate_hold_permission_id gate_hold_json_op >/dev/null \
+  && declare -F live_worker_agent find_live_worker gate_hold_run gate_hold_permission_id gate_hold_json_op >/dev/null \
   && LIB_OK=1
 if [[ -z "$LIB_OK" ]]; then
   case "$cwd" in
@@ -53,25 +53,6 @@ if [[ -z "$LIB_OK" ]]; then
   esac
   exit 0
 fi
-
-# find_live_worker cwd: sets agent and WORKER_ROOT (the worktree that holds the
-# cwd). Not run in a subshell, so both survive. live_worker_agent reads the state
-# db of the process's own cwd and resolves the nearest git root, so it is asked
-# from each ancestor that has a .git entry in turn. A worker whose cwd sits in a
-# nested git repo (nearest root = the nested repo, which has no state db) is still
-# found at its own worktree, and the lookup does not depend on the directory
-# Claude Code started this hook in.
-find_live_worker() {
-  local d="$1"
-  while :; do
-    if [[ -e "$d/.git" ]] && agent=$(cd "$d" 2>/dev/null && live_worker_agent "$d"); then
-      WORKER_ROOT="$d"
-      return 0
-    fi
-    [[ "$d" == / || -z "$d" ]] && return 1
-    d="${d%/*}"; d="${d:-/}"
-  done
-}
 
 agent=""; WORKER_ROOT=""
 find_live_worker "$cwd" || exit 0

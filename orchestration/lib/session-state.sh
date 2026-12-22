@@ -88,13 +88,13 @@ session_state_read() {
 }
 
 # session_state_list
-# Lists all sessions pipe-separated: agent_id, status, worktree_path, pid, created_at, retry_count, updated_at
+# Lists all sessions pipe-separated: agent_id, status, worktree_path, pid, created_at, updated_at
 # Returns 0 on success, 1 on error
 session_state_list() {
     local db_path
     db_path=$(session_state_db_path) || return 1
     
-    if ! command sqlite3 -cmd ".timeout 5000" -cmd "PRAGMA synchronous = NORMAL;" "$db_path" "SELECT agent_id, status, worktree_path, pid, created_at, retry_count, updated_at FROM sessions ORDER BY agent_id;"; then
+    if ! command sqlite3 -cmd ".timeout 5000" -cmd "PRAGMA synchronous = NORMAL;" "$db_path" "SELECT agent_id, status, worktree_path, pid, created_at, updated_at FROM sessions ORDER BY agent_id;"; then
         echo "Error: failed to list sessions from $db_path" >&2
         return 1
     fi
@@ -160,172 +160,6 @@ COMMIT;"
     fi
     
     return 0
-}
-# session_state_mark_stalled agent_id
-# Marks a session as stalled (convenience wrapper for session_state_update_status)
-# Returns 0 on success, 1 on error
-session_state_mark_stalled() {
-    local agent_id="$1"
-    session_state_update_status "$agent_id" "stalled"
-}
-
-# session_state_get_pid agent_id
-# Returns the PID for the given agent_id
-# Returns empty string if not found or NULL in DB
-# Returns 0 on success, 1 on error
-session_state_get_pid() {
-    local agent_id="$1"
-    local db_path
-    
-    db_path=$(session_state_db_path) || return 1
-
-    local esc_agent_id
-    esc_agent_id=$(printf '%s' "$agent_id" | sed "s/'/''/g")
-    
-    local result
-    if ! result=$(command sqlite3 -cmd ".timeout 5000" -cmd "PRAGMA synchronous = NORMAL;" "$db_path" "SELECT pid FROM sessions WHERE agent_id = '$esc_agent_id';") ; then
-        echo "Error: failed to read PID for $agent_id from $db_path" >&2
-        return 1
-    fi
-    
-    # sqlite3 returns empty string for NULL, which is what we want
-    echo "$result"
-    return 0
-}
-
-# session_state_increment_retry agent_id
-# Increments retry_count by 1 for the given session
-# Returns 0 on success, 1 on error
-session_state_increment_retry() {
-    local agent_id="$1"
-    local db_path
-    db_path=$(session_state_db_path) || return 1
-
-    local esc_agent_id
-    esc_agent_id=$(printf '%s' "$agent_id" | sed "s/'/''/g")
-
-    if ! command sqlite3 -cmd ".timeout 5000" -cmd "PRAGMA synchronous = NORMAL;" "$db_path" <<EOF
-BEGIN IMMEDIATE;
-UPDATE sessions SET retry_count = retry_count + 1, updated_at = CURRENT_TIMESTAMP
-WHERE agent_id = '$esc_agent_id';
-COMMIT;
-EOF
-    then
-        echo "Error: failed to increment retry_count for $agent_id in $db_path" >&2
-        return 1
-    fi
-    return 0
-}
-
-# session_state_reset_retry agent_id
-# Resets retry_count to 0 for the given session
-# Returns 0 on success, 1 on error
-session_state_reset_retry() {
-    local agent_id="$1"
-    local db_path
-    db_path=$(session_state_db_path) || return 1
-
-    local esc_agent_id
-    esc_agent_id=$(printf '%s' "$agent_id" | sed "s/'/''/g")
-
-    if ! command sqlite3 -cmd ".timeout 5000" -cmd "PRAGMA synchronous = NORMAL;" "$db_path" <<EOF
-BEGIN IMMEDIATE;
-UPDATE sessions SET retry_count = 0, updated_at = CURRENT_TIMESTAMP
-WHERE agent_id = '$esc_agent_id';
-COMMIT;
-EOF
-    then
-        echo "Error: failed to reset retry_count for $agent_id in $db_path" >&2
-        return 1
-    fi
-    return 0
-}
-
-# session_state_write_with_iterm_id agent_id worktree_path status [pid] [iterm_session_id]
-# Inserts or replaces a session record with iTerm session ID
-# Returns 0 on success, 1 on error
-session_state_write_with_iterm_id() {
-    local agent_id="$1"
-    local worktree_path="$2"
-    local status="$3"
-    local pid="${4:-}"
-    local iterm_session_id="${5:-}"
-
-    local db_path
-    db_path=$(session_state_db_path) || return 1
-
-    local esc_agent_id esc_worktree_path esc_status esc_iterm_session_id
-    esc_agent_id=$(printf '%s' "$agent_id" | sed "s/'/''/g")
-    esc_worktree_path=$(printf '%s' "$worktree_path" | sed "s/'/''/g")
-    esc_status=$(printf '%s' "$status" | sed "s/'/''/g")
-    esc_iterm_session_id=$(printf '%s' "$iterm_session_id" | sed "s/'/''/g")
-
-    local pid_value iterm_value
-    if [ -n "$pid" ]; then
-        pid_value="$pid"
-    else
-        pid_value="NULL"
-    fi
-
-    if [ -n "$iterm_session_id" ]; then
-        iterm_value="'$esc_iterm_session_id'" 
-    else
-        iterm_value="NULL"
-    fi
-
-    if ! command sqlite3 -cmd ".timeout 5000" -cmd "PRAGMA synchronous = NORMAL;" "$db_path" <<EOF
-BEGIN IMMEDIATE;
-INSERT OR REPLACE INTO sessions 
-  (agent_id, worktree_path, status, pid, iterm_session_id, updated_at)
-VALUES ('$esc_agent_id', '$esc_worktree_path', '$esc_status', $pid_value, $iterm_value, CURRENT_TIMESTAMP);
-COMMIT;
-EOF
-    then
-        echo "Error: failed to write session record with iTerm ID for $agent_id" >&2
-        return 1
-    fi
-    return 0
-}
-
-# session_state_get_iterm_id agent_id
-# Returns the iTerm session ID for the given agent_id
-# Returns empty string if not found or NULL in DB
-# Returns 0 on success, 1 on error
-session_state_get_iterm_id() {
-    local agent_id="$1"
-    local db_path
-
-    db_path=$(session_state_db_path) || return 1
-
-    local esc_agent_id
-    esc_agent_id=$(printf '%s' "$agent_id" | sed "s/'/''/g")
-
-    local result
-    if ! result=$(command sqlite3 -cmd ".timeout 5000" "$db_path" "SELECT iterm_session_id FROM sessions WHERE agent_id = '$esc_agent_id' LIMIT 1;") ; then
-        return 1
-    fi
-
-    echo "$result"
-    return 0
-}
-
-# session_state_set_iterm_id agent_id iterm_session_id
-# Stores the iTerm tab id of a live row (running, blocked or stalled) with an
-# UPDATE that touches nothing else, not even updated_at. Not
-# session_state_write_with_iterm_id: that one is INSERT OR REPLACE and would
-# erase the event, session-id, model and effort columns. Returns 1 when no row
-# was changed (unknown agent, or the row is no longer live) or sqlite failed.
-session_state_set_iterm_id() {
-    local db_path esc_agent_id esc_id changed
-    db_path=$(session_state_db_path) || return 1
-    esc_agent_id=$(session_state_sql_escape "$1")
-    esc_id=$(session_state_sql_escape "$2")
-
-    if ! changed=$(command sqlite3 -cmd ".timeout 5000" "$db_path" "UPDATE sessions SET iterm_session_id = '$esc_id' WHERE agent_id = '$esc_agent_id' AND status IN ('running','blocked','stalled'); SELECT changes();"); then
-        echo "Error: failed to set iterm_session_id for $1 in $db_path" >&2
-        return 1
-    fi
-    [[ "$changed" == 1 ]]
 }
 
 # session_state_add_dependency dependent_agent_id upstream_agent_id artifact
@@ -429,93 +263,8 @@ EOF
     return 0
 }
 
-# session_state_set_pending_operation agent_id operation
-# Sets the pending_operation column for a session, touches updated_at.
-# Does not touch status - session_state_update_status already owns that
-# field, and this split keeps a detection hook able to record an operation
-# without asserting a status it cannot actually observe.
-# Also resets nomatch_strikes to 0: a new operation starts a fresh debounce
-# streak. --blocked-sweep bumps strikes for every running worker with no
-# prompt up, so a lone strike is usually standing when the next tool call
-# records; left in place, one transient no-prompt sweep before the popup
-# draws would reach the clear threshold and wipe the operation just recorded.
-# Returns 0 on success, 1 on error
-session_state_set_pending_operation() {
-    local agent_id="$1"
-    local operation="$2"
-
-    local db_path
-    db_path=$(session_state_db_path) || return 1
-
-    local esc_operation esc_agent_id
-    esc_operation=$(printf '%s' "$operation" | sed "s/'/''/g")
-    esc_agent_id=$(printf '%s' "$agent_id" | sed "s/'/''/g")
-
-    if ! command sqlite3 -cmd ".timeout 5000" -cmd "PRAGMA synchronous = NORMAL;" "$db_path" <<EOF
-BEGIN IMMEDIATE;
-UPDATE sessions SET pending_operation = '$esc_operation', nomatch_strikes = 0, updated_at = CURRENT_TIMESTAMP
-WHERE agent_id = '$esc_agent_id';
-COMMIT;
-EOF
-    then
-        echo "Error: failed to set pending_operation for $agent_id in $db_path" >&2
-        return 1
-    fi
-
-    # op_seq numbers each recording so a stale press cannot approve an identical
-    # retried dialog. Separate statement, failure ignored: on a database not yet
-    # migrated (init only runs at launch) the column is absent and the
-    # operation recorded above must stand.
-    command sqlite3 -cmd ".timeout 5000" "$db_path" "UPDATE sessions SET op_seq = op_seq + 1 WHERE agent_id = '$esc_agent_id';" >/dev/null 2>&1 || true
-
-    return 0
-}
-
-# session_state_get_op_seq agent_id
-# Prints the row's op_seq; empty when the column is missing (unmigrated
-# database) or there is no row. Always returns 0.
-session_state_get_op_seq() {
-    local agent_id="$1"
-    local db_path
-
-    db_path=$(session_state_db_path) || return 0
-
-    local esc_agent_id
-    esc_agent_id=$(printf '%s' "$agent_id" | sed "s/'/''/g")
-
-    command sqlite3 -cmd ".timeout 5000" "$db_path" "SELECT op_seq FROM sessions WHERE agent_id = '$esc_agent_id';" 2>/dev/null || true
-    return 0
-}
-
-# session_state_get_pending_operation agent_id
-# Returns the pending_operation for the given agent_id
-# Returns empty string if not found or NULL in DB
-# Returns 0 on success, 1 on error
-session_state_get_pending_operation() {
-    local agent_id="$1"
-    local db_path
-
-    db_path=$(session_state_db_path) || return 1
-
-    local esc_agent_id
-    esc_agent_id=$(printf '%s' "$agent_id" | sed "s/'/''/g")
-
-    local result
-    if ! result=$(command sqlite3 -cmd ".timeout 5000" -cmd "PRAGMA synchronous = NORMAL;" "$db_path" "SELECT pending_operation FROM sessions WHERE agent_id = '$esc_agent_id';") ; then
-        echo "Error: failed to read pending_operation for $agent_id from $db_path" >&2
-        return 1
-    fi
-
-    echo "$result"
-    return 0
-}
-
 # session_state_get_task_title agent_id
-# Returns the task_title for the given agent_id, independent of whether the
-# row currently carries a pending_operation -- session_state_list_pending_
-# confirmation only returns rows with one, so --blocked-sweep's title lookup
-# came back empty whenever the operation was NULL even though the title was
-# recorded.
+# Returns the task_title for the given agent_id.
 # Returns empty string if not found or NULL in DB
 # Returns 0 on success, 1 on error
 session_state_get_task_title() {
@@ -537,101 +286,10 @@ session_state_get_task_title() {
     return 0
 }
 
-# session_state_clear_pending_operation agent_id
-# Sets pending_operation to a literal NULL (not an empty string), so "never
-# had one" and "had one and it was cleared" read identically to consumers.
-# Also resets nomatch_strikes to 0 -- every caller that reaches a real clear
-# (window gone, debounce threshold hit, or a resolved --answer) means the
-# prior streak is settled either way, so the next detection starts fresh.
-# Returns 0 on success, 1 on error
-session_state_clear_pending_operation() {
-    local agent_id="$1"
-
-    local db_path
-    db_path=$(session_state_db_path) || return 1
-
-    local esc_agent_id
-    esc_agent_id=$(printf '%s' "$agent_id" | sed "s/'/''/g")
-
-    if ! command sqlite3 -cmd ".timeout 5000" -cmd "PRAGMA synchronous = NORMAL;" "$db_path" <<EOF
-BEGIN IMMEDIATE;
-UPDATE sessions SET pending_operation = NULL, nomatch_strikes = 0, updated_at = CURRENT_TIMESTAMP
-WHERE agent_id = '$esc_agent_id';
-COMMIT;
-EOF
-    then
-        echo "Error: failed to clear pending_operation for $agent_id in $db_path" >&2
-        return 1
-    fi
-
-    return 0
-}
-
-# session_state_bump_nomatch_strikes agent_id
-# Increments nomatch_strikes by 1 and echoes the new count. Debounce state
-# for the pane-first sweep (--blocked-sweep): the PreToolUse hook that
-# writes pending_operation fires once, before any popup renders, and never
-# again -- so a single transient NOMATCH (a pane captured mid-render) must
-# not clear a genuinely still-blocked row. Only a SECOND consecutive NOMATCH,
-# which spans a separate --blocked-sweep invocation ~StartInterval apart
-# (see orchestration/launchd/*.blocked-sweep.plist), should trigger the real
-# clear -- see session_state_reset_nomatch_strikes for the counterpart.
-# Returns 0 on success, 1 on error
-session_state_bump_nomatch_strikes() {
-    local agent_id="$1"
-    local db_path
-    db_path=$(session_state_db_path) || return 1
-
-    local esc_agent_id
-    esc_agent_id=$(printf '%s' "$agent_id" | sed "s/'/''/g")
-
-    local result
-    if ! result=$(command sqlite3 -cmd ".timeout 5000" -cmd "PRAGMA synchronous = NORMAL;" "$db_path" <<EOF
-BEGIN IMMEDIATE;
-UPDATE sessions SET nomatch_strikes = nomatch_strikes + 1, updated_at = CURRENT_TIMESTAMP
-WHERE agent_id = '$esc_agent_id';
-SELECT nomatch_strikes FROM sessions WHERE agent_id = '$esc_agent_id';
-COMMIT;
-EOF
-    ); then
-        echo "Error: failed to bump nomatch_strikes for $agent_id in $db_path" >&2
-        return 1
-    fi
-
-    echo "$result"
-    return 0
-}
-
-# session_state_reset_nomatch_strikes agent_id
-# Resets nomatch_strikes to 0 -- called whenever a pane match is confirmed,
-# so an earlier lone strike never carries forward into an unrelated later one.
-# Returns 0 on success, 1 on error
-session_state_reset_nomatch_strikes() {
-    local agent_id="$1"
-    local db_path
-    db_path=$(session_state_db_path) || return 1
-
-    local esc_agent_id
-    esc_agent_id=$(printf '%s' "$agent_id" | sed "s/'/''/g")
-
-    if ! command sqlite3 -cmd ".timeout 5000" -cmd "PRAGMA synchronous = NORMAL;" "$db_path" <<EOF
-BEGIN IMMEDIATE;
-UPDATE sessions SET nomatch_strikes = 0, updated_at = CURRENT_TIMESTAMP
-WHERE agent_id = '$esc_agent_id';
-COMMIT;
-EOF
-    then
-        echo "Error: failed to reset nomatch_strikes for $agent_id in $db_path" >&2
-        return 1
-    fi
-
-    return 0
-}
-
 # session_state_set_task_title agent_id title
 # Sets the task_title column for a session, touches updated_at. Called after
 # dispatch's INSERT OR REPLACE rather than folded into it, so
-# session_state_write_with_iterm_id's signature stays unchanged (D-15)
+# session_state_write's signature stays unchanged (D-15)
 # Returns 0 on success, 1 on error
 session_state_set_task_title() {
     local agent_id="$1"
@@ -667,45 +325,19 @@ EOF
 }
 
 # session_state_list_blocked
-# Lists agent_id, worktree_path, task_title, pending_operation, updated_at
-# (five fields per row, ASCII unit separator \x1f between fields) for every
+# Lists agent_id, worktree_path, task_title, updated_at
+# (four fields per row, ASCII unit separator \x1f between fields) for every
 # session whose status is blocked, ordered by updated_at.
-# pending_operation and task_title are untrusted free text (shell command
-# text, Notion task titles) that routinely contain literal '|' characters,
-# so '|' cannot be used as the field separator -- \x1f is used instead since
-# it cannot appear in either field.
+# task_title is untrusted free text (Notion task titles) that can contain
+# literal '|' characters, so '|' cannot be used as the field separator --
+# \x1f is used instead since it cannot appear in the field.
 # Returns 0 on success, 1 on error
 session_state_list_blocked() {
     local db_path
     db_path=$(session_state_db_path) || return 1
 
-    if ! command sqlite3 -cmd ".timeout 5000" -cmd "PRAGMA synchronous = NORMAL;" -separator $'\x1f' "$db_path" "SELECT agent_id, worktree_path, task_title, pending_operation, updated_at FROM sessions WHERE status = 'blocked' ORDER BY updated_at;"; then
+    if ! command sqlite3 -cmd ".timeout 5000" -cmd "PRAGMA synchronous = NORMAL;" -separator $'\x1f' "$db_path" "SELECT agent_id, worktree_path, task_title, updated_at FROM sessions WHERE status = 'blocked' ORDER BY updated_at;"; then
         echo "Error: failed to list blocked sessions from $db_path" >&2
-        return 1
-    fi
-
-    return 0
-}
-
-# session_state_list_pending_confirmation
-# Lists agent_id, worktree_path, task_title, pending_operation, updated_at
-# (five fields per row, \x1f-separated, same shape as session_state_list_blocked)
-# for every session with a non-NULL pending_operation, regardless of its
-# current status. This is --blocked-sweep's candidate set: the detection
-# hook records pending_operation on every matching tool call without ever
-# setting status='blocked' itself (it fires before the permission decision
-# is made and cannot know whether a popup will actually be drawn) --
-# confirmation, not the hook, is what promotes a row to blocked.
-# session_state_list_blocked cannot serve this role: it filters on
-# status='blocked', which is exactly the value nothing sets until after
-# confirmation.
-# Returns 0 on success, 1 on error
-session_state_list_pending_confirmation() {
-    local db_path
-    db_path=$(session_state_db_path) || return 1
-
-    if ! command sqlite3 -cmd ".timeout 5000" -cmd "PRAGMA synchronous = NORMAL;" -separator $'\x1f' "$db_path" "SELECT agent_id, worktree_path, task_title, pending_operation, updated_at FROM sessions WHERE pending_operation IS NOT NULL ORDER BY updated_at;"; then
-        echo "Error: failed to list pending-confirmation sessions from $db_path" >&2
         return 1
     fi
 
@@ -714,8 +346,7 @@ session_state_list_pending_confirmation() {
 
 # session_state_agent_id_for_worktree worktree_path
 # Returns the agent_id for the given worktree_path
-# worktree_path is UNIQUE, so this is single-valued by schema; LIMIT 1 anyway,
-# matching session_state_get_iterm_id
+# worktree_path is UNIQUE, so this is single-valued by schema; LIMIT 1 anyway.
 # Returns empty string if not found
 # Returns 0 on success, 1 on error
 session_state_agent_id_for_worktree() {
@@ -882,7 +513,8 @@ session_files_delete() {
 # resolved to its worktree root first so a worker in a subdirectory still matches;
 # a cwd git cannot resolve is not a worker. The state db must already exist: the
 # lookup would otherwise create an empty file in every repo the user commits in.
-# Shared by git-approval-gate.sh and worker-relay.sh.
+# Call it through find_live_worker below, which git-approval-gate.sh,
+# permission-hold.sh and worker-relay.sh all use.
 live_worker_agent() {
   local db root agent status
   [[ -n "$1" ]] || return 1
@@ -901,6 +533,25 @@ live_worker_agent() {
     done) [[ "${2:-}" == include-done ]] && echo "$agent" || return 1 ;;
     *) return 1 ;;
   esac
+}
+
+# find_live_worker cwd [include-done]: sets agent and WORKER_ROOT (the worktree
+# that holds cwd), else returns 1. Not run in a subshell, so both survive.
+# live_worker_agent reads the state db of the process's own cwd and resolves the
+# nearest git root, so it is asked from each ancestor that has a .git entry in
+# turn. A worker whose cwd sits in a nested git repo (nearest root = the nested
+# repo, which has no state db) is still found at its own worktree, and the
+# lookup does not depend on the directory Claude Code started the hook in.
+find_live_worker() {
+  local d="$1"
+  while :; do
+    if [[ -e "$d/.git" ]] && agent=$(cd "$d" 2>/dev/null && live_worker_agent "$d" "${2:-}" 2>/dev/null); then
+      WORKER_ROOT="$d"
+      return 0
+    fi
+    [[ "$d" == / || -z "$d" ]] && return 1
+    d="${d%/*}"; d="${d:-/}"
+  done
 }
 
 # Export functions for sourcing

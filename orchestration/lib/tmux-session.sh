@@ -269,21 +269,10 @@ tmux_headless_cmd() {
     printf '%s' "tail -n +1 -f ${q_in} | { $3 >> ${q_out}; kill 0; }"
 }
 
-# tmux_client_attach_cmd base label
-# Returns the command string to inject into an iTerm tab (or print in setup docs
-# for phone SSH) -- the grouped-session attach that gives Pattern 1's independent focus.
-tmux_client_attach_cmd() {
-    local base="$1" label="$2" tmux_bin
-    # absolute path: SSH forced commands run non-interactive with a bare PATH
-    tmux_bin="$(type -P tmux)" || { echo "Error: tmux is not installed" >&2; return 1; }
-    printf '%q%s new-session -A -t \\=%q -s %q \\; select-window -t \\=%q' "$tmux_bin" "${ORCH_TMUX_SOCKET:+ -L $(printf %q "$ORCH_TMUX_SOCKET")}" "$base" "${base}-${label}" "${base}-${label}:=${label}"
-}
-
 # tmux_teardown_worker base label
-# Kills both the shared window and the grouped session that tmux_client_attach_cmd
-# creates for iTerm's per-tab attach (tmux new-session -A -t base -s base-label).
-# Killing only the window leaves that grouped session as a permanent zombie with
-# zero attached clients -- nothing else in this codebase ever kills it.
+# Kills the worker's shared window and the grouped session base-label, if one
+# exists (a client that ran `tmux new-session -t base -s base-label` made it).
+# Killing only the window would leave that session behind with zero clients.
 tmux_teardown_worker() {
     local base="$1" label="$2"
     tmux kill-window -t "=${base}:=${label}" 2>/dev/null || true
@@ -323,99 +312,6 @@ tmux_kill_session_group() {
     done
     echo "stopped:${killed:- (none, already gone)}"
     return 0
-}
-
-# _tmux_watchdog_scan
-# Prints one line per live session: "M <name>" when the session's base (its
-# #{session_group}, or its own name when ungrouped) is app-marked (CLAUDE_GUI=1 in the
-# base session's environment), "U <name>" otherwise. A grouped client session does not
-# carry the marker itself, and a group whose base session is gone reads as unmarked.
-# The marker is read here, at call time. No server running prints nothing.
-_tmux_watchdog_scan() {
-    local listing line name group base kind
-    # ':' cannot occur in a tmux session name or group name, so it separates the fields
-    listing="$(tmux list-sessions -F '#{session_name}:#{session_group}' 2>/dev/null)" || return 0
-    while IFS= read -r line; do
-        [[ -n "$line" ]] || continue
-        name="${line%%:*}"
-        group="${line#*:}"
-        base="${group:-$name}"
-        kind=U
-        [[ "$(tmux show-environment -t "=$base" CLAUDE_GUI 2>/dev/null)" == "CLAUDE_GUI=1" ]] && kind=M
-        printf '%s %s\n' "$kind" "$name"
-    done <<< "$listing"
-}
-
-# tmux_watchdog_kill
-# What the iTerm watchdog runs after iTerm2 quits. With no app-marked project it ends
-# the tmux server (the v1.8 behavior, the only server-wide kill in this codebase). With one
-# or more, it kills only the sessions of unmarked projects, each by exact =name, so
-# projects the GUI app started survive. No server running is a quiet success.
-# Known races, accepted: a marker set after the final check is not seen, and a session
-# created after the list is not killed (documented in docs/approval-relay-setup.md).
-tmux_watchdog_kill() {
-    local scan line kind name
-    scan="$(_tmux_watchdog_scan)"
-    [[ -n "$scan" ]] || return 0
-    if ! grep -q '^M ' <<<"$scan"; then
-        # re-check right before the server-wide kill (review note R6); the check-to-kill
-        # window that remains is accepted
-        scan="$(_tmux_watchdog_scan)"
-        [[ -n "$scan" ]] || return 0
-        if ! grep -q '^M ' <<<"$scan"; then
-            tmux kill-server 2>/dev/null
-            return 0
-        fi
-    fi
-    while IFS= read -r line; do
-        kind="${line%% *}"
-        name="${line#* }"
-        [[ "$kind" == U ]] && tmux kill-session -t "=$name" 2>/dev/null
-    done <<< "$scan"
-    return 0
-}
-
-# tmux_close_terminal_tab iterm_session_id
-# Closes the iTerm2 tab holding the session with the given id. Prints
-# "closed", "not_found", or "error" on stdout -- never fails its caller.
-# Extracted here because closing a tab by iTerm session id existed twice
-# (merge-review.sh's close_iterm_tab_by_session_id, and an inline copy in
-# dispatch-task.sh's --kill block) before this became the third call site
-# (dispatch-task.sh --launch-sweep's orphan-tab pass) -- three copies of the
-# same AppleScript is one too many.
-tmux_close_terminal_tab() {
-    local iterm_session_id="$1" procs
-
-    # iTerm2 not running: no tab to close, and `tell app` would launch it (a sweep from the
-    # GUI app must never start iTerm). ps, not pgrep: hardened runtime hides iTerm2 from
-    # pgrep (see the watchdog in launch-claude.sh). The capture keeps a caller's pipefail
-    # from reading a grep -q early exit as "not running".
-    procs="$(ps -Ao comm= 2>/dev/null)"
-    if ! grep -q '/iTerm2$' <<<"$procs"; then
-        echo not_found
-        return 0
-    fi
-
-    osascript <<APPLESCRIPT 2>/dev/null
-tell app "iTerm2"
-  try
-    repeat with w in windows
-      repeat with t in tabs of w
-        repeat with s in sessions of t
-          if (id of s) is "$iterm_session_id" then
-            close t
-            return "closed"
-          end if
-        end repeat
-      end repeat
-    end repeat
-    return "not_found"
-  on error errMsg number errNum
-    log "iTerm close error: " & errNum & " - " & errMsg
-    return "error"
-  end try
-end tell
-APPLESCRIPT
 }
 
 # Export functions for sourcing

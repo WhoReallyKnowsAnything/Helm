@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "variant": "change",
+  "modelAlias": "sonnet",
+  "reps": 1,
+  "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "changeSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "basePromptHash": "1111111111111111111111111111111111111111111111111111111111111111",
+  "changePromptHash": "2222222222222222222222222222222222222222222222222222222222222222",
+  "claudeVersion": "2.1.300",
+  "rulesFingerprint": "3333333333333333333333333333333333333333333333333333333333333333",
+  "models": ["claude-sonnet-5-5"],
+  "tasks": [
+    {
+      "task": "off-by-one", "rep": 1, "passed": 6, "total": 6, "costUsd": 0.24, "costComputable": true,
+      "tokens": 900, "turns": 2, "wallSecs": 90, "endedBy": "done", "models": ["claude-sonnet-5-5"],
+      "claudeVersion": "2.1.300",
+      "rulesFingerprint": "3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+      "task": "docstring", "rep": 1, "passed": 6, "total": 8, "costUsd": 0.26, "costComputable": true,
+      "tokens": 850, "turns": 1, "wallSecs": 70, "endedBy": "done", "models": ["claude-sonnet-5-5"],
+      "claudeVersion": "2.1.300",
+      "rulesFingerprint": "3333333333333333333333333333333333333333333333333333333333333333"
+    }
+  ],
+  "aggregate": {"passed": 12, "total": 14, "costUsd": 0.50, "tokens": 1750, "turns": 3, "wallSecs": 160}
+}

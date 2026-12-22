@@ -7,8 +7,8 @@ final class CadenceChipsTests: XCTestCase {
     }
 
     private func chips(_ rows: [WorkflowBoard.Row] = [], next: WorkflowGates.Next? = nil, drift: Int = 0,
-                       suggest: [CadenceSuggest.Entry] = [], decisions: [String: Int] = [:]) -> [CadenceChip] {
-        CadenceChips.make(rows: rows, next: next, drift: drift, suggest: suggest, decisions: decisions,
+                       decisions: [String: Int] = [:]) -> [CadenceChip] {
+        CadenceChips.make(rows: rows, next: next, drift: drift, decisions: decisions,
                           reviewerModel: "sonnet", reviewerEffort: "medium")
     }
 
@@ -20,33 +20,9 @@ final class CadenceChipsTests: XCTestCase {
         XCTAssertEqual(result[1].innerRole, "cad-reviewer: sonnet / medium")
     }
 
-    func testSuggestOnlyForSuggestEntries() {
-        XCTAssertTrue(chips().isEmpty)
-        let result = chips(suggest: [.init(subject: "a", evidence: "e")])
-        XCTAssertEqual(result.map(\.skill), ["/cadence:cad-suggest"])
-        XCTAssertEqual(result[0].rule, "a: e")
-    }
-
-    func testTwoSuggestEntriesGiveOneChipWithUniqueLabels() {
-        let result = chips([row("2", .verify)], drift: 1,
-                           suggest: [.init(subject: "cad-executor", evidence: "ev1"), .init(subject: "cad-executor", evidence: "ev2")])
-        XCTAssertEqual(result.filter { $0.skill == "/cadence:cad-suggest" }.count, 1)
-        let rule = result.first { $0.skill == "/cadence:cad-suggest" }?.rule ?? ""
-        XCTAssertTrue(rule.contains("ev1") && rule.contains("ev2"))
-        XCTAssertEqual(rule, "cad-executor: ev1; cad-executor: ev2")
-        XCTAssertEqual(Set(result.map(\.label)).count, result.count)
-    }
-
-    func testIdenticalSuggestEntriesGiveTheTextOnce() {
-        let entry = CadenceSuggest.Entry(subject: "cad-executor", evidence: "33 checkpoint return(s) - plans may exceed one context")
-        let result = chips(suggest: [entry, entry]).filter { $0.skill == "/cadence:cad-suggest" }
-        XCTAssertEqual(result.count, 1)
-        XCTAssertEqual(result[0].rule, "cad-executor: 33 checkpoint return(s) - plans may exceed one context")
-    }
-
     func testMapChipFollowsCodeMapSetting() {
         func make(_ codeMap: Bool, agile: Bool = false) -> [CadenceChip] {
-            CadenceChips.make(rows: [], next: nil, drift: 0, suggest: [], decisions: [:], reviewerModel: nil,
+            CadenceChips.make(rows: [], next: nil, drift: 0, decisions: [:], reviewerModel: nil,
                               reviewerEffort: nil, agile: agile, codeMap: codeMap)
         }
         XCTAssertEqual(make(true).map(\.skill), ["/cadence:cad-map"])
@@ -58,7 +34,7 @@ final class CadenceChipsTests: XCTestCase {
 
     func testDocsVerifyAndSpikeChipsFollowTheirFlags() {
         func make(docs: Bool, spike: Bool) -> [CadenceChip] {
-            CadenceChips.make(rows: [], next: nil, drift: 0, suggest: [], decisions: [:], reviewerModel: nil,
+            CadenceChips.make(rows: [], next: nil, drift: 0, decisions: [:], reviewerModel: nil,
                               reviewerEffort: nil, docsVerify: docs, spike: spike)
         }
         XCTAssertEqual(make(docs: true, spike: true).map(\.label), ["cad-docs-verify", "cad-spike"])
@@ -76,7 +52,7 @@ final class CadenceChipsTests: XCTestCase {
 
     func testSeldonChipShowsOnEveryBoardAndHandoffFollowsFolders() {
         func make(agile: Bool, folders: [String]) -> [CadenceChip] {
-            CadenceChips.make(rows: [], next: nil, drift: 0, suggest: [], decisions: [:], reviewerModel: nil,
+            CadenceChips.make(rows: [], next: nil, drift: 0, decisions: [:], reviewerModel: nil,
                               reviewerEffort: nil, agile: agile, seldon: true, seldonFolders: folders)
         }
         for agile in [false, true] {
@@ -150,19 +126,19 @@ final class CadenceChipsTests: XCTestCase {
         XCTAssertTrue(chips([row("1.1", .executing)], decisions: ["1.1": 2]).isEmpty)
     }
 
-    func testAgileHidesCoverageSuggestHealthAndAuditOnly() {
+    func testAgileHidesCoverageHealthAndAuditOnly() {
         let milestone = WorkflowGates.nextStage(
             status: CadenceStatus(current: nil, total: 1, cycle: nil, phases: [], cursorNext: nil),
             hasContext: true, skipDiscuss: false)
-        let inputs: ([WorkflowBoard.Row], [CadenceSuggest.Entry]) = ([row("2", .verify), row("3", .planned)], [.init(subject: "a", evidence: "e")])
+        let rows = [row("2", .verify), row("3", .planned)]
         func make(agile: Bool) -> [CadenceChip] {
-            CadenceChips.make(rows: inputs.0, next: milestone, drift: 1, suggest: inputs.1, decisions: ["3": 1],
+            CadenceChips.make(rows: rows, next: milestone, drift: 1, decisions: ["3": 1],
                               reviewerModel: "sonnet", reviewerEffort: "medium", agile: agile)
         }
         XCTAssertEqual(make(agile: true).map(\.skill), ["/cadence:cad-minimalism-review", "/cadence:cad-decision-review"])
         let old = make(agile: false).map(\.skill)
-        XCTAssertEqual(old, chips(inputs.0, next: milestone, drift: 1, suggest: inputs.1, decisions: ["3": 1]).map(\.skill))
-        for skill in ["cad-coverage", "cad-suggest", "cad-health"] { XCTAssertTrue(old.contains("/cadence:" + skill)) }
+        XCTAssertEqual(old, chips(rows, next: milestone, drift: 1, decisions: ["3": 1]).map(\.skill))
+        for skill in ["cad-coverage", "cad-health"] { XCTAssertTrue(old.contains("/cadence:" + skill)) }
     }
 
     func testDurableCountOnlyUnderItsHeading() {

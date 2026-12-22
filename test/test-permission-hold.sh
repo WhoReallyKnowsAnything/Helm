@@ -306,8 +306,13 @@ if ph_wait_pending 1 5; then
     ROWS=$(PATH="$STUB:$PATH" SWEEP_QUIET=1 ORCH_PROJECT_ROOT="$FIX" bash "$DISPATCH" --blocked-sweep 2>/dev/null | tr '\036' '\n')
     check "sweep: the hold is a row with label, answerable 1, id and hash set" \
         bash -c "printf '%s\n' \"\$1\" | awk -F'\037' -v id='$ID' -v h='$WANT' '\$1==\"live\" && \$6==1 && \$7==id && \$8==h {f=1} END{exit !f}'" _ "$ROWS"
-    PATH="$STUB:$PATH" ORCH_PROJECT_ROOT="$FIX" env -u CLAUDECODE -u CLAUDE_CODE_SESSION_ID "$SCRIPT_DIR/fixtures/run-as-decider.sh" band bash "$DISPATCH" --gate-decide live "$ID" allow "$WANT" >/dev/null 2>&1
-    check "--gate-decide exits 0 for the hold" [ $? = 0 ]
+    BAND_ERR=$(PATH="$STUB:$PATH" ORCH_PROJECT_ROOT="$FIX" env -u CLAUDECODE -u CLAUDE_CODE_SESSION_ID "$SCRIPT_DIR/fixtures/run-as-decider.sh" band bash "$DISPATCH" --gate-decide live "$ID" allow "$WANT" 2>&1 >/dev/null)
+    BAND_RC=$?
+    check "--gate-decide under an orchestrator-session ancestor exits non-zero" [ "$BAND_RC" != 0 ]
+    check "--gate-decide under an orchestrator-session ancestor is refused as not the app" bash -c "grep -q 'not the orchestrator-gui app' <<< \"\$1\"" _ "$BAND_ERR"
+    check "--gate-decide under an orchestrator-session ancestor writes no decision" [ ! -e "$HOLD/$ID.decision" ]
+    PATH="$STUB:$PATH" ORCH_PROJECT_ROOT="$FIX" env -u CLAUDECODE -u CLAUDE_CODE_SESSION_ID "$SCRIPT_DIR/fixtures/run-as-decider.sh" app bash "$DISPATCH" --gate-decide live "$ID" allow "$WANT" >/dev/null 2>&1
+    check "--gate-decide exits 0 for the hold under the app" [ $? = 0 ]
     ph_wait_gone "$PH_PID" 3; check "--gate-decide: the hook then prints the allow shape" [ "$(cat "$PH_OUTF")" = "$ALLOW_SHAPE" ]
 else
     fail "sweep: no pending record appeared"

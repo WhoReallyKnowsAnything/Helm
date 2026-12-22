@@ -21,6 +21,22 @@ struct ResumeSheetTests {
 
     @Test func aWorkerDrawsOnlyTheNote() throws { #expect(try render(rows: nil, canResume: false) > 1) }
 
+    /// The body of a session that can resume is never empty, also while the list loads.
+    @Test func theBodyHasHeightWhileTheListLoads() {
+        let sheet = ResumeSheet(cwd: "/tmp", sessionId: nil, projects: "/nonexistent", relaunch: { _ in },
+                                failure: .constant(nil), progress: .constant(nil), onDone: {}, rows: nil)
+        let host = NSHostingView(rootView: sheet.frame(width: SheetWidth.medium))
+        #expect(host.fittingSize.height > 0)
+    }
+
+    /// A root session has no `cwd` until claude writes `init` (first message), and the list then used to be empty.
+    @Test func aSessionWithoutAnInitCwdFallsBackToItsTargetFolder() {
+        #expect(ResumeTarget.root.cwd(session: "") == NSHomeDirectory())
+        #expect(ResumeTarget.folder("/p").cwd(session: "") == "/p")
+        #expect(ResumeTarget.root.cwd(session: "/Users/x") == "/Users/x")
+        #expect(ResumeTarget.folder("/p").cwd(session: "/q") == "/q")
+    }
+
     private final class Launches: @unchecked Sendable {
         private let lock = NSLock()
         private var log: [(ResumeTarget, String?, String?, String?, [String])] = []

@@ -1,0 +1,68 @@
+{
+  "spend-sonnet-turns.jsonl": {
+    "note": "Rates sonnet-5-5 per M: in 2, out 10, read 0.10, w5m 2.50, w1h 4. Result 1: 10*2 + 300*10 + 2000*2.50 = 20+3000+5000 = 8020 -> 0.00802. Result 2: 20*2 + 400*10 + 2000*0.10 + 500*4 = 40+4000+200+2000 = 6240 -> 0.00624. resultsUsd 0.01426. tokens (10+300+0+2000)+(20+400+2000+500) = 2310+2920 = 5230. cachedShare 2000/(30+2000+2500) = 2000/4530 = 0.4415011. lastPromptTokens 20+2000+500 = 2520 (message_start usage ignored). maxOutput 400 < 8192 so margin = (2520*4 + 8192*10)/1e6 = (10080+81920)/1e6 = 0.092.",
+    "resultsUsd": 0.01426, "inTurnUsd": 0, "totalUsd": 0.01426, "tokens": 5230, "cachedShare": 0.4415011,
+    "results": 2, "sinceMissing": 0, "unpricedModels": [], "lastPromptTokens": 2520, "marginUsd": 0.092,
+    "computable": true, "model": "claude-sonnet-5-5"
+  },
+  "spend-session-change.jsonl": {
+    "note": "Three results, the third in a new session_id whose total_cost_usd restarts at 0.00151 (last total 0.00151, sum 0.00841). A: 100*2 + 200*10 + 1000*2.50 = 200+2000+2500 = 4700. B: 50*2 + 100*10 + 1000*0.10 + 400*2.50 = 100+1000+100+1000 = 2200. C: 30*2 + 60*10 + 500*0.10 + 200*4 = 60+600+50+800 = 1510. Sum 8410 -> 0.00841. tokens 1300+1550+790 = 3640. cachedShare 1500/(180+1500+1600) = 1500/3280 = 0.4573171. No deltas: lastPromptTokens 0, margin = 8192*10/1e6 = 0.08192.",
+    "resultsUsd": 0.00841, "inTurnUsd": 0, "totalUsd": 0.00841, "tokens": 3640, "cachedShare": 0.4573171,
+    "results": 3, "sinceMissing": 0, "unpricedModels": [], "lastPromptTokens": 0, "marginUsd": 0.08192,
+    "computable": true, "model": "claude-sonnet-5-5"
+  },
+  "spend-in-turn.jsonl": {
+    "note": "Result 1 (40 in, 100 out, 800 w5m): 80+1000+2000 = 3080 -> 0.00308; its earlier delta is replaced. Then two deltas after the last result. d1 priced as sonnet-5-5 (message_start model claude-sonnet-5-5[1m], suffix dropped), cache write at 1h rate: 5*2 + 200*10 + 3000*0.10 + 1000*4 = 10+2000+300+4000 = 6310. d2 priced as haiku-5-5 (new message_start), prompt 4010 under 100000: 10*0.10 + 100*0.50 + 4000*0.01 = 1+50+40 = 91. inTurnUsd 6401 -> 0.006401. total 0.009481. tokens 940 + (5+200+3000+1000) + (10+100+4000+0) = 940+4205+4110 = 9255. cachedShare 7000/(55+7000+1800) = 7000/8855 = 0.7905138. lastPromptTokens 10+4000+0 = 4010. biggest delta output 200 < 8192; margin on haiku: 4010*0.20 + 8192*0.50 = 802+4096 = 4898 -> 0.004898.",
+    "resultsUsd": 0.00308, "inTurnUsd": 0.006401, "totalUsd": 0.009481, "tokens": 9255, "cachedShare": 0.7905138,
+    "results": 1, "sinceMissing": 0, "unpricedModels": [], "lastPromptTokens": 4010, "marginUsd": 0.004898,
+    "computable": true, "model": "claude-haiku-5-5"
+  },
+  "spend-ergo.jsonl": {
+    "note": "Test-table Ergo rates: in 1, out 5, read 0.10, w5m 1.25, w1h 2, useResultCost false, so costUSD (0.9999, 0.5) and total_cost_usd are ignored. Result 1: 200*1 + 100*5 + 4000*0.10 + 600*1.25 + 400*2 = 200+500+400+750+800 = 2650. Result 2 has no 5m/1h split so all 100 cache-write tokens price at w5m: 50*1 + 20*5 + 100*1.25 = 50+100+125 = 275. resultsUsd 2925 -> 0.002925. Delta (30 in, 150 out, 6000 read, 2000 write at w1h): 30 + 750 + 600 + 4000 = 5380 -> 0.00538. total 0.008305. tokens 5300+170+8180 = 13650. cachedShare 10000/(280+10000+3100) = 10000/13380 = 0.7473842. lastPromptTokens 30+6000+2000 = 8030. margin 8030*2 + 8192*5 = 16060+40960 = 57020 -> 0.05702.",
+    "resultsUsd": 0.002925, "inTurnUsd": 0.00538, "totalUsd": 0.008305, "tokens": 13650, "cachedShare": 0.7473842,
+    "results": 2, "sinceMissing": 0, "unpricedModels": [], "lastPromptTokens": 8030, "marginUsd": 0.05702,
+    "computable": true, "model": "global.amazon.ergo-1.0"
+  },
+  "spend-haiku-long.jsonl": {
+    "note": "Haiku 5.5, no result. Base per M: in 0.10, out 0.50, read 0.01, w1h 0.20. Long tier over 100000 prompt tokens: in 0.50, out 2.50, read 0.05, w1h 1. d1 prompt 100+50000+40000 = 90100 (base): 10 + 250 + 500 + 8000 = 8760. d2 prompt 100+80000+30000 = 110100 (long): 50 + 1250 + 4000 + 30000 = 35300. d3 prompt 100+99900+0 = 100000 exactly, not over, so base: 10 + 5 + 999 = 1014. inTurnUsd 45074 -> 0.045074. tokens 90600+110600+100010 = 301210. cachedShare 229900/(300+229900+70000) = 229900/300200 = 0.7658228. lastPromptTokens 100000. margin on base rates: 100000*0.20 + 8192*0.50 = 20000+4096 = 24096 -> 0.024096.",
+    "resultsUsd": 0, "inTurnUsd": 0.045074, "totalUsd": 0.045074, "tokens": 301210, "cachedShare": 0.7658228,
+    "results": 0, "sinceMissing": 0, "unpricedModels": [], "lastPromptTokens": 100000, "marginUsd": 0.024096,
+    "computable": true, "model": "claude-haiku-5-5"
+  },
+  "spend-missing-since.jsonl": {
+    "note": "Result 1 has no model_usage_since_last_result: sinceMissing 1, adds nothing. Result 2 is for mystery-model-1, which the table lacks: tokens count (10+20+30+40 = 100) but no dollars, and it is listed unpriced. No init or message_start, so the model falls back to the latest result's model; unpriced, so marginUsd is null. cachedShare 30/(10+30+40) = 0.375. computable false (sinceMissing 1 and an unpriced model).",
+    "resultsUsd": 0, "inTurnUsd": 0, "totalUsd": 0, "tokens": 100, "cachedShare": 0.375,
+    "results": 2, "sinceMissing": 1, "unpricedModels": ["mystery-model-1"], "lastPromptTokens": 0, "marginUsd": null,
+    "computable": false, "model": "mystery-model-1"
+  },
+  "spend-helm-cost.jsonl": {
+    "note": "One Sonnet result plus two helm_cost lines for claude-haiku-5-5, priced from spend-test-table.json (entry claude-haiku-5-5: base 0.10 in, 0.50 out, 0.01 read, 0.125 write5m; longPrompt over 100000 tokens: 0.50, 2.50, 0.05, 0.625). Result: 1000*2 + 500*10 + 2000*0.10 = 2000+5000+200 = 7200 -> 0.0072. Cost line 1: prompt 20000 is under 100000, base rates: 20000*0.10 + 2000*0.50 = 2000+1000 = 3000 -> 0.003. Cost line 2: prompt 120000+10000+4000 = 134000 is over 100000, tier rates: 120000*0.50 + 3000*2.50 + 10000*0.05 + 4000*0.625 = 60000+7500+500+2500 = 70500 -> 0.0705. resultsUsd 0.0072+0.003+0.0705 = 0.0807. tokens 3500 + 22000 + 137000 = 162500. cachedShare read 2000+0+10000 = 12000 over in+read+create (3000 + 20000 + 134000 = 157000) = 0.0764331. The cost lines move nothing else: results 1, inTurnUsd 0, model stays the init model, no deltas so lastPromptTokens 0 and margin = 8192*10/1e6 = 0.08192.",
+    "resultsUsd": 0.0807,
+    "inTurnUsd": 0,
+    "totalUsd": 0.0807,
+    "tokens": 162500,
+    "cachedShare": 0.0764331,
+    "results": 1,
+    "sinceMissing": 0,
+    "unpricedModels": [],
+    "lastPromptTokens": 0,
+    "marginUsd": 0.08192,
+    "computable": true,
+    "model": "claude-sonnet-5-5"
+  },
+  "spend-helm-cost-unpriced.jsonl": {
+    "note": "One helm_cost line for claude-unlisted-9, which spend-test-table.json lacks: its tokens count (8000+1000+2000+0 = 11000) but no dollars, and it is listed unpriced, so computable is false. cachedShare 2000/(8000+2000+0) = 0.2. A cost line names no session model: no init, start or result, so model is null and marginUsd null. results 0 (a cost line is not a result), sinceMissing 0.",
+    "resultsUsd": 0,
+    "inTurnUsd": 0,
+    "totalUsd": 0,
+    "tokens": 11000,
+    "cachedShare": 0.2,
+    "results": 0,
+    "sinceMissing": 0,
+    "unpricedModels": ["claude-unlisted-9"],
+    "lastPromptTokens": 0,
+    "marginUsd": null,
+    "computable": false,
+    "model": null
+  }
+}

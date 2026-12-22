@@ -63,6 +63,8 @@ struct NodeInfoTests {
     @Test func aModelIdGetsAShortName() {
         #expect(NodeInfo.shortModel("claude-haiku-5-5") == "Haiku 5.5")
         #expect(NodeInfo.shortModel("claude-sonnet-5-5") == "Sonnet 5.5")
+        #expect(NodeInfo.shortModel("claude-opus-5-6") == "Opus 5.6")
+        #expect(NodeInfo.shortModel("claude-sonnet-5-6[1m]") == "Sonnet 5.6")
         #expect(NodeInfo.shortModel("claude-opus-4-7-20260101") == "Opus 4.7")
         #expect(NodeInfo.shortModel("claude-opus-4-7[1m]") == "Opus 4.7")
         #expect(NodeInfo.shortModel("weird") == "weird")

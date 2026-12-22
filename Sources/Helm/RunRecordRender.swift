@@ -1,7 +1,6 @@
 import Foundation
 
-/// Runs one read-only `planning.mjs trace <subcommand>` seam (D-01). Same environment, working folder and timeout as
-/// `CadenceSuggest.run`. Never `route.mjs`, never `trace.jsonl`.
+/// Runs one read-only `planning.mjs trace <subcommand>` seam (D-01). Never `route.mjs`, never `trace.jsonl`.
 enum RunRecordSeam {
     private static let timeoutSeconds: TimeInterval = 20
 

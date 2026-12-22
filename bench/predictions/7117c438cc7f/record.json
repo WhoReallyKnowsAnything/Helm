@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "kind": "helm",
+  "createdAt": "2026-12-21T19:45:43Z",
+  "expectedFix": "Snapshotting the MEMORY.md index in worker-rules.sh for 180 minutes (WORKER_MEMORY_INDEX_MIN) makes same-model workers launched close together share one cached prompt prefix. Bench score is not expected to change: Sonnet stays at or above the tree before the change, because bench tasks start from bare task text and the memory index does not alter task behaviour. Cache writes and cost should fall for same-model workers launched within the snapshot window. The bench for this record runs later, together with the next prompt change.",
+  "promptHash": "7117c438cc7f7a2537b3f3597e2906d53cbd0ac4d4859a054e082b151ede09a6",
+  "parts": [
+    {
+      "name": "orchestrator-prompt",
+      "files": [
+        "orchestration/prompts/task-drafting-mode.md"
+      ],
+      "sha256": "ead0672b43cd9579cfd9f3db89cbe461f8d40af8c81d6fcae9f6513d3583992f"
+    },
+    {
+      "name": "worker-prompt",
+      "files": [
+        "orchestration/prompts/worker-addendum-ergo.md",
+        "orchestration/prompts/worker-addendum-haiku.md",
+        "orchestration/prompts/worker-addendum-opus.md",
+        "orchestration/prompts/worker-addendum-sonnet.md",
+        "orchestration/prompts/worker-dependency-awareness.md"
+      ],
+      "sha256": "7c07a3827094e594092101b358cf83305e74aee4885edda83e3be98fb3edda92"
+    },
+    {
+      "name": "dispatch-text",
+      "files": [
+        "orchestration/lib/dispatch-task.sh"
+      ],
+      "sha256": "86451c067c72103d487f3e8c9e49988d9a34f78c8f2d72895c8df996bca6a6d6"
+    },
+    {
+      "name": "worker-rules-text",
+      "files": [
+        "orchestration/lib/worker-rules.sh"
+      ],
+      "sha256": "e37659e7cf7caa549f6ba1fc912eaac28af96082f64d7e48c775c09091cae9e2"
+    }
+  ],
+  "outcomes": [],
+  "regressions": []
+}

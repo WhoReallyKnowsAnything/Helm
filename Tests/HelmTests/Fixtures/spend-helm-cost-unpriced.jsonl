@@ -1,0 +1,1 @@
+{"type":"helm_cost","source":"failure-grouping","label":"worker-b","time":"2026-12-19T10:00:00Z","model":"claude-unlisted-9","usage":{"inputTokens":8000,"outputTokens":1000,"cacheReadInputTokens":2000,"cacheCreationInputTokens":0}}

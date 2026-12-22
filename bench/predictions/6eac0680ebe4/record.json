@@ -1,0 +1,237 @@
+{
+  "schema": 1,
+  "kind": "helm",
+  "createdAt": "2026-12-18T10:32:50Z",
+  "expectedFix": "Adding a short per-model addendum after the shared rules text, delivered on the inline system-prompt flag, keeps every boundary rule and every sentence of the shared worker prompt in place and leaves Opus, Sonnet and Ergo bench scores at or above the scores of the tree before the addenda. The resume path (no relay hook appends the addendum for a resumed worker; the request capture is unmeasured) is not covered by bench tasks, which launch fresh workers.",
+  "promptHash": "6eac0680ebe44be00a1d41a78f82c57bf934adb0dd84d720160a4bf59213ed3f",
+  "parts": [
+    {
+      "name": "orchestrator-prompt",
+      "files": [
+        "orchestration/prompts/task-drafting-mode.md"
+      ],
+      "sha256": "63525fa22e11bd96059372fb464106537f5b0d89ef16ebe4d60b795bf5091f8b"
+    },
+    {
+      "name": "worker-prompt",
+      "files": [
+        "orchestration/prompts/worker-addendum-ergo.md",
+        "orchestration/prompts/worker-addendum-haiku.md",
+        "orchestration/prompts/worker-addendum-opus.md",
+        "orchestration/prompts/worker-addendum-sonnet.md",
+        "orchestration/prompts/worker-dependency-awareness.md"
+      ],
+      "sha256": "7c07a3827094e594092101b358cf83305e74aee4885edda83e3be98fb3edda92"
+    },
+    {
+      "name": "dispatch-text",
+      "files": [
+        "orchestration/lib/dispatch-task.sh"
+      ],
+      "sha256": "80344d85c8aacdcc64eba67a79cf96e678e965882fabebf89bd5e8c67d55702f"
+    },
+    {
+      "name": "worker-rules-text",
+      "files": [
+        "orchestration/lib/worker-rules.sh"
+      ],
+      "sha256": "6aeaf639d68a2a3140433b0d0ed9a610254594782a62fc97b8c158cb14d627d4"
+    }
+  ],
+  "outcomes": [
+    {
+      "recordedAt": "2026-12-18T17:40:08Z",
+      "model": "opus",
+      "tasks": [
+        "concurrency",
+        "docstring",
+        "off-by-one",
+        "parser",
+        "refactor",
+        "two-file-bug"
+      ],
+      "baseFile": "outcome-1-base.json",
+      "changeFile": "outcome-1-change.json",
+      "base": {
+        "passed": 45,
+        "total": 45,
+        "costUsd": 6.0709294
+      },
+      "change": {
+        "passed": 44,
+        "total": 45,
+        "costUsd": 5.758058
+      },
+      "scoreDeltaPp": -2.22,
+      "costDeltaUsd": -0.3129
+    },
+    {
+      "recordedAt": "2026-12-18T17:40:08Z",
+      "model": "sonnet",
+      "tasks": [
+        "concurrency",
+        "docstring",
+        "off-by-one",
+        "parser",
+        "refactor",
+        "two-file-bug"
+      ],
+      "baseFile": "outcome-2-base.json",
+      "changeFile": "outcome-2-change.json",
+      "base": {
+        "passed": 44,
+        "total": 45,
+        "costUsd": 2.5232248
+      },
+      "change": {
+        "passed": 44,
+        "total": 45,
+        "costUsd": 2.5759546
+      },
+      "scoreDeltaPp": 0,
+      "costDeltaUsd": 0.0527
+    },
+    {
+      "recordedAt": "2026-12-18T17:40:09Z",
+      "model": "ergo",
+      "tasks": [
+        "concurrency",
+        "docstring",
+        "off-by-one",
+        "parser",
+        "refactor",
+        "two-file-bug"
+      ],
+      "baseFile": "outcome-3-base.json",
+      "changeFile": "outcome-3-change.json",
+      "base": {
+        "passed": 44,
+        "total": 45,
+        "costUsd": 4.748928
+      },
+      "change": {
+        "passed": 44,
+        "total": 45,
+        "costUsd": 10.503818
+      },
+      "scoreDeltaPp": 0,
+      "costDeltaUsd": 5.7549
+    },
+    {
+      "recordedAt": "2026-12-19T16:59:43Z",
+      "model": "opus",
+      "tasks": [
+        "concurrency",
+        "docstring",
+        "off-by-one",
+        "parser",
+        "refactor",
+        "two-file-bug"
+      ],
+      "baseFile": "outcome-4-base.json",
+      "changeFile": "outcome-4-change.json",
+      "base": {
+        "passed": 45,
+        "total": 45,
+        "costUsd": 5.5701322
+      },
+      "change": {
+        "passed": 44,
+        "total": 45,
+        "costUsd": 5.6479478
+      },
+      "scoreDeltaPp": -2.22,
+      "costDeltaUsd": 0.0778
+    },
+    {
+      "recordedAt": "2026-12-19T17:24:32Z",
+      "model": "opus",
+      "tasks": [
+        "concurrency",
+        "docstring",
+        "off-by-one",
+        "parser",
+        "refactor",
+        "two-file-bug"
+      ],
+      "baseFile": "outcome-5-base.json",
+      "changeFile": "outcome-5-change.json",
+      "base": {
+        "passed": 45,
+        "total": 45,
+        "costUsd": 5.5871244
+      },
+      "change": {
+        "passed": 45,
+        "total": 45,
+        "costUsd": 5.5179978
+      },
+      "scoreDeltaPp": 0,
+      "costDeltaUsd": -0.0691
+    },
+    {
+      "recordedAt": "2026-12-19T17:49:11Z",
+      "model": "opus",
+      "tasks": [
+        "concurrency",
+        "docstring",
+        "off-by-one",
+        "parser",
+        "refactor",
+        "two-file-bug"
+      ],
+      "baseFile": "outcome-6-base.json",
+      "changeFile": "outcome-6-change.json",
+      "base": {
+        "passed": 44,
+        "total": 45,
+        "costUsd": 5.789333
+      },
+      "change": {
+        "passed": 44,
+        "total": 45,
+        "costUsd": 5.5751992
+      },
+      "scoreDeltaPp": 0,
+      "costDeltaUsd": -0.2141
+    }
+  ],
+  "regressions": [
+    {
+      "recordedAt": "2026-12-18T17:40:08Z",
+      "outcome": 1,
+      "model": "opus",
+      "scoreDeltaPp": -2.22,
+      "costDeltaUsd": -0.3129,
+      "scoreLower": true,
+      "costHigher": false
+    },
+    {
+      "recordedAt": "2026-12-18T17:40:08Z",
+      "outcome": 2,
+      "model": "sonnet",
+      "scoreDeltaPp": 0,
+      "costDeltaUsd": 0.0527,
+      "scoreLower": false,
+      "costHigher": true
+    },
+    {
+      "recordedAt": "2026-12-18T17:40:09Z",
+      "outcome": 3,
+      "model": "ergo",
+      "scoreDeltaPp": 0,
+      "costDeltaUsd": 5.7549,
+      "scoreLower": false,
+      "costHigher": true
+    },
+    {
+      "recordedAt": "2026-12-19T16:59:43Z",
+      "outcome": 4,
+      "model": "opus",
+      "scoreDeltaPp": -2.22,
+      "costDeltaUsd": 0.0778,
+      "scoreLower": true,
+      "costHigher": true
+    }
+  ]
+}

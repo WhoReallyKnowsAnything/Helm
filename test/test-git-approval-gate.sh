@@ -187,6 +187,60 @@ expect_worker_at deny "$WROOT/.claude/worktrees/w-norow"
 expect_worker_at deny "$NODB/.claude/worktrees/w-nodb"
 expect_worker_at ask "$WROOT"
 
+# expect_hold_waited label cmd hook-cwd payload-cwd [tool]: the hook runs from
+# hook-cwd and the payload names payload-cwd; the op must be held for a live worker
+# and denied at the 1 s deadline for want of a band decision. The fail-safe deny
+# for a worktree without a worker row prints a different reason, so match the text.
+expect_hold_waited() {
+    local label=$1 cmd=$2 hcwd=$3 pcwd=$4 tool=${5:-Bash} out
+    out=$(cd "$hcwd" && GATE_TEST_TOOL=$tool APPROVAL_GATE_DEADLINE_SECS=1 run_hook "$cmd" "$pcwd")
+    if [[ "$out" == *'"deny"'*'no band decision'* ]]; then
+        echo "PASS: $label"; PASS_COUNT=$((PASS_COUNT + 1))
+    else
+        echo "FAIL: $label, got: $out"; FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+}
+
+# G4: a worker whose payload cwd is a nested git repo inside its worktree, with
+# the hook started from a directory outside any repo, is still found and held.
+git init -q "$WROOT/.claude/worktrees/w-running/nested"
+expect_hold_waited "worker in a nested repo, hook cwd outside any repo -> held" \
+    'git push' "$TMP_ROOT/bare" "$WROOT/.claude/worktrees/w-running/nested"
+
+# G2: in a Cadence 4.5+ project a live worker's gh pr create and gh pr merge reach
+# the Helm hold on both tools, ahead of the Cadence skip. A merged worker keeps
+# the skip (no output), and a non-worker in the same project is untouched.
+mkdir -p "$WROOT/.planning"
+export GATE_CADENCE_VERSION=4.5.1
+for tool in Bash mcp__lean-ctx__ctx_shell; do
+    for cmd in 'gh pr create --title x' 'gh pr merge 5'; do
+        expect_hold_waited "running worker, $tool, $cmd, Cadence 4.5.1 -> held" \
+            "$cmd" "$WROOT/.claude/worktrees/w-running" "$WROOT/.claude/worktrees/w-running" "$tool"
+    done
+done
+for cmd in 'gh pr create --title x' 'gh pr merge 5'; do
+    expect pass "$cmd" "$WROOT/.claude/worktrees/w-merged"
+    expect pass "$cmd" "$TMP_ROOT/proj"
+done
+unset GATE_CADENCE_VERSION
+
+# G3: shell text cannot be fully parsed, so these forms are accepted gaps (review
+# G3, D-05). The gate matches a literal git or gh subcommand, so each of these
+# passes with no output, except a literal eval of the command text, which is held.
+expect pass 'git send-pack origin main'
+expect pass 'git subtree push --prefix=a origin main'
+expect pass 'gh api repos/o/r/pulls -X POST -f title=x'
+expect pass 'G=git; $G push'
+expect pass '"$(which git)" push'
+expect pass 'echo Z2l0IHB1c2g= | base64 -d | sh'
+expect held 'eval "git push"'
+
+# D-17: git push and gh pr create are held on both tool names, no Cadence version.
+for tool in Bash mcp__lean-ctx__ctx_shell; do
+    GATE_TEST_TOOL=$tool expect held 'git push'
+    GATE_TEST_TOOL=$tool expect held 'gh pr create --title x'
+done
+
 echo "---"
 echo "$PASS_COUNT passed, $FAIL_COUNT failed"
 [[ $FAIL_COUNT -eq 0 ]]

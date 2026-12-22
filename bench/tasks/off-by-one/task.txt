@@ -1,0 +1,1 @@
+Pagination in paging.js is wrong: asking for page 1 does not return the first items, and the page count is wrong when the last page is partial. Fix the bugs so pages are 1-based and every item is on some page. Run `node --test` in the repo to check.

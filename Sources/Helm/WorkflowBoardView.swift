@@ -144,7 +144,6 @@ struct WorkflowBoardView: View {
                     if let ahead = board.skipAhead { Text(aheadLine(ahead)) }
                     ForEach(panel?.roles ?? [], id: \.name) { role in Text("\(role.name): \(role.text)") }
                     if let why = panel?.chipsOff, !board.chips.isEmpty { Text(why) }
-                    if let reason = board.suggestReason { Text("suggest: \(reason)") }
                 }
                 .kitType(.meta).foregroundStyle(Ink.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)

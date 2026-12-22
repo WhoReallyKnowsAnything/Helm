@@ -48,7 +48,7 @@ struct WorkflowBoardRowsTests {
         let split = WorkflowBoardRows.splitChips(WorkflowBoardFixture.chips, rows: WorkflowBoardFixture.rows)
         #expect(split.onRows["2"]?.map(\.skill) == ["/cadence:cad-coverage", "/cadence:cad-minimalism-review"])
         #expect(split.onRows["3"]?.map(\.skill) == ["/cadence:cad-decision-review"])
-        #expect(split.menu.map(\.skill) == ["/cadence:cad-suggest"])
+        #expect(split.menu.map(\.skill) == ["/cadence:cad-map"])
     }
 
     @Test func aPhaseChipWithNoRowStaysInTheMenuAndNothingIsDropped() {

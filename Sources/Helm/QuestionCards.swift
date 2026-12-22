@@ -8,6 +8,7 @@ struct QuestionBinding {
     var canSend: (RequestStore.Entry) -> Bool = { _ in false }
     var onPick: (_ key: String, _ question: String, _ label: String) -> Void = { _, _, _ in }
     var onSend: (_ key: String) -> Void = { _ in }
+    var onSkip: (_ key: String, _ question: String) -> Void = { _, _ in }
     /// The highlighted row of a card and the key entry point of the store. With the defaults no key is handled.
     var highlight: (_ key: String) -> Int? = { _ in nil }
     var onKey: (_ key: String, _ press: RequestStore.KeyPress) -> Bool = { _, _ in false }
@@ -34,6 +35,7 @@ struct QuestionBinding {
         canSend = store.canSend(_:)
         onPick = { store.pick($0, question: $1, label: $2) }
         onSend = store.send
+        onSkip = { store.skip($0, question: $1) }
         highlight = store.highlight(for:)
         onDecline = store.declineClicked
         declineArmed = store.isDeclineArmed
@@ -122,6 +124,7 @@ struct QuestionCard: View {
     /// What a click does. A test calls these without a click.
     func pick(_ question: String, _ label: String) { binding.onPick(entry.key, question, label) }
     func send() { binding.onSend(entry.key) }
+    func skip(_ question: String) { binding.onSkip(entry.key, question) }
     func decline() { onDecline(entry.key) }
 
     /// The whole option text: label and description, never cut.
@@ -153,6 +156,7 @@ struct QuestionCard: View {
                                 optionButton(question, option, selected: chosen[question.text]?.contains(option.label) == true,
                                              highlighted: high == row(question, option, in: questions))
                             }
+                            if questions.count > 1 { skipButton(question, selected: chosen[question.text] == [RequestStore.skipText]) }
                             if binding.onType != nil { typedField(question) }
                         }
                     }
@@ -197,6 +201,15 @@ struct QuestionCard: View {
                 .disabled(!state.enabled || (typed[question.text] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityLabel("Use typed answer for \(question.display)")
         }
+    }
+
+    private func skipButton(_ question: QuestionInput.Question, selected: Bool) -> some View {
+        Button { skip(question.text) } label: { Text((selected ? "[x] " : "[ ] ") + "Skip this question") }
+            .buttonStyle(.kitPrompt)
+            .disabled(!state.enabled)
+            .accessibilityLabel("Skip \(question.display)")
+            .accessibilityValue(selected ? "selected" : "not selected")
+            .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func optionButton(_ question: QuestionInput.Question, _ option: QuestionInput.Option, selected: Bool,

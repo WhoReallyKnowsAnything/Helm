@@ -16,6 +16,7 @@ source "$(dirname "$0")/lib/session-state.sh" || {
     echo "Error: cannot source session-state.sh" >&2
     exit 1
 }
+source "$(dirname "$0")/lib/failure-log.sh" 2>/dev/null || true
 source "$(dirname "$0")/lib/tmux-session.sh" 2>/dev/null || true
 source "$(dirname "$0")/lib/trace-fold.sh" 2>/dev/null || fold_worker_records() { :; }
 source "$(dirname "$0")/lib/branch-merged.sh" || {
@@ -57,7 +58,7 @@ list_sessions() {
     printf "%-15s %-30s %s\n" "Label" "Branch" "Status"
     printf "%-15s %-30s %s\n" "-----" "------" "------"
     
-    # Parse state store output (tab-separated: agent_id, status, worktree_path, pid, created_at)
+    # Parse state store output (tab-separated: agent_id, status, worktree_path, pid, created_at, updated_at)
     while IFS=$'\t' read -r agent_id status wt_path pid created_at; do
         [[ -z "$agent_id" ]] && continue
         # Extract label from agent_id (use as-is for display)
@@ -74,6 +75,43 @@ resolve_base() {
         echo "Error: $TARGET_DIR is on a detached HEAD; check out a branch to merge into" >&2
         return 1
     fi
+}
+
+# Helper: record one failed merge-review in the project's failure log (Phase 7,
+# D-09). tried is the branch's diff summary. Never prints, never fails the merge.
+record_merge_failure() {
+    local label="$1" detail="$2" path="${3:-}" tried="" stat
+    declare -f failure_log_append >/dev/null 2>&1 || return 0
+    stat=$(git -C "$TARGET_DIR" diff --shortstat "$BASE_BRANCH"..."session/$label" 2>/dev/null) || stat=""
+    [[ -n "$stat" ]] && tried="branch changes: $stat"
+    failure_log_append "$TARGET_DIR" "failed merge-review" "$detail" "$path" "$label" merge-review "$tried"
+    return 0
+}
+
+# Helper: store a merged branch's tip, the merge head and the time in
+# <root>/.claude/merged-tips.tsv (Phase 7, D-11), for the revert scan: a revert
+# of the merge names the merge head, the branch is deleted right after. Needs
+# both shas; an unwritable file changes neither output nor status.
+record_merged_tip() {
+    local label="$1" tip head re='^[0-9a-f]{40}$'
+    tip=$(git -C "$TARGET_DIR" rev-parse "$2" 2>/dev/null)
+    head=$(git -C "$TARGET_DIR" rev-parse HEAD 2>/dev/null)
+    [[ "$tip" =~ $re && "$head" =~ $re ]] || return 0
+    printf '%s\t%s\t%s\t%s\n' "$label" "$tip" "$head" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" 2>/dev/null \
+        >> "$TARGET_DIR/.claude/merged-tips.tsv" || true
+    return 0
+}
+
+# Helper: the first CONFLICT line of git output, else its first line.
+first_conflict_or_line() {
+    local c
+    c=$(printf '%s\n' "$1" | grep -m1 '^CONFLICT')
+    if [[ -n "$c" ]]; then printf '%s' "$c"; else printf '%s' "${1%%$'\n'*}"; fi
+}
+
+# Helper: the path named by the first "Merge conflict in <path>" line of git output.
+first_conflict_path() {
+    printf '%s\n' "$1" | sed -n 's/^CONFLICT.*Merge conflict in //p' | head -n1
 }
 
 # Helper: show diff summary for a specific session
@@ -143,34 +181,16 @@ acquire_merge_lock() {
     echo $$ > "$lock_dir/pid"
 }
 
-# Helper: close the worker's iTerm tab by session ID (only when it has one) and
-# always tear down its tmux window -- closing the tab only detaches a client, it
-# does not kill the underlying claude process once tmux-hosted (Open Question 1 /
-# Pitfall 1), and a headless worker has no tab at all.
+# Helper: tear down the worker's tmux window.
 close_worker_tab() {
-    local label="$1" iterm_id="$2" result
-    if [[ -n "$iterm_id" ]]; then
-        result=$(tmux_close_terminal_tab "$iterm_id")
-        case "$result" in
-            closed)
-                echo "✓ Closed iTerm tab for $label"
-                ;;
-            not_found)
-                echo "Warning: iTerm tab already closed for $label" >&2
-                ;;
-            error)
-                echo "Warning: error closing iTerm tab for $label (logged to system.log)" >&2
-                ;;
-        esac
-    fi
+    local label="$1"
     if declare -f tmux_teardown_worker &>/dev/null; then
         tmux_teardown_worker "$(tmux_base_session_name "$TARGET_DIR")" "$label"
     fi
 }
 
-# Helper: close the worker's tab/window (the worker already ran /om-wrap-up itself),
-# fold its wrap-up output into
-# the base branch, then remove the worktree and branch. Runs in the foreground, or detached
+# Helper: close the worker's window (the worker already ran /om-wrap-up itself),
+# fold its wrap-up output into the base branch, then remove the worktree and branch. Runs in the foreground, or detached
 # for --yes (see run_teardown). With teardown_only=true the base already has the
 # work (--teardown): no fold into the base, and the remote branch is deleted too.
 # Returns 0 when cleaned up, 2 when cleanup was deferred, 1 on failure.
@@ -179,12 +199,11 @@ teardown_session() {
     local non_interactive="$2"
     local worktree_path="$3"
     local branch="$4"
-    local iterm_id="$5"
-    local teardown_only="${6:-false}"
+    local teardown_only="${5:-false}"
 
     if [[ ! -d "$worktree_path" ]]; then
         echo "Warning: worktree $worktree_path is gone; skipping .planning fold and worktree remove" >&2
-        close_worker_tab "$label" "$iterm_id"
+        close_worker_tab "$label"
         # Drop the stale worktree registration, or git refuses to delete the branch.
         git worktree prune >/dev/null 2>&1
         if ! git branch -D "$branch" >/dev/null 2>&1; then
@@ -195,13 +214,13 @@ teardown_session() {
         return 0
     fi
 
-    # Close the tab (if any) and kill the window. The worker ran /om-wrap-up
+    # Kill the window. The worker ran /om-wrap-up
     # itself before it was marked done (D-01), so nothing is sent into it here and
     # nothing is waited for. This must run BEFORE the worktree is removed -- the
     # worker session's working directory IS the worktree, so removing it first
     # leaves the session spawning its hooks from a directory that no longer
     # exists (posix_spawn ENOENT on /bin/sh).
-    close_worker_tab "$label" "$iterm_id"
+    close_worker_tab "$label"
 
     # Wrap-up may have left uncommitted output in the worktree (e.g.
     # /om-wrap-up updating .planning/STATE.md) -- fold it into the base branch before
@@ -227,6 +246,7 @@ teardown_session() {
             git merge --abort >/dev/null 2>&1
             echo "Error: Could not fold wrap-up commit from $branch into $BASE_BRANCH (merge aborted, worktree and branch kept):" >&2
             echo "$fold_output" >&2
+            record_merge_failure "$label" "could not fold wrap-up commit into $BASE_BRANCH: $(first_conflict_or_line "$fold_output")" "$(first_conflict_path "$fold_output")"
             return 1
         fi
     fi
@@ -324,6 +344,9 @@ do_merge_locked() {
     if [[ $merge_tree_exit_code -ne 0 ]]; then
         echo "Error: git merge-tree failed (exit code $merge_tree_exit_code)" >&2
         echo "$conflicts_output" | head -5 >&2
+        # A real content conflict exits 1 here (the listing below is never reached),
+        # so its CONFLICT line and path are what the log needs.
+        record_merge_failure "$label" "git merge-tree failed (exit code $merge_tree_exit_code): $(first_conflict_or_line "$conflicts_output")" "$(first_conflict_path "$conflicts_output")"
         return 1
     fi
     
@@ -340,6 +363,9 @@ do_merge_locked() {
         done
         echo "" >&2
         echo "Resolve conflicts in the worktree, then re-run merge-review.sh" >&2
+        local conflict_paths
+        conflict_paths=$(printf '%s\n' "$conflicts_output" | sed 's/^Conflicted file //')
+        record_merge_failure "$label" "merge would conflict in $(printf '%s\n' "$conflict_paths" | wc -l | tr -d ' ') files: $(printf '%s\n' "$conflict_paths" | paste -sd, -)" "$(printf '%s\n' "$conflict_paths" | head -n1)"
         return 1
     fi
     
@@ -371,8 +397,10 @@ do_merge_locked() {
     if ! merge_output=$(git merge "$branch" 2>&1 >/dev/null); then
         echo "Error: Merge failed:" >&2
         echo "$merge_output" >&2
+        record_merge_failure "$label" "git merge failed: ${merge_output%%$'\n'*}" ""
         return 1
     fi
+    record_merged_tip "$label" "$branch"
     
     run_teardown "$label" "$non_interactive" "$worktree_path" "$branch"
 }
@@ -411,12 +439,10 @@ do_teardown_locked() {
     run_teardown "$label" "$non_interactive" "$worktree_path" "$branch" true
 }
 
-# Helper: run teardown_session in the foreground, or detached for --yes (with or
-# without a tab). Takes over the per-label lock when it detaches.
+# Helper: run teardown_session in the foreground, or detached for --yes. Takes
+# over the per-label lock when it detaches.
 run_teardown() {
     local label="$1" non_interactive="$2" worktree_path="$3" branch="$4" teardown_only="${5:-false}"
-    local iterm_id
-    iterm_id=$(session_state_get_iterm_id "$label") || iterm_id=""
     session_state_update_status "$label" merged 2>/dev/null || true
 
     # --yes: the orchestrator's caller must not block on the teardown, and its
@@ -430,7 +456,7 @@ run_teardown() {
         (
             trap '' HUP
             trap 'rm -rf "$MERGE_LOCK_DIR"' EXIT
-            teardown_session "$label" "$non_interactive" "$worktree_path" "$branch" "$iterm_id" "$teardown_only"
+            teardown_session "$label" "$non_interactive" "$worktree_path" "$branch" "$teardown_only"
             echo "Teardown finished (exit $?)"
         ) >"$log_file" 2>&1 </dev/null &
         echo $! > "$MERGE_LOCK_DIR/pid"
@@ -442,7 +468,7 @@ run_teardown() {
         return 0
     fi
 
-    teardown_session "$label" "$non_interactive" "$worktree_path" "$branch" "$iterm_id" "$teardown_only"
+    teardown_session "$label" "$non_interactive" "$worktree_path" "$branch" "$teardown_only"
 }
 
 if [[ $# -eq 0 ]]; then

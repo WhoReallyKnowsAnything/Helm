@@ -315,6 +315,37 @@ else
     fail "live_worker_agent is defined more than once"
 fi
 
+# fwl path [include-done]: run find_live_worker from a process cwd outside any repo
+# and print "agent|WORKER_ROOT" (the globals it sets), returning its status.
+fwl() {
+    bash -c 'source "$1"; cd "$2" && find_live_worker "$3" ${4:+"$4"} && echo "$agent|$WORKER_ROOT"' _ \
+        "$REPO_ROOT/orchestration/lib/session-state.sh" "$OUTSIDE" "$1" "${2:-}"
+}
+
+make_worker fw1
+git -C "$W_WT" init -q "$W_WT/nested"
+if [ "$(fwl "$W_WT/nested")" = "fw1|$W_WT" ]; then
+    pass "find_live_worker finds the worker from a nested git repo inside its worktree, process cwd elsewhere, and sets WORKER_ROOT"
+else
+    fail "find_live_worker missed a nested repo under the worktree (got: $(fwl "$W_WT/nested"))"
+fi
+q "UPDATE sessions SET status='done' WHERE agent_id='fw1'"
+if ! fwl "$W_WT" >/dev/null && [ "$(fwl "$W_WT" include-done)" = "fw1|$W_WT" ]; then
+    pass "find_live_worker finds a done worker only with include-done"
+else
+    fail "find_live_worker include-done handling is wrong for a done row"
+fi
+if ! fwl "$OUTSIDE" >/dev/null && ! fwl "$OUTSIDE" include-done >/dev/null; then
+    pass "find_live_worker returns 1 for a non-worker directory"
+else
+    fail "find_live_worker found a worker outside any worktree"
+fi
+if [ "$(grep -rn 'find_live_worker()' "$REPO_ROOT/orchestration" | wc -l | tr -d ' ')" = "1" ]; then
+    pass "find_live_worker is defined exactly once under orchestration"
+else
+    fail "find_live_worker is defined more than once"
+fi
+
 # --- Task 4: worker-relay.sh hook ---
 
 HOOK="$REPO_ROOT/orchestration/hooks/worker-relay.sh"
@@ -826,6 +857,84 @@ if [ ! -s "$STUB_LOG" ]; then
     pass "stub osascript and tmux logged zero calls in every --mark-done case"
 else
     fail "osascript/tmux were called: $(cat "$STUB_LOG")"
+fi
+
+# --- Phase 7 Plan 2: a failed test run in a worker's ctx_shell call is logged (D-12) ---
+
+make_worker tf1
+mkdir -p "$W_WT/test"
+echo 'exit 1' > "$W_WT/test/t.sh"
+TF_LOG="$W_REPO/.claude/failure-log.jsonl"
+
+tf_extra() { # tool command text: the PostToolUse fields of the live capture
+    node -e 'process.stdout.write(JSON.stringify({tool_name:process.argv[1],tool_input:{command:process.argv[2]},tool_response:[{type:"text",text:process.argv[3]}]}))' "$@"
+}
+tf_payload() { SID=$SID_OK mk_payload PostToolUse "${4:-$W_WT}" "$(tf_extra "$1" "$2" "$3")"; }
+tf_run() { run_hook "$(tf_payload "$@")"; } # tool command text [cwd]
+tf_lines() { if [ -f "$TF_LOG" ]; then wc -l < "$TF_LOG" | tr -d ' '; else echo 0; fi; }
+tf_field() { tail -n 1 "$TF_LOG" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const v=JSON.parse(d)[process.argv[1]];process.stdout.write(v==null?"null":String(v))})' "$1"; }
+# tf_none label tool command text [cwd]: the call adds no line and exits 0, silent.
+tf_none() {
+    local label="$1" before
+    shift
+    before=$(tf_lines)
+    tf_run "$@"
+    if [ "$(tf_lines)" = "$before" ] && [ "$HOOK_EXIT" -eq 0 ] && [ -z "$HOOK_OUT" ]; then
+        pass "test-failure: $label adds no line"
+    else
+        fail "test-failure: $label (lines $before -> $(tf_lines), exit=$HOOK_EXIT out=[$HOOK_OUT])"
+    fi
+}
+CTX=mcp__lean-ctx__ctx_shell
+FAILED_OUT=$'Results: 67 passed, 4 failed\n[exit:1]'
+
+tf_run $CTX "bash test/t.sh" "$FAILED_OUT"
+if [ "$(tf_lines)" = 1 ] && [ "$HOOK_EXIT" -eq 0 ] && [ -z "$HOOK_OUT" ]; then
+    pass "test-failure: a failed runner call adds exactly one line, hook silent"
+else
+    fail "test-failure: failed runner call (lines=$(tf_lines) exit=$HOOK_EXIT out=[$HOOK_OUT])"
+fi
+if [ "$(tf_field kind)" = "test failure" ] && [ "$(tf_field source)" = worker-hook ] &&
+    [ "$(tf_field worker)" = tf1 ] && [ "$(tf_field path)" = test/t.sh ] &&
+    [ "$(tf_field tried)" = "bash test/t.sh" ] && [ "$(tf_field detail)" = "exit 1: Results: 67 passed, 4 failed" ] &&
+    [ -n "$(tf_field time)" ]; then
+    pass "test-failure: the line holds kind, source, worker, path, tried, detail and time"
+else
+    fail "test-failure: line fields: $(tail -n 1 "$TF_LOG")"
+fi
+
+tf_none "a nonzero exit with Failed: 0 and no signature" $CTX "bash test/t.sh" $'Passed: 23 Failed: 0\nrc=1\n[exit:1]'
+tf_none "a nonzero exit from cmp (no signature)" $CTX "cmp a b" $'cmp: a: No such file or directory\n[exit:2]'
+tf_none "a compound command with a signature" $CTX "cd x && bash test/t.sh" "$FAILED_OUT"
+tf_none "a compound command with no signature" $CTX "cd x && bash test/t.sh" $'oops\n[exit:1]'
+tf_none "a runner with a signature and exit 0" $CTX "bash test/t.sh" $'Results: 67 passed, 4 failed\n[exit:0]'
+tf_none "the same failure through the native Bash tool" Bash "bash test/t.sh" "$FAILED_OUT"
+
+# a cwd that is no live worker: nothing is logged, still exit 0
+tf_none "a call from a directory with no live worker row" $CTX "bash test/t.sh" "$FAILED_OUT" "$(new_tmp)"
+
+# a log path that is a directory: the hook behaves exactly as with a writable log
+rm -f "$TF_LOG"
+mkdir "$TF_LOG"
+tf_run $CTX "bash test/t.sh" "$FAILED_OUT"
+if [ "$HOOK_EXIT" -eq 0 ] && [ -z "$HOOK_OUT" ] && [ ! -s "$HOOK_ERR" ]; then
+    pass "test-failure: an unwritable log leaves the hook's exit and output unchanged"
+else
+    fail "test-failure: unwritable log (exit=$HOOK_EXIT out=[$HOOK_OUT] err=[$(cat "$HOOK_ERR")])"
+fi
+rmdir "$TF_LOG"
+
+# no node on PATH: the hook exits 0 and logs nothing
+if [ -z "$(PATH=/usr/bin:/bin command -v node)" ]; then
+    TF_P="$(tf_payload $CTX "bash test/t.sh" "$FAILED_OUT")"
+    TF_NODE_OUT=$(printf '%s' "$TF_P" | PATH=/usr/bin:/bin /bin/bash "$HOOK" 2>/dev/null)
+    if [ $? -eq 0 ] && [ -z "$TF_NODE_OUT" ] && [ "$(tf_lines)" = 0 ]; then
+        pass "test-failure: with no node on PATH the hook exits 0 and logs nothing"
+    else
+        fail "test-failure: no node on PATH (out=[$TF_NODE_OUT] lines=$(tf_lines))"
+    fi
+else
+    echo "SKIP: test-failure: node sits in /usr/bin or /bin here, so it cannot be hidden from the hook"
 fi
 
 echo ""

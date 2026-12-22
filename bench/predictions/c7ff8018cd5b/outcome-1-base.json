@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "variant": "base",
+  "modelAlias": "sonnet",
+  "reps": 1,
+  "baseSha": "82a6e592b9a28ec8e8c7fbc2010c2e9464a375d3",
+  "changeSha": "82a6e592b9a28ec8e8c7fbc2010c2e9464a375d3",
+  "basePromptHash": "1cc5e4bb5dd55275597149bdcea44164ccf05f685100479916add83d0e177ae7",
+  "changePromptHash": "1cc5e4bb5dd55275597149bdcea44164ccf05f685100479916add83d0e177ae7",
+  "changeCoveredHash": "c7ff8018cd5b098002bf047ac15ed5bd2f359d3bf4c2c7de725eab5f988a4d6d",
+  "claudeVersion": "2.1.351",
+  "rulesFingerprint": "95fa29408fd003e93890609347cb92a666a2f8a839525f28ad7443c2a2c813de",
+  "models": [
+    "claude-sonnet-5-5"
+  ],
+  "tasks": [
+    {
+      "task": "off-by-one",
+      "rep": 1,
+      "passed": 5,
+      "total": 6,
+      "wallSecs": 42,
+      "endedBy": "idle",
+      "costUsd": 0.369255,
+      "costComputable": true,
+      "tokens": 635018,
+      "turns": 1,
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "claudeVersion": "2.1.351",
+      "rulesFingerprint": "95fa29408fd003e93890609347cb92a666a2f8a839525f28ad7443c2a2c813de"
+    },
+    {
+      "task": "docstring",
+      "rep": 1,
+      "passed": 8,
+      "total": 8,
+      "wallSecs": 35,
+      "endedBy": "idle",
+      "costUsd": 0.3662595,
+      "costComputable": true,
+      "tokens": 510067,
+      "turns": 1,
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "claudeVersion": "2.1.351",
+      "rulesFingerprint": "95fa29408fd003e93890609347cb92a666a2f8a839525f28ad7443c2a2c813de"
+    }
+  ],
+  "aggregate": {
+    "passed": 13,
+    "total": 14,
+    "costUsd": 0.7355145,
+    "tokens": 1145085,
+    "turns": 2,
+    "wallSecs": 77
+  }
+}

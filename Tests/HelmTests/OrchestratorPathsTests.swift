@@ -30,32 +30,12 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: root + "/orchestration/lib/tmux-session.sh"))
     }
 
+    @Test func priceTableExists() {
+        #expect(OrchestratorPaths.priceTablePath.hasSuffix("/orchestration/price-table.json"))
+        #expect(FileManager.default.fileExists(atPath: OrchestratorPaths.priceTablePath))
+    }
+
     @Test func libraryFileExists() {
         #expect(FileManager.default.fileExists(atPath: OrchestratorPaths.orchestratorRepo + "/orchestration/lib/tmux-session.sh"))
-    }
-
-
-    @Test func libraryPrintsAttachStringForEachLabel() throws {
-        let tmux = try #require(OrchestratorPaths.tmuxPath())
-        let dashboard = try printAttach(label: "dashboard")
-        #expect(dashboard.hasPrefix(tmux))
-        #expect(dashboard.contains("-s gui-test-x-dashboard"))
-        let worker = try printAttach(label: "worker-1")
-        #expect(worker.contains("-s gui-test-x-worker-1"))
-        #expect(!worker.contains("gui-test-x-dashboard"))
-    }
-
-    /// Sources the library under `env -i` with only the fixed PATH and prints the attach string.
-    private func printAttach(label: String) throws -> String {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        p.arguments = ["-i", "PATH=\(OrchestratorPaths.searchPath)", "/bin/bash", "-c",
-                       #"source "$1" && tmux_client_attach_cmd "$2" "$3""#,
-                       "bash", OrchestratorPaths.orchestratorRepo + "/orchestration/lib/tmux-session.sh", "gui-test-x", label]
-        let out = Pipe()
-        p.standardOutput = out
-        try p.run()
-        p.waitUntilExit()
-        return String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
     }
 }

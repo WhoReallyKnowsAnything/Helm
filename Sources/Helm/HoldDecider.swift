@@ -2,6 +2,9 @@ import Foundation
 
 enum HoldChoice: String {
     case allow, deny
+    /// Raise the cap of a cost-cap hold. Answered by `HoldStore` through the cap setter, never by `--gate-decide`:
+    /// `HoldDecider` refuses to send it.
+    case raise
 }
 
 /// What one `--gate-decide` run came back with (D-04). `delivered` means the decision file is written, not that the worker acted.
@@ -34,6 +37,7 @@ enum HoldDecider {
         label: String, id: String, choice: HoldChoice, hash: String, folder: String,
         script: String = defaultScript, timeout: TimeInterval = HoldDecider.timeout
     ) -> HoldDecision {
+        guard choice != .raise else { return .failed("A raise is not a gate decision.") }
         let result = ProcessRunner.run(
             script, ["--gate-decide", label, id, choice.rawValue, hash],
             environment: environment(folder: folder), workingFolder: folder, timeout: timeout)

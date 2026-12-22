@@ -23,6 +23,8 @@ final class ConversationStore: ObservableObject {
     @Published private(set) var turnRunning = false
     /// When the running turn started: the log timestamp, else the app clock at first sight. Nil when idle.
     @Published private(set) var turnStartedAt: Date?
+    /// Log send time of user and assistant rows, by item id. A row the log gave no time has no entry.
+    @Published private(set) var sentAt: [String: Date] = [:]
     /// Sent messages not yet replayed in the log, shown at once as user rows.
     @Published private(set) var pending: [ConversationItem] = []
     private var echoed = 0
@@ -154,6 +156,7 @@ final class ConversationStore: ObservableObject {
             let replayed = result.reset || cleared ? pending.count : users(folded.items) - users(items)
             if replayed > 0 { pending.removeFirst(min(replayed, pending.count)) }
             if items != folded.items { items = folded.items }
+            if sentAt != folded.sentAt { sentAt = folded.sentAt }
             if slashCommands != folded.slashCommands { slashCommands = folded.slashCommands }
             if skills != folded.skills { skills = folded.skills }
             if cwd != folded.cwd { cwd = folded.cwd }

@@ -144,6 +144,15 @@ for want in "--resume sid-beta" "--model sonnet[1m]" "--permission-mode auto" "-
     case "$B " in *"$want "*) pass "beta args contain: $want" ;; *) fail "beta args lack '$want': $B" ;; esac
 done
 case "$B" in *--effort*) fail "beta args hold --effort: $B" ;; *) pass "beta args hold no --effort" ;; esac
+# The report tool rides every resumed worker (Phase 3 Plan 1): one MCP config, and its named allow rule.
+for w in alpha beta; do
+    if [ "$(grep -cx -- '--mcp-config' "$ARGS_DIR/$w")" = 1 ] && grep -qx -- 'mcp__helm-report__report_problem' "$ARGS_DIR/$w" \
+        && case "$(args_of "$w") " in *"--allowedTools mcp__helm-report__report_problem "*) true ;; *) false ;; esac; then
+        pass "$w args hold one --mcp-config and --allowedTools mcp__helm-report__report_problem"
+    else
+        fail "$w args lack the report flags: $(args_of "$w")"
+    fi
+done
 
 # Headless files (phase 1): resume empties the inbox, keeps the out log, stores the paths.
 for want in "-p" "--input-format stream-json" "--output-format stream-json"; do

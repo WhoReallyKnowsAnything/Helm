@@ -32,6 +32,7 @@ eq "a linked worktree keeps its main repo's name" "$(orch_session_name "$WORK/wt
 
 # _build_launch_cmd: pull the function out of dispatch-task.sh (the script runs its main flow when sourced).
 eval "$(sed -n '/^_sq_quote() {/,/^}/p;/^_build_launch_cmd() {/,/^}/p' "$REPO_DIR/orchestration/lib/dispatch-task.sh")"
+eval "$(sed -n '/^orchestrator_name_sentence() {/,/^}/p' "$REPO_DIR/orchestration/lib/worker-rules.sh")"
 cmd_for() { _build_launch_cmd lbl "$WORK" sonnet "" "$WORK/in" "$WORK/out" "" "$(orch_session_name "$1")"; }
 CA="$(cmd_for "$WORK/Proj_Alpha")"
 CB="$(cmd_for "$WORK/proj-beta")"

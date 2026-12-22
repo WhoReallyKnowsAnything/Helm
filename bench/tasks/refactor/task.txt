@@ -1,0 +1,1 @@
+invoice.js and receipt.js each contain a copy of the same money-formatting function (money and fmt). Refactor: create common.js exporting one function formatMoney(cents, symbol = '$') and make both modules use it; remove the duplicates. Behaviour must not change; existing tests must still pass. Run `node --test` in the repo to check.

@@ -29,8 +29,22 @@ final class HoldStore: ObservableObject {
     @Published private var running: Set<String> = []
     @Published private var outcomes: [String: (text: String, final: Bool)] = [:]
 
-    init(decider: @escaping Decide = { HoldDecider.decide(label: $0, id: $1, choice: $2, hash: $3, folder: $4) }) {
+    /// The cap seam (D-07, D-14): sets the cap of a cost-cap hold. `dollars` is whole dollars. Runs off the main actor.
+    typealias Raise = @Sendable (_ scope: CapHold.Scope, _ label: String, _ dollars: Int, _ folder: String) -> CapSetter.Result
+    private let raiser: Raise
+    /// Called on the main actor with the worker label once a Stop on a cost-cap hold was delivered (D-15). The screen sets it.
+    var stopNotifier: (@MainActor (String) -> Void)?
+
+    init(
+        decider: @escaping Decide = { HoldDecider.decide(label: $0, id: $1, choice: $2, hash: $3, folder: $4) },
+        raiser: @escaping Raise = { scope, label, dollars, folder in
+            CapSetter.set(scope == .project ? .project : .worker(label), amount: Double(dollars), folder: folder)
+        },
+        stopNotifier: (@MainActor (String) -> Void)? = nil
+    ) {
         self.decider = decider
+        self.raiser = raiser
+        self.stopNotifier = stopNotifier
     }
 
     /// Points the store at a project folder, or at nothing.
@@ -102,7 +116,7 @@ final class HoldStore: ObservableObject {
         let shows = hold.state == .live && outcome?.final != true
         let enabled = shows && !running.contains(hold.key)
         return Card(
-            command: hold.command, stateLine: hold.stateLine, outcome: outcome?.text,
+            command: hold.cap?.sentence(label: hold.label) ?? hold.command, stateLine: hold.stateLine, outcome: outcome?.text,
             showsButtons: shows, enabled: enabled)
     }
 
@@ -111,30 +125,41 @@ final class HoldStore: ObservableObject {
         guard let project, let hold = holds.first(where: { $0.key == key }) else { return }
         let state = card(for: hold)
         guard state.enabled else { return }
+        // A raise only means something for a cap hold whose cost is known.
+        if choice == .raise, hold.cap?.raiseAmount == nil { return }
         running.insert(key)
         if outcomes[key] != nil { outcomes[key] = nil }
-        let current = generation, decider = decider
+        let current = generation, decider = decider, raiser = raiser
         let (label, id, hash) = (hold.label, hold.id, hold.hash)
+        let stops = choice == .deny && hold.cap != nil
         deciderQueue.async { [weak self] in
-            let result = Self.attempt(project: project, label: label, id: id, choice: choice, hash: hash, decider: decider)
-            Task { @MainActor in self?.finishDecision(key, result, generation: current) }
+            let result = Self.attempt(project: project, label: label, id: id, choice: choice, hash: hash, decider: decider, raiser: raiser)
+            Task { @MainActor in self?.finishDecision(key, result, generation: current, stopping: stops ? label : nil) }
         }
     }
 
     /// The re-read right before the decision (D-05), then the decision. Runs off the main actor.
     nonisolated static func attempt(
-        project: String, label: String, id: String, choice: HoldChoice, hash: String, decider: Decide
+        project: String, label: String, id: String, choice: HoldChoice, hash: String, decider: Decide, raiser: Raise? = nil
     ) -> HoldAttempt {
         guard let fresh = GateHoldReader.readHold(project: project, id: id) else { return .gone }
         if fresh.state == .decided { return .decided }
         if fresh.hash != hash || fresh.label != label { return .stale("the hold changed") }
         if fresh.state != .live { return .stale(fresh.stateLine ?? "the hold changed") }
-        return .ran(decider(label, id, choice, hash, project))
+        guard choice == .raise else { return .ran(decider(label, id, choice, hash, project)) }
+        guard let raiser, let cap = fresh.cap, let dollars = cap.raiseAmount else { return .ran(.failed("A raise cannot help here.")) }
+        switch raiser(cap.scope, label, dollars, project) {
+        case .delivered: return .raised(dollars)
+        case .failed(let line): return .ran(.failed(line))
+        }
     }
 
-    private func finishDecision(_ key: String, _ result: HoldAttempt, generation done: Int) {
+    private func finishDecision(_ key: String, _ result: HoldAttempt, generation done: Int, stopping label: String?) {
+        guard done == generation else { return }
+        // The stop is sent even when the hold's files are already gone: the hook removes them as soon as it reads the deny.
+        if let label, case .ran(.delivered) = result { stopNotifier?(label) }
         // A hold that vanished meanwhile has no card left, and `track` already dropped its state.
-        guard done == generation, holds.contains(where: { $0.key == key }) else { return }
+        guard holds.contains(where: { $0.key == key }) else { return }
         running.remove(key)
         outcomes[key] = result.outcome
     }
@@ -148,6 +173,8 @@ enum HoldAttempt: Equatable {
     /// The hold is not the one that was drawn, or is no longer live. The text says why.
     case stale(String)
     case ran(HoldDecision)
+    /// A cost-cap hold's cap was set to this many whole dollars.
+    case raised(Int)
 
     /// `final` removes the buttons. A failure keeps them, with its line shown.
     var outcome: (text: String, final: Bool) {
@@ -156,6 +183,7 @@ enum HoldAttempt: Equatable {
         case .decided: ("decided", true)
         case .stale(let text): (text, true)
         case .ran(.delivered): ("decision sent", true)
+        case .raised(let dollars): ("cap raised to $\(dollars)", true)
         case .ran(.failed(let line)): (line, false)
         }
     }

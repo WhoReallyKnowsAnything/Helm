@@ -5,13 +5,14 @@ import SwiftUI
 /// Items keep the parser's ids, so an expanded tool line stays expanded as new items arrive.
 struct ConversationView: View {
     let items: [ConversationItem]
+    var sentAt: [String: Date] = [:]
     @Environment(\.kitAccent) private var accent
     @State private var expanded: Set<String> = []
     @AppStorage(ConversationFont.familyKey) private var family = ConversationFont.defaultFamily
     @AppStorage(ConversationFont.sizeKey) private var size = ConversationFont.defaultSize
 
     var body: some View {
-        TranscriptTextView(items: items, accent: accent, expanded: expanded, font: ConversationFont(family: family, size: size)) { id in expanded.formSymmetricDifference([id]) }
+        TranscriptTextView(items: items, accent: accent, expanded: expanded, font: ConversationFont(family: family, size: size), sentAt: sentAt) { id in expanded.formSymmetricDifference([id]) }
     }
 
     /// What the view draws: one item, or a run of consecutive tool calls under one `tools` label.
@@ -153,7 +154,7 @@ struct ConversationHost: View {
                      try await target.relaunch(id: id, claudeFlags: flags)
                      carry.finish(note)
                  } },
-                 carried: carry.note, close: close, toggleFocus: toggleFocus,
+                 carried: carry.note, close: close, toggleFocus: toggleFocus, fallbackCwd: resume?.cwd(session: "") ?? "",
                  forkAction: resume.map { target in { parent, newId, prompt in
                      try await SessionFork.start(parent: parent, newId: newId, prompt: prompt,
                                                  relaunch: { try await target.relaunch(id: $0, forkId: $1) },
@@ -198,6 +199,8 @@ struct ConversationHost: View {
         let forkAction: (@MainActor (String, String, String) async throws -> Void)?
         let close: (() -> Void)?
         let toggleFocus: (() -> Bool)?
+        /// The sheets' folder until the session's `init` names its own.
+        let fallbackCwd: String
         let path: String
         @State private var tint: AccentChoice?
         /// The notice the user dismissed; a different notice shows again.
@@ -206,8 +209,9 @@ struct ConversationHost: View {
         init(path: String, inboxPath: String?, ended: Bool, nodeKey: String, requests: RequestStore,
              relaunch: (@MainActor (String) async throws -> Void)?,
              relaunchWithFlags: (@MainActor (String?, [String], RelaunchNote?) async throws -> Void)?, carried: RelaunchNote?,
-             close: (() -> Void)?, toggleFocus: (() -> Bool)?,
+             close: (() -> Void)?, toggleFocus: (() -> Bool)?, fallbackCwd: String = "",
              forkAction: (@MainActor (String, String, String) async throws -> Void)? = nil) {
+            self.fallbackCwd = fallbackCwd
             self.relaunch = relaunch
             self.relaunchWithFlags = relaunchWithFlags
             _controlMessage = State(initialValue: carried?.message)
@@ -353,7 +357,7 @@ struct ConversationHost: View {
 
         var body: some View {
             VStack(spacing: Space.none) {
-                ConversationView(items: store.items + store.pending)
+                ConversationView(items: store.items + store.pending, sentAt: store.sentAt)
                 .overlay {
                     if SubagentPanel.isOpen(showSubagents, running: store.subagents.running.count) {
                         SubagentPanel(subagents: store.subagents.running, onClose: { showSubagents = false })
@@ -421,7 +425,7 @@ struct ConversationHost: View {
                     plan: plan, background: background, remoteControl: remoteControl))
             }
             .sheet(item: $box.command) { command in
-                CommandSheet(command: command, cwd: store.cwd, sessionId: store.sessionId, mcpServers: store.mcpServers, slashCommands: store.slashCommands,
+                CommandSheet(command: command, cwd: store.cwd.isEmpty ? fallbackCwd : store.cwd, sessionId: store.sessionId, mcpServers: store.mcpServers, slashCommands: store.slashCommands,
                              skills: store.skills, mcpLoading: mcpAsked, relaunch: relaunch, query: query, tasks: store.tasks, userMarks: store.userMarks,
                              control: { await awaitAnswer($0, fields: $1) }, relaunchWithFlags: relaunchWithFlags, notify: { controlMessage = $0 }, onClose: { box.command = nil })
             }

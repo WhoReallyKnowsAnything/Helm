@@ -1,27 +1,23 @@
 import Foundation
 
-/// What one load of the run record gives: both seams' figures, or the reasons and no figures from either (D-01).
+/// What one load of the run record gives: the `trace render` figures, or the reason and no figures (D-01).
 struct RunRecordResult: Equatable {
     var render: RunRecordRender?
-    var suggest: RunRecordSuggest?
     var reasons: [String] = []
 }
 
 enum RunRecordLoader {
     typealias Load = @Sendable (_ project: String, _ phase: String?) -> RunRecordResult
 
-    /// Runs `trace render` and `trace suggest` for the scope. Either one failing drops both figure sets.
+    /// Runs `trace render` for the scope.
     static let live: Load = { project, phase in
         switch CadenceLocator.locate() {
         case .failure(let failure): return RunRecordResult(reasons: [failure.reason])
         case .success(let scripts):
-            let render = RunRecordRender.run(scripts, project: project, phase: phase)
-            let suggest = RunRecordSuggest.run(scripts, project: project, phase: phase)
-            if case .success(let r) = render, case .success(let s) = suggest { return RunRecordResult(render: r, suggest: s) }
-            var reasons: [String] = []
-            if case .failure(let f) = render { reasons.append(f.reason) }
-            if case .failure(let f) = suggest { reasons.append(f.reason) }
-            return RunRecordResult(reasons: reasons)
+            switch RunRecordRender.run(scripts, project: project, phase: phase) {
+            case .success(let render): return RunRecordResult(render: render)
+            case .failure(let failure): return RunRecordResult(reasons: [failure.reason])
+            }
         }
     }
 }

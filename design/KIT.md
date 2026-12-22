@@ -244,7 +244,7 @@ States: default, hover, pressed, focus. No selected state: a selected node does 
 
 ### Hold card shell
 
-Anatomy: a command slot, a state line (meta role, monospaced), a decision slot and an outcome line (up to 3 lines). The decision slot holds the Approve and Deny buttons in a `KitButtonPair`: side by side when the width allows, stacked when not. Size: radius 3, padding 8, spacing 4 between parts. Fill: panel. Border: waiting.
+Anatomy: a command slot, a state line (meta role, monospaced), a decision slot and an outcome line (up to 3 lines). The decision slot holds the Approve and Deny buttons in a `KitButtonPair`: side by side when the width allows, stacked when not. Size: radius 3, padding 8, spacing 4 between parts. Fill: panel. Border: waiting by default, and the caller may set it. The problem report card passes `Ink.borderStrong`: a report waits on no one, so it must not use the colour that means waiting on a person (D-15).
 The shell has no state of its own. Deciding is the shell with the buttons disabled, and decided is the shell with the outcome line and no buttons. The gallery shows both.
 
 ### Sheet frame

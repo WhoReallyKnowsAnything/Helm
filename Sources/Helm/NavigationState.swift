@@ -156,6 +156,14 @@ struct NavigationState: Equatable {
     /// The bottom Dispatch bar: a project with a folder, on the tree only. A terminal shows its own prompt box.
     func showsDispatchBar(hasFolder: Bool) -> Bool { hasFolder && screen == .tree }
 
+    /// The Workflow button: the tree of a project with a folder, and only while Cadence is installed (D-19).
+    func showsWorkflowButton(hasFolder: Bool, cadencePresent: Bool) -> Bool {
+        showsDispatchBar(hasFolder: hasFolder) && cadencePresent
+    }
+
+    /// Cadence went missing: a workflow screen, or an editor opened from one, falls back to the tree. Any other screen stays.
+    func leavingWorkflow() -> NavigationState { workflowPick == nil ? self : showingTree() }
+
     var showsWaitingCue: Bool {
         if case .terminal(_, let cue) = screen { return cue }
         return false

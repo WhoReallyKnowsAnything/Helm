@@ -104,6 +104,9 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 printf '%s' "$QUESTIONS" | grep -qiE 'QUESTION_STAGES|question-stages|cad-<stage>' && fail "questions section still gates AskUserQuestion on a stage label" || pass "questions section has no stage-label gate"
 printf '%s' "$QUESTIONS" | grep -qF 'Every worker asks the user with `AskUserQuestion`' && pass "questions section tells every worker to use AskUserQuestion" || fail "questions section does not tell every worker to use AskUserQuestion"
 printf '%s' "$QUESTIONS" | grep -qF 'ExitPlanMode` is denied' && pass "questions section says ExitPlanMode is denied" || fail "questions section lost the ExitPlanMode deny"
+REPORT_LINES=$(printf '%s\n' "$QUESTIONS" | grep -F 'mcp__helm-report__report_problem')
+[ -n "$REPORT_LINES" ] && [ "$(printf '%s\n' "$REPORT_LINES" | wc -l | tr -d ' ')" = 1 ] && pass "questions section names the report tool on exactly one line" || fail "questions section does not name the report tool on exactly one line"
+[ -n "$REPORT_LINES" ] && [ "$(printf '%s' "$REPORT_LINES" | wc -c | tr -d ' ')" -lt 400 ] && pass "the report tool line is under 400 bytes" || fail "the report tool line is missing or 400 bytes or more"
 
 VERIFY=$(awk '/^## /{p=(index($0,"cad-verify-p")>0)} p' "$PROMPT")
 [ -n "$VERIFY" ] && pass "has a section keyed on cad-verify-p" || fail "missing a section keyed on cad-verify-p"

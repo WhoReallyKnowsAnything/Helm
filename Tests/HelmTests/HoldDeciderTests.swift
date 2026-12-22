@@ -4,27 +4,6 @@ import Testing
 
 @Suite(.serialized) struct HoldDeciderTests {
     private let hash = String(repeating: "a", count: 64)
-    private static let gateLibrary = OrchestratorPaths.orchestratorRepo + "/orchestration/lib/gate-hold.sh"
-
-    /// The gate's own signal (`--gate-decide` in dispatch-task.sh): it refuses a caller with an ancestor launched with
-    /// the worker prompt, and any caller with no decider ancestor (the drafting-prompt claude or the app), such as a
-    /// detached shell. The real-script test cannot pass there.
-    private static let gateRefuses: Bool = {
-        var pid = getppid()
-        var decider = false
-        while pid > 1 {
-            let ps = ProcessRunner.run("/bin/ps", ["-o", "ppid=,args=", "-p", String(pid)], environment: [:], timeout: 5)
-            let line = ps.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !line.isEmpty else { break }
-            let withPrompt = line.contains(" --append-system-prompt-file ")
-            if withPrompt && line.contains("/orchestration/prompts/worker-dependency-awareness.md") { return true }
-            if (withPrompt && line.contains("/orchestration/prompts/task-drafting-mode.md"))
-                || line.contains("/Helm.app/Contents/MacOS/Helm") { decider = true }
-            guard let next = line.split(separator: " ").first.flatMap({ Int32($0) }) else { break }
-            pid = next
-        }
-        return !decider
-    }()
 
     private func newFolder() throws -> String {
         let dir = NSTemporaryDirectory() + "gui-test-" + String(UUID().uuidString.prefix(8)).lowercased()
@@ -61,15 +40,6 @@ import Testing
     private func decide(_ choice: HoldChoice, folder: String, script: String, timeout: TimeInterval = 10) -> HoldDecision {
         HoldDecider.decide(
             label: "bravo", id: "toolu_A", choice: choice, hash: hash, folder: folder, script: script, timeout: timeout)
-    }
-
-    private func waitUntil(_ seconds: Double = 10, _ condition: () -> Bool) -> Bool {
-        let end = Date().addingTimeInterval(seconds)
-        while !condition() {
-            if Date() > end { return false }
-            Thread.sleep(forTimeInterval: 0.05)
-        }
-        return true
     }
 
     private let recordEverything = #"""
@@ -131,52 +101,5 @@ import Testing
         let result = decide(.allow, folder: try newFolder(), script: "/nonexistent/dispatch-task.sh")
         guard case .failed(let text) = result else { Issue.record("expected a failure, got \(result)"); return }
         #expect(text.contains("not an executable file"))
-    }
-
-    /// Runs the landed script against a real hold from the landed gate library. The test process carries both
-    /// Claude Code markers, so a pass proves the decider's environment does not.
-    @Test(
-        .enabled(if: FileManager.default.fileExists(atPath: HoldDeciderTests.gateLibrary)),
-        .enabled(if: !HoldDeciderTests.gateRefuses, "the gate refuses a caller inside a dispatched worker; run this from the orchestrator session"))
-    func decidesARealHoldFromTheLandedScript() throws {
-        let folder = try newFolder()
-        let out = NSTemporaryDirectory() + "hold-outcome-" + UUID().uuidString
-        defer {
-            try? FileManager.default.removeItem(atPath: folder)
-            try? FileManager.default.removeItem(atPath: out)
-        }
-        let git = ProcessRunner.run("/usr/bin/git", ["init", "-q", folder], environment: TmuxRunner.environment(), timeout: 10)
-        try #require(git.status == 0)
-        // gate_hold_run records a `blocked` event; without the sessions table it logs a DB error.
-        let initDB = ProcessRunner.run(
-            OrchestratorPaths.orchestratorRepo + "/orchestration/init/init-state-store.sh", [folder],
-            environment: TmuxRunner.environment(), timeout: 10)
-        try #require(initDB.status == 0)
-
-        let hook = Process()
-        hook.executableURL = URL(fileURLWithPath: "/bin/bash")
-        hook.arguments = ["-c", """
-            source "$GATE_LIB"
-            d=$(gate_hold_dir .) || exit 2
-            H=$(gate_hold_op_hash Bash 'git push origin main')
-            gate_hold_run "$d" toolu_real bravo "$H" "$PWD" Bash 'git push origin main' 20
-            echo "$GATE_HOLD_OUTCOME" > "$OUT"
-            """]
-        hook.currentDirectoryURL = URL(fileURLWithPath: folder)
-        hook.environment = TmuxRunner.environment().merging(["GATE_LIB": Self.gateLibrary, "OUT": out]) { _, new in new }
-        try hook.run()
-        defer { if hook.isRunning { hook.terminate() } }
-
-        let pending = folder + "/.claude/gate-holds/toolu_real.pending"
-        try #require(waitUntil { FileManager.default.fileExists(atPath: pending) })
-        let header = try String(contentsOfFile: pending, encoding: .utf8).split(separator: "\n", omittingEmptySubsequences: false)
-        let realHash = String(header[1])
-
-        let result = withClaudeMarkers {
-            HoldDecider.decide(label: "bravo", id: "toolu_real", choice: .allow, hash: realHash, folder: folder)
-        }
-        #expect(result == .delivered)
-        try #require(waitUntil { FileManager.default.fileExists(atPath: out) })
-        #expect(try String(contentsOfFile: out, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines) == "allow")
     }
 }

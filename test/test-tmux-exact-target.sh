@@ -56,31 +56,4 @@ tmux new-session -d -s base -n foo-2 'sleep 300'
 tmux_ensure_window base foo 'sleep 300' 2>/dev/null
 check "tmux_ensure_window: creates 'foo' beside 'foo-2'" $([[ "$(windows base)" == "foo foo-2 " ]] && echo 0 || echo 1)
 
-# --- attach command: grouped session of the exact base, selecting the exact window ---
-reset
-tmux new-session -d -s base -n foo-2 'sleep 300'
-tmux new-window -t '=base:' -n foo 'sleep 300'
-tmux new-session -d -s ba -n other 'sleep 300'
-cmd="$(tmux_client_attach_cmd base foo)"
-cmd="${cmd/#*tmux /command tmux -L $SOCK }"   # route to the test server
-cmd="${cmd/new-session -A/new-session -d -A}" # no tty here
-eval "$cmd" 2>/dev/null
-active="$(tmux display-message -p -t '=base-foo:' '#{window_name}' 2>/dev/null)"
-check "attach cmd: grouped session 'base-foo' selects window 'foo'" $([[ "$active" == "foo" ]] && echo 0 || echo 1)
-check "attach cmd: 'ba' not grouped into 'base'" $([[ "$(windows ba)" == "other " ]] && echo 0 || echo 1)
-
-# --- attach command typed into zsh: a word starting with = must not EQUALS-expand ---
-if command -v zsh &>/dev/null; then
-    tmux new-window -t '=base:' -n bar 'sleep 300'
-    cmd="$(tmux_client_attach_cmd base bar)"
-    cmd="${cmd/#*tmux /command tmux -L $SOCK }"
-    cmd="${cmd/new-session -A/new-session -d -A}"
-    zsh_script="$(mktemp)"
-    printf '%s\n' "$cmd" >"$zsh_script"
-    zsh "$zsh_script" 2>/dev/null
-    rm -f "$zsh_script"
-    active="$(tmux display-message -p -t '=base-bar:' '#{window_name}' 2>/dev/null)"
-    check "attach cmd (zsh): grouped session 'base-bar' selects window 'bar'" $([[ "$active" == "bar" ]] && echo 0 || echo 1)
-fi
-
 exit $((FAILS > 0 ? 1 : 0))

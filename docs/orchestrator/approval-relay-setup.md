@@ -371,24 +371,18 @@ checks before it writes a decision. Both must pass.
    It refuses the call if any parent has
    `--append-system-prompt-file .../orchestration/prompts/worker-dependency-awareness.md`
    in its arguments. `dispatch-task.sh` launches every worker, fresh or resumed,
-   with that flag. Otherwise it needs one parent that is a decider:
-   - the orchestrator's Claude session: a process named `claude` with
-     `--append-system-prompt-file .../orchestration/prompts/task-drafting-mode.md`
-     in its arguments (`launch-claude.sh` in Orchestration mode). The band runs
-     inside this process.
-   - the orchestrator-gui app: an executable at a path that ends in
-     `Helm.app/Contents/MacOS/Helm`, installed or a dev build. During the
-     change-over from the old executable name,
-     `Helm.app/Contents/MacOS/OrchestratorGUI` also passes. The app passes
-     nothing new.
+   with that flag. Otherwise it needs one parent that is the only decider, the
+   Helm app: an executable at a path that ends in
+   `Helm.app/Contents/MacOS/Helm`, installed or a dev build.
+
+The orchestrator session never decides a hold: `--gate-decide` run from it is
+refused, whatever prompt it was started with, and writes no decision file.
 
 What the check guarantees: a worker that runs `--gate-decide` from its own
 shell tool is refused, with or without `env -u`, and the hold stays pending.
 This is true for git holds and for held permission prompts. A band shown
 inside a worker's own session is refused too, because it runs in that worker's
-process tree. Answer holds from the orchestrator's band or from the app. An
-orchestrator session started without the drafting prompt (plain `claude`, or
-Root Dir Mode) is not a decider, so its band is refused.
+process tree. Answer holds from the app.
 
 What the check does not guarantee: it stops accidental or casual
 self-approval through the script. It is not a security boundary against a
@@ -402,9 +396,7 @@ routes stay open:
 - The worker starts a process outside its own process tree, for example with
   `tmux new-window`, `launchctl submit` or `osascript`. That process has no
   worker parent. It passes if it also has a decider-shaped parent, for example
-  a new `claude` started with the drafting prompt, or any binary copied to a
-  path that ends in `Helm.app/Contents/MacOS/Helm` or
-  `Helm.app/Contents/MacOS/OrchestratorGUI`.
+  any binary copied to a path that ends in `Helm.app/Contents/MacOS/Helm`.
 - The worker edits `dispatch-task.sh`, `gate-hold.sh`, the hook scripts or
   `~/.claude/settings*.json`. The same user owns them.
 - A second `--gate-decide` on a hold that the gate has not read yet replaces
@@ -540,12 +532,11 @@ tab. Nobody needs to watch the worker, because the Helm hold cards
 show what it needs.
 
 The app's view is how you look at a worker. `--kill <label>` ends the worker
-and closes any tab an old row still holds.
+and its window.
 
-## Worker status board
+## Worker events
 
-`dispatch-task.sh --status-board` prints one line per live worker. It only reads
-the state store. Each line shows the worker's last event:
+Each worker row carries its last event:
 
 - `start`: the worker's session started (the relay hook on SessionStart).
 - `blocked`: the worker waits for a decision on a held approval.
@@ -572,20 +563,15 @@ a number means 120.
 
 ## Come back after a reboot
 
-When iTerm2 quits, the watchdog that `launch-claude.sh` starts ends the tmux
-server (D-07) only if no base session carries `CLAUDE_GUI`. If one does (a
-project the GUI app started with `--gui-folder`), the watchdog ends only the
-sessions outside the app-marked projects, so app-started projects survive. An
-iTerm-started session that a `--gui-folder` launch reuses gets the marker too.
-It reads the marker when iTerm2 quits. A marker set between its last check and its
-kill is not seen, and a session created after its list is not ended. Every
-worker's tmux window in an ended session ends with it. Each worker's
-worktree, branch and state row stay on disk.
+Quitting iTerm2 does not end any tmux session. A reboot, or a stopped tmux
+server, ends every session on that server, and every worker's tmux window in
+them. Each worker's worktree, branch and state row stay on disk.
 
 To start the live workers again, do these steps for one project at a time:
 
-1. Run `orchestration/launch-claude.sh` in the project. It makes the base tmux
-   session that `--resume` needs.
+1. Start the project in the app, or run
+   `orchestration/launch-claude.sh --gui-folder <folder> --env-file <file>`. It
+   makes the base tmux session that `--resume` needs.
 2. Run `orchestration/lib/dispatch-task.sh --resume` from the project folder (or
    set `ORCH_PROJECT_ROOT`). It prints `resumed <label>` or
    `skipped <label>: <reason>` for each row and exits 0 even when it skipped rows.
@@ -633,6 +619,9 @@ as a system prompt. The live check (Plan 8 Task 4) covers that.
 | Worker prompt on resume | the same SessionStart entry, only when `source` is `resume` | `worker-relay.sh` | opens (observer) | "Come back after a reboot" |
 | Permission hold | PermissionRequest, no matcher | `permission-hold.sh`, through its wrapper | closes | "The permission hold", block `wrapper-permission-hold` |
 | Typed-command gate | UserPromptSubmit (no matcher) and PreToolUse (Skill) | `typed-command-gate.sh` | opens (it gates only a Helm session or a live worker) | `orchestration/install.sh` (timeout 90 s) |
+| Worker cost cap | UserPromptSubmit and PreToolUse, no matcher | `worker-cap.sh`, through its wrapper | closes for a worker (the wrapper denies a worktree call when the script is missing) | `orchestration/install.sh` (timeout 900 s, no `onFailure`) |
+
+A missing cap script denies a worker's call and lets every other session through.
 
 A blocked `/cadence:cad-plan`, `/cadence:cad-execute` or `/cadence:cad-milestone` runs when you retype it with a trailing `override: <reason>`. The reason goes to `/cad-capture`.
 

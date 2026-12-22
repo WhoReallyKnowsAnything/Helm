@@ -11,8 +11,7 @@ private final class Calls: @unchecked Sendable {
 
 private func okResult(_ phase: String?) -> RunRecordResult {
     RunRecordResult(
-        render: RunRecordRender(file: phase ?? "all", roles: [], brackets: []),
-        suggest: RunRecordSuggest(file: "f", scope: phase, eventsRead: 1, tweaks: [], receipts: []))
+        render: RunRecordRender(file: phase ?? "all", roles: [], brackets: []))
 }
 
 @MainActor @Suite(.serialized) struct RunRecordStoreTests {
@@ -31,7 +30,7 @@ private func okResult(_ phase: String?) -> RunRecordResult {
     @Test func aFailureCarriesReasonsAndNoFigures() async {
         let store = RunRecordStore(load: { _, _ in RunRecordResult(reasons: ["render broke"]) })
         await store.open(project: "/p")?.value
-        #expect(store.result?.reasons == ["render broke"] && store.result?.render == nil && store.result?.suggest == nil)
+        #expect(store.result?.reasons == ["render broke"] && store.result?.render == nil)
     }
 
     @Test func aSlowFirstLoadNeverReplacesTheSecond() async {

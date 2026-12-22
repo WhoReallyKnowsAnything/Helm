@@ -170,6 +170,30 @@ struct RequestStoreTests {
         #expect(answers[color] == typed)
     }
 
+    @Test func aSkippedQuestionSendsTheFixedTextNextToTheRealAnswer() async throws {
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let a = node(dir, "a", log: try questionLog())
+        let store = RequestStore()
+        store.setSessions([a.session])
+        try await wait { store.entries.count == 1 }
+        let entry = try #require(store.entries.first)
+        store.skip(entry.key, question: "No such question")
+        #expect(store.picks(for: entry.key).isEmpty)
+        store.pick(entry.key, question: color, label: "Red")
+        #expect(!store.canSend(entry))
+        store.skip(entry.key, question: fruits)
+        #expect(store.canSend(entry))
+        store.send(entry.key)
+        try await wait { store.card(for: entry).outcome != nil }
+        #expect(store.card(for: entry).outcome == "decision sent")
+        let sent = try #require(try JSONSerialization.jsonObject(with: Data(try lines(a.inbox)[0].utf8)) as? [String: Any])
+        let inner = try #require((sent["response"] as? [String: Any])?["response"] as? [String: Any])
+        #expect(inner["behavior"] as? String == "allow")
+        let answers = try #require((inner["updatedInput"] as? [String: Any])?["answers"] as? [String: String])
+        #expect(answers == [color: "Red", fruits: RequestStore.skipText])
+    }
+
     @Test func emptyOrUnknownTypedTextChangesNothingAndALabelPickReplacesIt() async throws {
         let dir = try folder()
         defer { try? FileManager.default.removeItem(atPath: dir) }

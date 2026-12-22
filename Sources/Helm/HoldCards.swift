@@ -11,6 +11,12 @@ struct HoldCards: View {
     /// draws the cards in the normal screen flow, so it leaves this at true.
     var onScreen = true
 
+    /// The buttons of one card. A cost-cap hold gets Raise (when a raise can help) and Stop; any other hold gets Approve and Deny.
+    static func buttons(for hold: GateHold) -> [(title: String, choice: HoldChoice)] {
+        guard let cap = hold.cap else { return [("Approve", .allow), ("Deny", .deny)] }
+        return (cap.raiseAmount.map { [("Raise cap $\($0)", HoldChoice.raise)] } ?? []) + [("Stop", .deny)]
+    }
+
     /// What a click on Approve or Deny does. A test calls it without a click.
     func press(_ hold: GateHold, _ choice: HoldChoice) { onDecide(hold.key, choice) }
 
@@ -29,8 +35,11 @@ struct HoldCards: View {
                         if state.showsButtons {
                             // The pair sits side by side when the card is wide enough, else stacked. A label never wraps.
                             KitButtonPair {
-                                decideButton("Approve", .allow, hold: hold, enabled: state.enabled && onScreen)
-                                decideButton("Deny", .deny, hold: hold, enabled: state.enabled)
+                                ForEach(Self.buttons(for: hold), id: \.title) { button in
+                                    // Approve and Raise let the call run, so they need the card on screen; Deny and Stop never do.
+                                    decideButton(button.title, button.choice, hold: hold,
+                                                 enabled: state.enabled && (onScreen || button.choice == .deny))
+                                }
                             }
                             .reportFrame(ApprovalCard<EmptyView>.buttonRowID)
                         }
