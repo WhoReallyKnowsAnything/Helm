@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "kind": "helm",
+  "createdAt": "2026-12-23T12:45:45Z",
+  "expectedFix": "Opus and Sonnet 5.6 sessions take in about twice as much tool output per step as the 5.5 models (worker logs, 35 days: Opus 2.1 vs 1.0 KB, Sonnet 1.6 vs 0.8 KB, medians, small 5.6 samples, Code Mode started in the same period). One paragraph in the Opus and Sonnet addenda and one bullet in the orchestrator prompt tell them to read and print only what the task needs. Tool output per step should fall in real worker sessions, checked again from the logs after about 10 new sessions per model. The bench tasks are too small to show that, so the bench only checks quality: the pooled passed count stays within 2% of the maximum of base. Risk: a worker misses a caller of code it changes, so the text names callers as a reason to read on.",
+  "promptHash": "06db99c312a188e06a8db51bd6b2b68ba2eaccce31043726ae64a804413c4992",
+  "parts": [
+    {
+      "name": "orchestrator-prompt",
+      "files": [
+        "orchestration/prompts/task-drafting-mode.md"
+      ],
+      "sha256": "a9c834630a445509d63afd9a5230cdde0f260550427ce4e6be7b2079e82d525b"
+    },
+    {
+      "name": "worker-prompt",
+      "files": [
+        "orchestration/prompts/worker-addendum-ergo.md",
+        "orchestration/prompts/worker-addendum-haiku.md",
+        "orchestration/prompts/worker-addendum-opus.md",
+        "orchestration/prompts/worker-addendum-sonnet.md",
+        "orchestration/prompts/worker-dependency-awareness.md"
+      ],
+      "sha256": "4109589232f1950e6d8db4f1ac5ecd5628e7cc3eab5c06130113b9fe85df5a94"
+    },
+    {
+      "name": "dispatch-text",
+      "files": [
+        "orchestration/lib/dispatch-task.sh"
+      ],
+      "sha256": "86451c067c72103d487f3e8c9e49988d9a34f78c8f2d72895c8df996bca6a6d6"
+    },
+    {
+      "name": "worker-rules-text",
+      "files": [
+        "orchestration/lib/worker-rules.sh"
+      ],
+      "sha256": "e37659e7cf7caa549f6ba1fc912eaac28af96082f64d7e48c775c09091cae9e2"
+    }
+  ],
+  "outcomes": [
+    {
+      "recordedAt": "2026-12-23T13:58:19Z",
+      "model": "opus",
+      "tasks": [
+        "concurrency",
+        "docstring",
+        "off-by-one",
+        "parser",
+        "refactor",
+        "two-file-bug"
+      ],
+      "baseFile": "outcome-1-base.json",
+      "changeFile": "outcome-1-change.json",
+      "base": {
+        "passed": 45,
+        "total": 45,
+        "costUsd": 3.59805038
+      },
+      "change": {
+        "passed": 45,
+        "total": 45,
+        "costUsd": 3.81827856
+      },
+      "scoreDeltaPp": 0,
+      "costDeltaUsd": 0.2202
+    }
+  ],
+  "regressions": [
+    {
+      "recordedAt": "2026-12-23T13:58:19Z",
+      "outcome": 1,
+      "model": "opus",
+      "scoreDeltaPp": 0,
+      "costDeltaUsd": 0.2202,
+      "scoreLower": false,
+      "costHigher": true
+    }
+  ]
+}

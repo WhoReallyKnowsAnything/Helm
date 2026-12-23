@@ -205,6 +205,14 @@ case "$UNSAFE_CMD" in
         else fail "no warning for the unsafe script directory"; fi ;;
     *) fail "unsafe-directory command lost its other flags: $UNSAFE_CMD" ;;
 esac
+# A control character (here a newline) breaks the JSON string: same skip.
+CTRL_DIR="$STUB_BIN/un"$'\n'"safe"; mkdir -p "$CTRL_DIR/orchestration/lib"
+cp "$UNSAFE_DIR/orchestration/lib/builder.sh" "$CTRL_DIR/orchestration/lib/builder.sh"
+CTRL_CMD="$(source "$CTRL_DIR/orchestration/lib/builder.sh"; PROJECT_ROOT="$TMP_MAIN" _build_launch_cmd hl-r "$DEF_DIR" opus high "$SF/inbox.jsonl" "$SF/out.jsonl" '' "$ORCH" 2>/dev/null)"
+case "$CTRL_CMD" in
+    *--mcp-config*|*--allowedTools*) fail "a script directory with a newline still got the report flags" ;;
+    *) pass "a script directory with a control character skips both report flags" ;;
+esac
 QUOTED="$(_sq_quote "it's a \$(x) dir")"
 if [ "$(eval "printf %s $QUOTED")" = "it's a \$(x) dir" ]; then
     pass "a single quote in a value round-trips through the shell unchanged"

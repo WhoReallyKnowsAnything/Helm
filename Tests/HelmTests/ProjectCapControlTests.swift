@@ -26,9 +26,13 @@ struct ProjectCapControlTests {
         try #require(RenderSupport.render(view, .content(width: 760)).representation(using: .png, properties: [:]))
     }
 
-    private func bar(cap: Double?, action: ((Double) -> Void)?) -> DispatchBar {
+    private func bar(cap: Double?, action: ((Double) -> Void)?, failure: String? = nil) -> DispatchBar {
         DispatchBar(showsBack: true, showsActions: true, waiting: 2, running: 3,
-                    onBack: {}, projectCapUsd: cap, onSetProjectCap: action, onClose: {})
+                    onBack: {}, projectCapUsd: cap, onSetProjectCap: action, projectCapFailure: failure, onClose: {})
+    }
+
+    @Test func theBarRendersDifferentlyWithACapFailure() throws {
+        #expect(try png(bar(cap: 20, action: { _ in }, failure: "database is locked")) != (try png(bar(cap: 20, action: { _ in }))))
     }
 
     @Test func theControlIsHiddenByDefaultAndDrawnWhenTheActionIsGiven() throws {

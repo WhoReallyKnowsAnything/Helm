@@ -34,6 +34,9 @@ mutate path-in-value '.claudeVersion = "/Users/x/y"' 'absolute path'
 mutate aggregate-off-by-one '.aggregate.passed = 13' 'aggregate.passed is not the sum'
 mutate short-sha '.baseSha = (.baseSha | .[1:])' 'baseSha must be 40'
 mutate bad-endedby '.tasks[0].endedBy = "crashed"' 'endedBy must be'
+mutate duplicate-cell '.reps = 2 | .tasks += .tasks | .aggregate |= map_values(. * 2)' 'duplicate cell'
+mutate rep-above-reps '.tasks[0].rep = 2' 'rep is above reps'
+mutate missing-rep '.reps = 2' 'cells for 2 reps'
 
 echo "not json {" > "$SCRATCH/garbage.json"
 OUT="$(node "$CHECK" check "$SCRATCH/garbage.json" 2>&1)"; RC=$?

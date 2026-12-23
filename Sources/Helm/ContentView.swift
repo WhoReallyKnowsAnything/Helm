@@ -36,6 +36,8 @@ struct ContentView: View {
     /// True while a Mark done run is going, so a second press does nothing. `markDoneText` is the failure line under the strip.
     @State private var markingDone = false
     @State private var markDoneText: String?
+    /// Why the last cap Set failed, by project folder.
+    @State private var capFailures: [String: String] = [:]
     /// The blocks that a live hold already covered, for the selected project only (D-09). Reset when the project changes.
     @State private var blockCover = BlockCover()
     /// The account's 5-hour and 7-day limits, merged from the followed out logs (D-15). Held across updates.
@@ -481,13 +483,16 @@ struct ContentView: View {
             onClear: { if let folder = projectFolder { ShellStore.shared.close(folder); shellEpoch += 1 } },
             projectCapUsd: { if case .loaded(let state) = workers.result { state.projectCapUsd } else { nil } }(),
             onSetProjectCap: projectFolder.map { folder in { setProjectCap($0, folder: folder) } },
+            projectCapFailure: projectFolder.flatMap { capFailures[$0] },
             onClose: { if let id = selection, let row = store.rows.first(where: { $0.id == id }) { closer.ask(row, in: store.snapshot) } })
     }
 
     /// The header control's cap (D-14): the cap script runs off the main actor, then the rows are read again.
     private func setProjectCap(_ amount: Double, folder: String) {
+        capFailures[folder] = nil
         Task {
-            _ = await Task.detached { CapSetter.set(.project, amount: amount, folder: folder) }.value
+            let result = await Task.detached { CapSetter.set(.project, amount: amount, folder: folder) }.value
+            if case .failed(let message) = result { capFailures[folder] = message }
             workers.requestRead()
         }
     }

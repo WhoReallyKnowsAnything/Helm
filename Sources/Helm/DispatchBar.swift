@@ -25,6 +25,7 @@ struct DispatchBar: View {
     /// The project cost cap control (D-14), drawn only when `onSetProjectCap` is set. Off by default.
     var projectCapUsd: Double? = nil
     var onSetProjectCap: ((Double) -> Void)? = nil
+    var projectCapFailure: String? = nil
     let onClose: () -> Void
     @Environment(\.kitAccent) private var accent
 
@@ -71,7 +72,7 @@ struct DispatchBar: View {
                 Text(WorkerStatus.waiting.rawValue).kitType(.meta).foregroundStyle(Ink.waiting)
             }
             Spacer()
-            if let onSetProjectCap { ProjectCapControl(capUsd: projectCapUsd, onSet: onSetProjectCap) }
+            if let onSetProjectCap { ProjectCapControl(capUsd: projectCapUsd, onSet: onSetProjectCap, failure: projectCapFailure) }
             ForEach(Array(Self.countParts(waiting: waiting, running: running).enumerated()), id: \.offset) { _, part in
                 Text(part.text).kitType(.label).foregroundStyle(part.status.ink)
             }

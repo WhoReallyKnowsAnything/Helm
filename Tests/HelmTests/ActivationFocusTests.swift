@@ -10,18 +10,27 @@ struct ActivationFocusTests {
         _ = NSApplication.shared
         let box = PromptBoxView(text: .constant(""), entries: [], enabled: true, message: nil, onSend: {})
         let window = TestWindow.keyed(box)
-        try await Task.sleep(for: .milliseconds(300))
+        try await appeared(window)
         window.makeFirstResponder(nil)
         try await Task.sleep(for: .milliseconds(100))
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
         #expect(await waitFor { window.firstResponder is NSTextView })
     }
 
-    private func waitFor(timeout: Duration = .seconds(2), _ what: () -> Bool) async -> Bool {
-        let clock = ContinuousClock()
-        let deadline = clock.now + timeout
-        while !what(), clock.now < deadline { try? await Task.sleep(for: .milliseconds(1)) }
+    /// The deadline counts the turns this test got on the main actor, not wall-clock time: parallel suites share the
+    /// main thread and can stall it for seconds (20 s measured), so a 2 s clock ran out before SwiftUI had one update pass.
+    private func waitFor(turns: Int = 2000, _ what: () -> Bool) async -> Bool {
+        var left = turns
+        while !what(), left > 0 {
+            try? await Task.sleep(for: .milliseconds(1))
+            left -= 1
+        }
         return what()
+    }
+
+    /// The box's claim on appear has landed, so it also knows its window: a key notification before that is dropped.
+    private func appeared(_ window: NSWindow) async throws {
+        try #require(await waitFor { window.firstResponder is NSTextView })
     }
 
     private func box(enabled: Bool, yields: Bool, shown: String = "") -> PromptBoxView {
@@ -32,7 +41,7 @@ struct ActivationFocusTests {
     @Test func switchingTheShownSessionTakesFocus() async throws {
         _ = NSApplication.shared
         let window = TestWindow.keyed(box(enabled: true, yields: false, shown: "project-a/node-1"))
-        try await Task.sleep(for: .milliseconds(300))
+        try await appeared(window)
         window.makeFirstResponder(nil)
         try await Task.sleep(for: .milliseconds(100))
         #expect(!(window.firstResponder is NSTextView))
@@ -295,12 +304,11 @@ struct ActivationFocusTests {
         let draft = "half typed"
         let box = PromptBoxView(text: .constant(draft), entries: [], enabled: true, message: nil, onSend: {})
         let window = TestWindow.keyed(box)
-        try await Task.sleep(for: .milliseconds(300))
+        try await appeared(window)
         window.makeFirstResponder(nil)
         try await Task.sleep(for: .milliseconds(100))
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
-        try await Task.sleep(for: .milliseconds(300))
-        let editor = try #require(window.firstResponder as? NSTextView)
-        #expect(editor.selectedRange() == NSRange(location: (draft as NSString).length, length: 0))
+        let end = NSRange(location: (draft as NSString).length, length: 0)
+        #expect(await waitFor { (window.firstResponder as? NSTextView)?.selectedRange() == end })
     }
 }

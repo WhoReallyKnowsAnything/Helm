@@ -13,6 +13,7 @@ const { execFileSync } = require('child_process');
 const KINDS = ['missing file', 'bad credential', 'silent tool failure'];
 const MAX_DETAIL = 500; // Unicode scalars
 const MAX_TRIED = 200; // Unicode scalars
+const MAX_PATH = 1024; // Unicode scalars
 
 const TOOL = {
   name: 'report_problem',
@@ -55,7 +56,8 @@ function record(args) {
     const entry = {
       kind: args.kind,
       detail: Array.from(args.detail).slice(0, MAX_DETAIL).join(''),
-      path: typeof args.path === 'string' && args.path !== '' ? args.path : null,
+      path: typeof args.path === 'string' && args.path !== ''
+        ? Array.from(args.path).slice(0, MAX_PATH).join('') : null,
       worker: path.basename(cwd),
       time: new Date().toISOString(),
       source: 'report',

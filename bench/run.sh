@@ -71,8 +71,29 @@ case "$only" in ''|base|change) ;; *) die "--only takes base or change" ;; esac
 
 variants=2
 [ -n "$only" ] && variants=1
-workers=$(( ${#task_list[@]} * reps * variants * ${#model_list[@]} ))
-echo "bench: $workers workers will launch (${#task_list[@]} tasks x $reps reps x $variants variants x ${#model_list[@]} models); Ergo skipped if not set up"
+variant_list="base change"
+[ -n "$only" ] && variant_list="$only"
+
+# Ergo is set up when the tree's OWN check passes (D-19); a tree without
+# orchestration/lib/ergo-route.sh counts as not set up. The bench names no Ergo
+# file of its own and never starts or stops the proxy.
+ergo_ready() {
+  ( [ -f "$1/orchestration/lib/ergo-route.sh" ] && source "$1/orchestration/lib/ergo-route.sh" && ergo_dispatch_check ergo ) >/dev/null 2>&1
+}
+
+# The passes that will run, as model:variant; the count below is of these.
+passes=() skipped=""
+for model in "${model_list[@]}"; do
+  for variant in $variant_list; do
+    if [ "$model" = ergo ]; then
+      if [ "$variant" = base ]; then ergo_tree="$base"; else ergo_tree="$change"; fi
+      if ! ergo_ready "$ergo_tree"; then skipped=", less the Ergo passes: not set up"; continue; fi
+    fi
+    passes[${#passes[@]}]="$model:$variant"
+  done
+done
+workers=$(( ${#task_list[@]} * reps * ${#passes[@]} ))
+echo "bench: $workers workers will launch (${#task_list[@]} tasks x $reps reps x $variants variants x ${#model_list[@]} models)$skipped"
 
 if [ "${BENCH_LIVE:-}" != 1 ]; then
   echo "set BENCH_LIVE=1 to launch them: real Claude Code workers spend real money"
@@ -94,9 +115,6 @@ change_hash="$(prompt_hash "$change")"
 covered_json="$(bash "$HERE/lib/prompt-hash.sh" --root "$change")" || exit 2
 change_covered_hash="$(printf '%s' "$covered_json" | jq -r .promptHash)"
 key="$(printf '%.12s-%.12s-%.12s' "$base_sha" "$change_sha" "$change_hash")"
-
-variant_list="base change"
-[ -n "$only" ] && variant_list="$only"
 
 # One pass = one model under one variant's tree, over every task and rep.
 # Results file: <results>/<key>/<model>-<variant>.json, written atomically, with
@@ -149,25 +167,8 @@ run_pass() {
   echo "bench: wrote $out"
 }
 
-# Ergo is set up when the tree's OWN check passes (D-19); a tree without
-# orchestration/lib/ergo-route.sh counts as not set up. The bench names no Ergo
-# file of its own and never starts or stops the proxy.
-ergo_ready() {
-  ( [ -f "$1/orchestration/lib/ergo-route.sh" ] && source "$1/orchestration/lib/ergo-route.sh" && ergo_dispatch_check ergo ) >/dev/null 2>&1
-}
-
-ergo_skip_said=0
-for model in "${model_list[@]}"; do
-  for variant in $variant_list; do
-    if [ "$model" = ergo ]; then
-      if [ "$variant" = base ]; then ergo_tree="$base"; else ergo_tree="$change"; fi
-      if ! ergo_ready "$ergo_tree"; then
-        [ "$ergo_skip_said" = 1 ] || echo "ergo not set up, skipped"
-        ergo_skip_said=1
-        continue
-      fi
-    fi
-    run_pass "$model" "$variant" || exit 1
-  done
+[ -z "$skipped" ] || echo "ergo not set up, skipped"
+for pass in ${passes[@]+"${passes[@]}"}; do
+  run_pass "${pass%:*}" "${pass#*:}" || exit 1
 done
 exit 0

@@ -22,9 +22,11 @@ test('parses a helm_cost line, and gives null when it has no model or no usage o
   const cost = parseLine(lines[2]);
   assert.deepStrictEqual([cost.kind, cost.obj.model, cost.obj.usage.inputTokens, cost.obj.label], ['helm_cost', 'claude-haiku-5-5', 20000, 'worker-a']);
   for (const bad of [
-    '{"type":"helm_cost","model":"claude-haiku-5-5"}',
-    '{"type":"helm_cost","model":"claude-haiku-5-5","usage":7}',
-    '{"type":"helm_cost","usage":{"inputTokens":1}}',
+    '{"type":"helm_cost","source":"failure-grouping","model":"claude-haiku-5-5"}',
+    '{"type":"helm_cost","source":"failure-grouping","model":"claude-haiku-5-5","usage":7}',
+    '{"type":"helm_cost","source":"failure-grouping","usage":{"inputTokens":1}}',
+    '{"type":"helm_cost","model":"claude-haiku-5-5","usage":{"inputTokens":1}}',
+    '{"type":"helm_cost","source":"other","model":"claude-haiku-5-5","usage":{"inputTokens":1}}',
     '{"type":"assistant","note":"\\"type\\":\\"helm_cost\\"","message":{"type":"helm_cost"}}',
   ]) assert.strictEqual(parseLine(bad), null, bad);
 });

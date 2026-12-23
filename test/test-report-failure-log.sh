@@ -51,6 +51,10 @@ if iserror "$R1" && iserror "$R2" && [ "$(cat "$LOG")" = "$BEFORE" ]; then
   pass "a wrong kind and a blank detail answer an error and leave the log as it was"
 else fail "rejections: $R1 $R2"; fi
 
+LONGPATH="$(printf 'p%.0s' $(seq 1 1500))"
+report "$WT" "{\"kind\":\"missing file\",\"detail\":\"x\",\"path\":\"$LONGPATH\"}" >/dev/null
+[ "$(tail -n 1 "$LOG" | jq -r '.path | length')" = 1024 ] && pass "a 1500-character path is stored as 1024" || fail "path cut: $(tail -n 1 "$LOG" | jq -r '.path | length')"
+
 # The optional tried text (Phase 7, D-13): a seventh key only when given and not blank.
 last() { tail -n 1 "$LOG"; }
 SIX='["kind","detail","path","worker","time","source"]'

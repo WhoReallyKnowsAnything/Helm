@@ -4,7 +4,7 @@ import Testing
 
 /// The spend fixtures and their hand-computed expectations are shared with the node tests (`test/session-spend.test.js`).
 enum SpendFixtures {
-    static let names = ["spend-sonnet-turns", "spend-session-change", "spend-in-turn", "spend-ergo", "spend-haiku-long", "spend-missing-since"]
+    static let names = ["spend-sonnet-turns", "spend-session-change", "spend-in-turn", "spend-ergo", "spend-haiku-long", "spend-haiku-margin", "spend-missing-since"]
     static let helmCostNames = ["spend-helm-cost", "spend-helm-cost-unpriced"]
 
     static var tablePath: String { directory.appendingPathComponent("spend-test-table.json").path }
@@ -42,6 +42,13 @@ enum SpendFixtures {
         all.feed(lines)
         #expect(one == all)
         #expect(one != SessionSpendFold(table: SpendFixtures.table()))
+    }
+
+    @Test func aCostLineFromAnotherSourceChangesNothing() {
+        var fold = SessionSpendFold(table: SpendFixtures.table())
+        let usage = #""model":"claude-haiku-5-5","usage":{"inputTokens":20000,"outputTokens":2000}}"#
+        fold.feed([#"{"type":"helm_cost",\#(usage)"#, #"{"type":"helm_cost","source":"other",\#(usage)"#])
+        #expect(fold == SessionSpendFold(table: SpendFixtures.table()))
     }
 
     private func expectHandComputed(_ name: String) throws {

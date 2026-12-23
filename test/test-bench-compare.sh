@@ -44,9 +44,21 @@ echo "$OUT" | grep -q '^note:' && pass "note line about run-to-run noise" || fai
 echo "$OUT" | grep -qiE 'PASS|FAIL|regress|improv|better|worse' \
   && fail "verdict wording in output: $OUT" || pass "output has no verdict wording"
 
-SWAP="$(node "$COMPARE" "$CHANGE" "$BASE" 2>&1)"; RC=$?
-[ "$RC" = 0 ] && line_has "$SWAP" off-by-one '-33.3 pp' '+$0.0600' \
-  && pass "swapped pair exits 0 with the delta reversed" || fail "swapped: rc=$RC out=$SWAP"
+# refused <name> <base file> <change file> <text stderr must hold>: exit 2, no table
+refused() {
+  local out rc
+  out="$(node "$COMPARE" "$2" "$3" 2>"$SCRATCH/err")"; rc=$?
+  [ "$rc" = 2 ] && [ -z "$out" ] && grep -qF -- "$4" "$SCRATCH/err" \
+    && pass "$1 refused" || fail "$1: rc=$rc out=$out err=$(cat "$SCRATCH/err")"
+}
+refused swapped-pair "$CHANGE" "$BASE" 'not a base result'
+refused two-base-files "$BASE" "$BASE" 'not a change result'
+for f in baseSha changeSha; do
+  jq ".$f = \"$(printf 'c%.0s' {1..40})\"" "$CHANGE" > "$SCRATCH/$f.json"
+  refused "other-$f" "$BASE" "$SCRATCH/$f.json" "different $f"
+done
+jq '.modelAlias = "opus"' "$CHANGE" > "$SCRATCH/model.json"
+refused other-model "$BASE" "$SCRATCH/model.json" 'different modelAlias'
 
 jq 'del(.aggregate)' "$BASE" > "$SCRATCH/broken.json"
 BROKEN="$(node "$COMPARE" "$SCRATCH/broken.json" "$CHANGE" 2>"$SCRATCH/err")"; RC=$?
@@ -73,8 +85,7 @@ flag rules change '.rulesFingerprint = "mixed"' 'rules fingerprint differs'
 flag claude-version change '.claudeVersion = "2.1.301"' 'claude version differs'
 flag timed-out change '.tasks[1].endedBy = "timed-out"' 'timed-out cells: change docstring'
 flag cost-uncomputable base '.tasks[0].costComputable = false' 'cost not computable, so its cost delta cannot be trusted: base off-by-one'
-flag model change '.modelAlias = "opus"' 'model differs'
-flag reps change '.reps = 2' 'rep count differs'
+flag reps change '.reps = 2 | .tasks += [.tasks[] | .rep = 2] | .aggregate |= map_values(. * 2)' 'rep count differs'
 flag missing-task change '.tasks |= [.[0]] | .aggregate = {passed:6,total:6,costUsd:0.24,tokens:900,turns:2,wallSecs:90}' 'left out of the comparison: docstring (base only); compared: off-by-one'
 
 echo ""

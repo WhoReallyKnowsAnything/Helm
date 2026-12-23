@@ -36,11 +36,5 @@ out="$("$REPO_ROOT/orchestration/init/init-state-store.sh" "$TARGET" 2>/dev/null
 [[ "$rc" -eq 0 ]] && pass "(b) init exits 0" || fail "(b) init exit $rc"
 [[ -z "$out" ]] && pass "(b) init prints nothing to stdout" || fail "(b) init stdout: $out"
 
-# (c) the same session_state_write "dashboard" line from launch-claude.sh, extracted again and run from the non-git cwd
-LINE_C="$(grep -m1 'session_state_write "dashboard"' "$REPO_ROOT/orchestration/launch-claude.sh")"
-CMD_C="$(printf '%s' "$LINE_C" | sed -e 's/^ *if ! //' -e 's/; then$//')"
-err="$(cd "$NON_GIT" && TARGET_DIR="$TARGET" eval "$CMD_C" 2>&1)"; rc=$?
-[[ -n "$CMD_C" && "$rc" -eq 0 ]] && pass "(c) dashboard write line, extracted again, succeeds from non-git cwd" || fail "(c) write failed rc=$rc cmd=[$CMD_C]: $err"
-
 echo "passed=$PASS failed=$FAIL"
 [[ "$FAIL" -eq 0 ]]

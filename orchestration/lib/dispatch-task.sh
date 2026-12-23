@@ -91,9 +91,9 @@ _build_launch_cmd() {
     # The report tool (Phase 3, D-07, D-12): additive --mcp-config (no --strict-mcp-config)
     # and a named allow rule, so the call runs unheld in any permission mode. The path goes
     # into JSON and Claude expands ${...} in it, so an unsafe script_dir leaves both flags out.
-    local report_flags="" unsafe_re='["\\$`]'
+    local report_flags="" unsafe_re='["\\$`[:cntrl:]]'
     if [[ "$script_dir" =~ $unsafe_re ]]; then
-        echo "dispatch-task.sh: install path has a quote, backslash, dollar or backtick; launching '$label' without the report tool" >&2
+        echo "dispatch-task.sh: install path has a quote, backslash, dollar, backtick or control character; launching '$label' without the report tool" >&2
     else
         report_flags=" --mcp-config $(_sq_quote "{\"mcpServers\":{\"helm-report\":{\"type\":\"stdio\",\"command\":\"node\",\"args\":[\"$script_dir/orchestration/lib/report-problem-mcp.js\"],\"alwaysLoad\":true}}}") --allowedTools $(_sq_quote "mcp__helm-report__report_problem")"
     fi
@@ -136,6 +136,26 @@ _resolve_project_root() {
         return 1
     fi
     (cd "$common/.." && pwd)
+}
+_usage() {
+    cat <<'USAGE'
+Usage: dispatch-task.sh <label> <title>      start a worker (both required)
+       dispatch-task.sh --slugify <title>
+       dispatch-task.sh --failure-section <label> [path...]
+       dispatch-task.sh --add-dependency <dependent> <upstream> <artifact>
+       dispatch-task.sh --artifact-exists <upstream> <artifact>
+       dispatch-task.sh --cycle-open
+       dispatch-task.sh --pending-dependents <label>
+       dispatch-task.sh --mark-notified <dependent> <upstream>
+       dispatch-task.sh --mark-done <label> [message]
+       dispatch-task.sh --blocked-sweep | --blocked-sweep-all | --launch-sweep
+       dispatch-task.sh --teardown-project <folder>
+       dispatch-task.sh --write-notion-tasks [rows-file]
+       dispatch-task.sh --kill <label>
+       dispatch-task.sh --resume
+       dispatch-task.sh --gate-decide <label> <tool_use_id> allow|deny <op_hash>
+       dispatch-task.sh --help | -h
+USAGE
 }
 if [[ "${1:-}" == "--slugify" ]]; then
     _raw_title="${2:-}"
@@ -574,7 +594,7 @@ if [[ "${1:-}" == "--write-notion-tasks" ]]; then
 fi
 
 if [[ $# -lt 1 ]]; then
-    echo "Usage: dispatch-task.sh _label" >&2
+    _usage >&2
     exit 1
 fi
 
@@ -762,11 +782,11 @@ fi
 
 case "$1" in
     --help|-h)
-        echo "Usage: dispatch-task.sh _label"
+        _usage
         exit 0
         ;;
     --*)
-        echo "Usage: dispatch-task.sh _label" >&2
+        _usage >&2
         exit 1
         ;;
 esac
@@ -778,7 +798,7 @@ _label="$(_slugify "$_label")"
 # before this line is ever reached.
 _title="${2:-}"
 if [[ -z "${_title//[[:space:]]/}" ]]; then
-    echo "Usage: dispatch-task.sh _label" >&2
+    _usage >&2
     exit 1
 fi
 

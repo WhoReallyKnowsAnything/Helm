@@ -94,7 +94,21 @@ test('a helm_cost line keeps its money in banked when the log is deleted', () =>
   fs.copyFileSync(fixture('spend-helm-cost.jsonl'), log);
   totals(log, { statePath: state, tablePath: TABLE });
   fs.rmSync(log);
-  assertMatches(totals(log, { statePath: state, tablePath: TABLE }), { resultsUsd: 0.0807, tokens: 162500, results: 1, computable: true }, 'deleted');
+  assertMatches(totals(log, { statePath: state, tablePath: TABLE }), { resultsUsd: 0.0822, tokens: 162500, results: 1, computable: true }, 'deleted');
+});
+
+test('the in-turn estimate is banked with the results when the log is deleted or replaced', () => {
+  const dir = scratch();
+  const log = path.join(dir, 'out.jsonl');
+  const state = path.join(dir, 'spend.state.json');
+  const kept = { resultsUsd: 0.009481, inTurnUsd: 0, totalUsd: 0.009481, tokens: 9255 };
+  for (const [label, gone] of [['deleted', () => fs.rmSync(log)], ['replaced', () => fs.writeFileSync(log, '')]]) {
+    fs.rmSync(state, { force: true });
+    fs.copyFileSync(fixture('spend-in-turn.jsonl'), log);
+    totals(log, { statePath: state, tablePath: TABLE });
+    gone();
+    assertMatches(totals(log, { statePath: state, tablePath: TABLE }), kept, label);
+  }
 });
 
 test('a helm_cost line after in-turn deltas leaves the in-turn estimate, model and prompt size alone', () => {

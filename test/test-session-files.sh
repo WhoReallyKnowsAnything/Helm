@@ -204,7 +204,7 @@ BR_BEFORE=$(git -C "$TMP_MAIN" branch --list | sort)
 ROWS_BEFORE=$(sqlite3 "$DB" "SELECT group_concat(agent_id) FROM (SELECT agent_id FROM sessions ORDER BY agent_id)")
 ERR=$(cd "$TMP_MAIN" && PATH="$LOGBIN:$PATH" "$DISPATCH" --attach alpha 2>&1 >/dev/null); RC=$?
 ATTACH_ROWS=$(sqlite3 "$DB" "SELECT group_concat(agent_id) FROM (SELECT agent_id FROM sessions ORDER BY agent_id)")
-if [ $RC -eq 1 ] && [ "$ERR" = "Usage: dispatch-task.sh _label" ] && [ ! -s "$LOGD/calls" ] && [ "$ATTACH_ROWS" = "$ROWS_BEFORE" ] \
+if [ $RC -eq 1 ] && [[ "$ERR" == "Usage: dispatch-task.sh <label> <title>"* ]] && [ ! -s "$LOGD/calls" ] && [ "$ATTACH_ROWS" = "$ROWS_BEFORE" ] \
    && [ "$BR_BEFORE" = "$(git -C "$TMP_MAIN" branch --list | sort)" ] \
    && ! git -C "$TMP_MAIN" branch --list 'session/attach*' | grep -q .; then
     pass "--attach alpha exits 1 with the generic Usage line, calls neither osascript nor tmux, starts no worker"

@@ -63,7 +63,8 @@ struct SessionSpendFold: Equatable {
     /// The most one more call can cost: a prompt as large as the last, written at the 1 hour rate, plus its output.
     /// Nil when the model is unknown or unpriced.
     var marginUsd: Double? {
-        guard let rates = table.entry(for: model)?.rates else { return nil }
+        guard let entry = table.entry(for: model) else { return nil }
+        let rates = entry.longPrompt.flatMap { lastPrompt > $0.overTokens ? $0.rates : nil } ?? entry.rates
         return Self.cents((lastPrompt * rates.cacheWrite1h + max(maxOutput, Self.minOutputMargin) * rates.output) / 1e6)
     }
     var computable: Bool { sinceMissing == 0 && unpriced.isEmpty }
@@ -90,7 +91,8 @@ struct SessionSpendFold: Equatable {
         case .result:
             if type == "result" { foldResult(object) }
         case .cost:
-            if type == "helm_cost", let rawModel = object["model"] as? String, !rawModel.isEmpty,
+            if type == "helm_cost", object["source"] as? String == "failure-grouping",
+               let rawModel = object["model"] as? String, !rawModel.isEmpty,
                let usage = object["usage"] as? [String: Any] { foldCost(model: rawModel, usage) }
         case .initEvent:
             if type == "system", object["subtype"] as? String == "init" {
@@ -158,7 +160,8 @@ struct SessionSpendFold: Equatable {
             return
         }
         let rates = entry.longPrompt.flatMap { u.input + u.read + u.create > $0.overTokens ? $0.rates : nil } ?? entry.rates
-        u.usd = rates.usd(input: u.input, output: u.output, read: u.read, write5m: u.create, write1h: 0)
+        // A cost line carries no 5 minute / 1 hour split: a real Haiku grouping call was billed 1 hour writes.
+        u.usd = rates.usd(input: u.input, output: u.output, read: u.read, write5m: 0, write1h: u.create)
         resultTotals.add(u)
     }
 

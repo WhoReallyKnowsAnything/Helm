@@ -44,6 +44,7 @@ echo x >> "$STUB_DIR/calls"
 printf '%s\n' "\$@" > "$STUB_DIR/args"
 pwd > "$STUB_DIR/cwd"
 env | cut -d= -f1 | sort > "$STUB_DIR/envnames"
+printf '%s' "\${ANTHROPIC_API_KEY-}" > "$STUB_DIR/key"
 cat > "$STUB_DIR/stdin"
 sleep "\$(cat "$STUB_DIR/sleep")"
 rc=\$(cat "$STUB_DIR/rc")
@@ -62,7 +63,7 @@ calls() { wc -l < "$STUB_DIR/calls" | tr -d ' '; }
 
 # run_fg: the runner from the fixture project with hostile Claude variables in its own environment.
 run_fg() {
-    ANTHROPIC_BASE_URL=http://example.invalid ANTHROPIC_MODEL=x CLAUDE_CODE_OAUTH_TOKEN=secret \
+    ANTHROPIC_API_KEY="${FAKE_KEY-}" ANTHROPIC_BASE_URL=http://example.invalid ANTHROPIC_MODEL=x CLAUDE_CODE_OAUTH_TOKEN=secret \
         PATH="$STUB_BIN:$PATH" TMPDIR="$RUN_TMP" bash "$FG" "$R" "$LABEL" --table "$TABLE" 2>"$TMP_ROOT/stderr"
 }
 
@@ -215,6 +216,54 @@ mkdir "$R/.claude/failure-groups.lock"
 echo "$SLEEPER" > "$R/.claude/failure-groups.lock/pid"
 ( cd "$TMP_ROOT" && run_fg ); rc=$?
 check "a lock held by a live pid ends the run quietly and stays" test "$rc" = 0 -a "$(calls)" = 0 -a ! -e "$GROUPS_FILE" -a -d "$R/.claude/failure-groups.lock"
+
+# A lock with no pid: a run killed between its mkdir and its pid write (BL-60).
+new_project
+mkdir "$R/.claude/failure-groups.lock"
+( cd "$TMP_ROOT" && run_fg )
+check "a fresh lock with no pid is left alone" test "$(calls)" = 0 -a -d "$R/.claude/failure-groups.lock"
+touch -t 202001010000 "$R/.claude/failure-groups.lock"
+( cd "$TMP_ROOT" && run_fg )
+check "an old lock with no pid is reclaimed" test "$(calls)" = 1 -a ! -e "$R/.claude/failure-groups.lock"
+
+# Two reclaimers: only the one holding the reclaim folder may remove a dead lock.
+new_project
+mkdir "$R/.claude/failure-groups.lock" "$R/.claude/failure-groups.lock.reclaim"
+echo "$DEAD" > "$R/.claude/failure-groups.lock/pid"
+( cd "$TMP_ROOT" && run_fg )
+check "while another run reclaims, a dead lock is not taken" test "$(calls)" = 0 -a -d "$R/.claude/failure-groups.lock"
+touch -t 202001010000 "$R/.claude/failure-groups.lock.reclaim"
+( cd "$TMP_ROOT" && run_fg )
+( cd "$TMP_ROOT" && run_fg )
+check "an old reclaim folder is cleared and a later run takes the lock" test "$(calls)" = 1 -a ! -e "$R/.claude/failure-groups.lock" -a ! -e "$R/.claude/failure-groups.lock.reclaim"
+
+# The lock is retaken between the first read of the dead owner and the removal: this cat prints
+# the dead pid once, then puts a live owner there.
+new_project
+sleep 30 & SLEEPER2=$!
+mkdir "$R/.claude/failure-groups.lock"
+echo "$DEAD" > "$R/.claude/failure-groups.lock/pid"
+cat > "$STUB_BIN/cat" <<EOF
+#!/bin/bash
+/bin/cat "\$@"
+if [ "\$1" = "$R/.claude/failure-groups.lock/pid" ] && [ ! -e "$STUB_DIR/swapped" ]; then
+    : > "$STUB_DIR/swapped"; echo $SLEEPER2 > "\$1"
+fi
+EOF
+chmod +x "$STUB_BIN/cat"
+( cd "$TMP_ROOT" && run_fg )
+rm "$STUB_BIN/cat"
+check "a lock retaken by a live run is not taken over" test "$(calls)" = 0 -a "$(cat "$R/.claude/failure-groups.lock/pid")" = "$SLEEPER2"
+kill "$SLEEPER2"
+
+# --- 8: an API key sign-in (BL-61) ---------------------------------------------
+new_project
+FAKE_KEY="sk-ant-fake-$$-do-not-print"
+( cd "$TMP_ROOT" && run_fg )
+check "a set ANTHROPIC_API_KEY reaches the call" test "$(/bin/cat "$STUB_DIR/key")" = "$FAKE_KEY"
+check "no other ANTHROPIC or CLAUDE variable goes with it" test "$(grep -E '^(ANTHROPIC|CLAUDE)' "$STUB_DIR/envnames")" = ANTHROPIC_API_KEY
+if grep -rqF "$FAKE_KEY" "$R" "$TMP_ROOT/stderr" "$STUB_DIR/args" "$STUB_DIR/stdin"; then fail "the key was written to a file or a message"; else pass "the key is in no log, file, argument or prompt"; fi
+FAKE_KEY=""
 
 echo "Total: $PASS_COUNT passed, $FAIL_COUNT failed"
 [ "$FAIL_COUNT" -eq 0 ]

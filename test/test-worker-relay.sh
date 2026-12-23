@@ -424,6 +424,19 @@ if [ "$(ev h1)" = "idle|keep" ]; then
 else
     fail "unrelated PostToolUse wrote: $(ev h1)"
 fi
+run_hook "$(SID=$SID_OK mk_payload PostToolUse "$W_WT" '{"tool_name":"Bash","tool_input":{"command":"git log --grep commit"}}')"
+if [ "$(ev h1)" = "idle|keep" ]; then
+    pass "'git log --grep commit' is not a commit"
+else
+    fail "git log --grep commit wrote: $(ev h1)"
+fi
+run_hook "$(SID=$SID_OK mk_payload PostToolUse "$W_WT" '{"tool_name":"Bash","tool_input":{"command":"git commit -m x && git push"}}')"
+if [ "$(ev h1)" = "commit|feat(9-9): the real subject" ]; then
+    pass "a commit chained with a push still records commit"
+else
+    fail "commit && push row: $(ev h1)"
+fi
+q "UPDATE sessions SET last_event='idle', last_message='keep' WHERE agent_id='h1'"
 
 # busy: idle -> busy on UserPromptSubmit and PreToolUse, once, never over done
 run_hook "$(SID=$SID_OK mk_payload UserPromptSubmit "$W_WT" '{"prompt":"go on"}')"

@@ -8,8 +8,12 @@ set +o posix  # enable bash-specific features: [[ ]], arrays, local vars
 #   <label> --teardown: For a branch already merged elsewhere (e.g. a squash-merged GitHub PR): verify it is
 #                      merged, then close its window, remove worktree/branch and delete the remote branch. Merges nothing.
 
-# Resolve project root
-TARGET_DIR="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+# Resolve project root: the main checkout, also when run from a worktree
+if _common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then
+    TARGET_DIR="$(cd "$_common/.." && pwd)"
+else
+    TARGET_DIR="$(pwd)"
+fi
 
 # Source session state helper library
 source "$(dirname "$0")/lib/session-state.sh" || {
@@ -58,8 +62,8 @@ list_sessions() {
     printf "%-15s %-30s %s\n" "Label" "Branch" "Status"
     printf "%-15s %-30s %s\n" "-----" "------" "------"
     
-    # Parse state store output (tab-separated: agent_id, status, worktree_path, pid, created_at, updated_at)
-    while IFS=$'\t' read -r agent_id status wt_path pid created_at; do
+    # Parse state store output (pipe-separated: agent_id, status, then the other columns)
+    while IFS='|' read -r agent_id status _; do
         [[ -z "$agent_id" ]] && continue
         # Extract label from agent_id (use as-is for display)
         local label="$agent_id"
@@ -439,12 +443,17 @@ do_teardown_locked() {
     run_teardown "$label" "$non_interactive" "$worktree_path" "$branch" true
 }
 
+# Helper: the row turns merged only once the teardown succeeded, so a failed
+# one never leaves a merged row with a live worktree.
+teardown_and_mark() {
+    teardown_session "$@" || return
+    session_state_update_status "$1" merged 2>/dev/null || true
+}
+
 # Helper: run teardown_session in the foreground, or detached for --yes. Takes
 # over the per-label lock when it detaches.
 run_teardown() {
     local label="$1" non_interactive="$2" worktree_path="$3" branch="$4" teardown_only="${5:-false}"
-    session_state_update_status "$label" merged 2>/dev/null || true
-
     # --yes: the orchestrator's caller must not block on the teardown, and its
     # exit must not cut teardown short. Detach into its
     # own process group (set -m) with stdio on a log, so reaping the caller's
@@ -456,7 +465,7 @@ run_teardown() {
         (
             trap '' HUP
             trap 'rm -rf "$MERGE_LOCK_DIR"' EXIT
-            teardown_session "$label" "$non_interactive" "$worktree_path" "$branch" "$teardown_only"
+            teardown_and_mark "$label" "$non_interactive" "$worktree_path" "$branch" "$teardown_only"
             echo "Teardown finished (exit $?)"
         ) >"$log_file" 2>&1 </dev/null &
         echo $! > "$MERGE_LOCK_DIR/pid"
@@ -468,7 +477,7 @@ run_teardown() {
         return 0
     fi
 
-    teardown_session "$label" "$non_interactive" "$worktree_path" "$branch" "$teardown_only"
+    teardown_and_mark "$label" "$non_interactive" "$worktree_path" "$branch" "$teardown_only"
 }
 
 if [[ $# -eq 0 ]]; then

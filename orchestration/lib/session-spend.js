@@ -8,8 +8,8 @@
 //
 // Without --state the whole log is folded once. With it, only the bytes after the
 // sidecar's offset are folded and the sidecar is rewritten atomically. When the log is
-// replaced, shortened or deleted (the app's --kill deletes it) the results total moves
-// into `banked`, so the lifetime spend survives.
+// replaced, shortened or deleted (the app's --kill deletes it) the results total and the
+// in-turn estimate move into `banked`, so the lifetime spend survives.
 
 const fs = require('fs');
 const path = require('path');
@@ -111,7 +111,8 @@ function foldCost(state, obj, table) {
   if (!entry) { markUnpriced(state, id); addUsage(state.res, u, 0); return; }
   const long = entry.longPrompt;
   const r = ratesOk(long) && u.in + u.read + u.create > long.overTokens ? long : entry;
-  addUsage(state.res, u, price(r, { ...u, w5: u.create, w1: 0 }));
+  // a cost line carries no 5 minute / 1 hour split: a real Haiku grouping call was billed 1 hour writes
+  addUsage(state.res, u, price(r, { ...u, w5: 0, w1: u.create }));
 }
 
 // Fold parsed events (from readEvents) into `state`, in place.
@@ -135,6 +136,8 @@ function summarize(state, banked, table) {
   const denom = sum('in') + sum('read') + sum('create');
   const model = state.startModel || state.initModel || state.resultModel;
   const entry = entryFor(table, model);
+  const long = entry && entry.longPrompt;
+  const rates = ratesOk(long) && state.lastPrompt > long.overTokens ? long : entry;
   const unpricedModels = [...new Set([...banked.unpriced, ...state.unpriced])].sort();
   const sinceMissing = banked.sinceMissing + state.sinceMissing;
   const resultsUsd = banked.res.usd + state.res.usd;
@@ -150,7 +153,7 @@ function summarize(state, banked, table) {
     lastPromptTokens: state.lastPrompt,
     // most one more call can cost: a prompt as large as the last, written at the 1 hour rate, plus its output
     marginUsd: entry
-      ? cents((state.lastPrompt * entry.cacheWrite1h + Math.max(state.maxOutput, MIN_OUTPUT_MARGIN) * entry.output) / 1e6)
+      ? cents((state.lastPrompt * rates.cacheWrite1h + Math.max(state.maxOutput, MIN_OUTPUT_MARGIN) * rates.output) / 1e6)
       : null,
     computable: sinceMissing === 0 && unpricedModels.length === 0,
     model: model || null,
@@ -160,7 +163,7 @@ function summarize(state, banked, table) {
 const emptyBank = () => ({ res: zeroUsage(), results: 0, sinceMissing: 0, unpriced: [] });
 function bank(banked, state) {
   const res = zeroUsage();
-  for (const k of Object.keys(res)) res[k] = banked.res[k] + state.res[k];
+  for (const k of Object.keys(res)) res[k] = banked.res[k] + state.res[k] + state.turn[k];
   return {
     res, results: banked.results + state.results, sinceMissing: banked.sinceMissing + state.sinceMissing,
     unpriced: [...new Set([...banked.unpriced, ...state.unpriced])],

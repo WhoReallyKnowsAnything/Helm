@@ -1,0 +1,2 @@
+{"type":"stream_event","event":{"type":"message_start","message":{"model":"claude-haiku-5-5"}}}
+{"type":"stream_event","event":{"type":"message_delta","usage":{"input_tokens":100,"output_tokens":100,"cache_read_input_tokens":99000,"cache_creation_input_tokens":2000}}}

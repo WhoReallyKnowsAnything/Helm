@@ -239,10 +239,12 @@ case "$(json_field hook_event_name)" in
     case "$TOOL_NAME" in
       Bash|mcp__*)
         # An MCP tool that runs a shell command carries it in tool_input.command.
-        # Same pattern as git-approval-gate.sh. A false positive (a git log that
-        # mentions "commit") only records the latest subject again.
+        # Same parser as git-approval-gate.sh. It prints "push" over "commit", so
+        # a push also checks the text for a chained commit.
         TOOL_CMD="$(json_field tool_input.command)"
-        if printf '%s' "$TOOL_CMD" | grep -qE -- '\bgit\b[^;|&]*\bcommit\b'; then
+        GIT_OP="$(printf '%s' "$TOOL_CMD" | "$_NODE_BIN" "$SCRIPT_DIR/lib/git-subcommand.js" 2>/dev/null)"
+        if [[ "$GIT_OP" == commit ]] || { [[ "$GIT_OP" == push ]] \
+          && printf '%s' "$TOOL_CMD" | grep -qE -- '\bgit\b[^;|&]*\bcommit\b'; }; then
           session_state_record_event "$AGENT" commit "$(git -C "$CWD" log -1 --format=%s 2>/dev/null)" >/dev/null
         fi
         # An MCP shell tool reports a failed command as a successful call, with

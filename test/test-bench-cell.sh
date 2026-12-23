@@ -81,6 +81,12 @@ echo "$REC3" | jq -e '.total > 0 and .passed == .total and .turns == 1' >/dev/nu
   && pass "idle case: the worktree is scored, the turn's cost recorded" || fail "idle case score: $REC3"
 check_clean "idle case" "$SCRATCH/out/off-by-one-3.out.jsonl"
 
+# A live worker runs --mark-done inside its turn, so the result event (the only line
+# that lists the models) lands after the done row. The cell must still record it.
+REC4="$(STUB_DONE_FIRST=1 bash "$CELL" --tree "$REPO_DIR" --task "$TASK" --model sonnet --deadline 60 --scratch "$SCRATCH/out" --rep 4 2>"$SCRATCH/err4")"
+echo "$REC4" | jq -e '.endedBy == "done" and .models == ["claude-sonnet-5-5"] and .turns == 2' >/dev/null \
+  && pass "done before the result: models and turns are recorded" || fail "done-first record: $REC4"
+
 # The worker's first message carries its working directory, so a random folder
 # name per cell changes bytes early in that message and the prompt cache cannot
 # be shared between cells of one task: every cell rewrites ~74k tokens. The three

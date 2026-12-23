@@ -30,16 +30,28 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 0' HUP INT TERM
 
-# mkdir lock with a pid file, reclaimed when its owner is dead (as acquire_merge_lock in merge-review.sh).
-acquire_lock() {
+# A lock or reclaim folder this old was left by a run that died (a call ends within CALL_LIMIT).
+aged() { [[ -n "$(find "$1" -maxdepth 0 -mmin +5 2>/dev/null)" ]]; }
+# Held by a live owner, or by one that may still be between its mkdir and its pid write.
+lock_held() {
     local owner
+    owner=$(cat "$LOCK/pid" 2>/dev/null)
+    if [[ -n "$owner" ]]; then kill -0 "$owner" 2>/dev/null; else ! aged "$LOCK"; fi
+}
+
+# mkdir lock with a pid file, reclaimed when its owner is dead (as in sleep-job.sh).
+acquire_lock() {
+    local took=""
     if ! mkdir "$LOCK" 2>/dev/null; then
-        owner=$(cat "$LOCK/pid" 2>/dev/null)
-        if [[ -z "$owner" ]] || kill -0 "$owner" 2>/dev/null; then
+        lock_held && return 1
+        # One reclaimer at a time: a second one would remove the lock the first had just retaken.
+        if ! mkdir "$LOCK.reclaim" 2>/dev/null; then
+            aged "$LOCK.reclaim" && rmdir "$LOCK.reclaim" 2>/dev/null # the next run retakes
             return 1
         fi
-        rm -rf "$LOCK"
-        mkdir "$LOCK" 2>/dev/null || return 1
+        lock_held || { rm -rf "$LOCK"; mkdir "$LOCK" 2>/dev/null && took=1; }
+        rmdir "$LOCK.reclaim"
+        [[ -n "$took" ]] || return 1
     fi
     HAVE_LOCK=1
     echo $$ > "$LOCK/pid"
@@ -81,8 +93,11 @@ main() {
     for v in HOME PATH USER LOGNAME SHELL TMPDIR LANG LC_ALL; do
         [[ -n "${!v-}" ]] && call_env+=("$v=${!v}")
     done
-    ( cd "$cwd" && exec env -i "${call_env[@]}" claude -p --model haiku --output-format json \
-        --no-session-persistence --safe-mode --tools "" < "$WORK/prompt.txt" > "$WORK/result.json" 2>/dev/null ) &
+    # An API key sign-in needs its key. It goes in on fd 3, not on env's command line, which `ps` shows.
+    ( cd "$cwd" && exec env -i "${call_env[@]}" /bin/bash -c \
+        'IFS= read -r k <&3; exec 3<&-; [ -n "$k" ] && export ANTHROPIC_API_KEY="$k"; unset k; exec claude "$@"' claude \
+        -p --model haiku --output-format json --no-session-persistence --safe-mode --tools "" \
+        3<<< "${ANTHROPIC_API_KEY-}" < "$WORK/prompt.txt" > "$WORK/result.json" 2>/dev/null ) &
     pid=$!
     ( sleep "$CALL_LIMIT"; kill "$pid" ) >/dev/null 2>&1 </dev/null &
     dog=$!

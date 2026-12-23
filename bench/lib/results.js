@@ -67,6 +67,19 @@ function check(doc) {
       if (!isFingerprint(t.rulesFingerprint)) bad(`${w}.rulesFingerprint must be 64 lowercase hex, none or mixed`);
     });
 
+    // A pass runs every task once per rep and writes all cells or nothing.
+    const reps = new Map();
+    for (const t of doc.tasks) {
+      if (!t || !isStr(t.task) || !isInt(t.rep)) continue;
+      const seen = reps.get(t.task) || new Set();
+      if (seen.has(t.rep)) bad(`duplicate cell: ${t.task} rep ${t.rep}`);
+      if (isInt(doc.reps) && t.rep > doc.reps) bad(`${t.task} rep ${t.rep}: rep is above reps`);
+      reps.set(t.task, seen.add(t.rep));
+    }
+    for (const [task, seen] of reps) {
+      if (seen.size < doc.reps) bad(`${task}: ${seen.size} cells for ${doc.reps} reps`);
+    }
+
     const a = doc.aggregate;
     if (!a || typeof a !== 'object') {
       bad('aggregate is missing');

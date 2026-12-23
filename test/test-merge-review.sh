@@ -682,6 +682,53 @@ else
     fail "copy-error teardown (exit $EXIT_CODE); output: $OUTPUT"
 fi
 
+# --- List, run from a worktree, failed teardown ---------------------------------
+# BL-14: the state rows are pipe-separated; each column lands in its own field.
+new_fixture test-list-fixture
+OUTPUT=$(cd "$FX_MAIN" && "$MERGE_REVIEW" 2>&1)
+if echo "$OUTPUT" | grep -qE '^test-list-fixture +session/test-list-fixture +running$'; then
+    pass "list shows label, branch and status"
+else
+    fail "list output: $OUTPUT"
+fi
+
+# I8: a run from another worktree still targets the main checkout.
+LABELW="test-from-worktree-fixture"
+new_fixture "$LABELW"
+git -C "$FX_MAIN" worktree add -q -b session/other "$FX_MAIN/.claude/worktrees/other" main
+OUTPUT=$(cd "$FX_MAIN/.claude/worktrees/other" && echo y | PATH="$STUB_BIN:$PATH" "$MERGE_REVIEW" "$LABELW" --merge 2>&1)
+EXIT_CODE=$?
+if [[ $EXIT_CODE -eq 0 ]] && [[ ! -d "$FX_WT" ]] && git -C "$FX_MAIN" cat-file -e main:feature.txt 2>/dev/null; then
+    pass "a merge run from a worktree merges into the main checkout"
+else
+    fail "run from worktree (exit $EXIT_CODE); output: $OUTPUT"
+fi
+
+# I9: a failed teardown (untracked file blocks the worktree remove) leaves the row alone.
+LABELF="test-failed-teardown-fixture"
+new_fixture "$LABELF"
+echo scratch > "$FX_WT/scratch.txt"
+OUTPUT=$(cd "$FX_MAIN" && echo y | PATH="$STUB_BIN:$PATH" "$MERGE_REVIEW" "$LABELF" --merge 2>&1)
+EXIT_CODE=$?
+if [[ $EXIT_CODE -ne 0 ]] && [[ -d "$FX_WT" ]] && [[ "$(row_status "$LABELF")" == running ]]; then
+    pass "a failed teardown does not mark the row merged"
+else
+    fail "failed teardown (exit $EXIT_CODE, row $(row_status "$LABELF")); output: $OUTPUT"
+fi
+run_yes_merge "$LABELF" >/dev/null
+if wait_for log_finished "$LABELF" && [[ "$(row_status "$LABELF")" == running ]]; then
+    pass "a failed detached teardown does not mark the row merged"
+else
+    fail "failed detached teardown (row $(row_status "$LABELF"))"
+fi
+rm -f "$FX_WT/scratch.txt"
+OUTPUT=$(cd "$FX_MAIN" && echo y | PATH="$STUB_BIN:$PATH" "$MERGE_REVIEW" "$LABELF" --merge 2>&1)
+if [[ ! -d "$FX_WT" ]] && [[ "$(row_status "$LABELF")" == merged ]]; then
+    pass "the retried teardown marks the row merged"
+else
+    fail "retried teardown (row $(row_status "$LABELF")); output: $OUTPUT"
+fi
+
 echo ""
 echo "Results: $PASS_COUNT passed, $FAIL_COUNT failed"
 [[ $FAIL_COUNT -eq 0 ]]

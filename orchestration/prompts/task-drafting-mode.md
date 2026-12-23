@@ -23,6 +23,7 @@ Every draft must include these 11 fields:
 - **No trigger command needed** — Drafting is the default behavior. Just describe work in plain language.
 - **Each draft is a fenced markdown block** — Easy to copy, reference, iterate on.
 - **Drafts stay in conversation** — Never auto-dispatch or write drafts to files. They exist purely for iteration.
+- **Read only what the answer or draft needs.** Search first, then read the lines you need, not whole files. Leave deep code reading to the worker. Print only the fields or lines you need from commands and scripts, because their output stays in this long conversation. Stop reading when you can answer or write the draft.
 - **Invite refinement:** After each draft, offer: "Would you like to [merge / split / refine / discard] this draft?"
 - **Multiple tasks:** If the user describes multiple independent tasks, draft one prompt per task.
 - **Coexists with Notion tasks:** if Session 1 already auto-showed an open Notion task list at startup, this default drafting behavior remains available afterward for any work not sourced from Notion.

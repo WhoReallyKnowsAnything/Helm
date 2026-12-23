@@ -45,6 +45,12 @@ count_line --tasks off-by-one,docstring --reps 2 --models opus,sonnet | grep -q 
 count_line --tasks off-by-one,docstring --reps 2 --models opus,sonnet --only change | grep -q '^bench: 8 workers will launch' \
   && pass "count: --only change halves it to 8" || fail "only-change count line"
 
+# A tree with no ergo-route.sh: Ergo is not set up, so its workers are not counted.
+git init -q "$SCRATCH/noergo" && mkdir -p "$SCRATCH/noergo/orchestration/lib" && : > "$SCRATCH/noergo/orchestration/lib/dispatch-task.sh"
+OUT="$(env -u BENCH_LIVE bash "$RUN" --base "$SCRATCH/noergo" --change "$SCRATCH/noergo" --tasks off-by-one --models opus,ergo --results "$RES" --scratch "$SCR" 2>&1)"
+echo "$OUT" | grep -q '^bench: 2 workers will launch' \
+  && pass "count: skipped Ergo workers are not counted" || fail "ergo-skipped count: $OUT"
+
 for bad in "--models gpt" "--models opus --tasks nope"; do
   # shellcheck disable=SC2086
   env -u BENCH_LIVE bash "$RUN" --base "$REPO_DIR" --change "$REPO_DIR" $bad >/dev/null 2>&1

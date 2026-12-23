@@ -5,6 +5,8 @@ import SwiftUI
 struct ProjectCapControl: View {
     let capUsd: Double?
     let onSet: (Double) -> Void
+    /// Why the last Set did not take, shown beside the button. Nil when it did.
+    var failure: String? = nil
     @State private var isOpen = false
     @State private var text = ""
 
@@ -21,26 +23,33 @@ struct ProjectCapControl: View {
     }
 
     var body: some View {
-        Button {
-            text = capUsd.map(CapSetter.amountText) ?? ""
-            isOpen = true
-        } label: { Text(Self.title(for: capUsd)) }
-            .buttonStyle(.kit)
-            .accessibilityLabel("Project cost cap")
-            .popover(isPresented: $isOpen) {
-                HStack(spacing: Space.sm) {
-                    TextField("", text: $text, prompt: Text("dollars").foregroundStyle(Ink.muted))
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 96)
-                        .accessibilityLabel("Cap in dollars")
-                        .onSubmit(commit)
-                    Button(action: commit) { Text("Set") }
-                        .buttonStyle(.kitPrimary)
-                        .disabled(Self.parse(text) == nil)
-                        .accessibilityLabel("Set project cap")
-                }
-                .padding(Space.md)
+        HStack(spacing: Space.sm) {
+            if let failure {
+                Text(failure).kitType(.meta).foregroundStyle(Ink.waiting).lineLimit(1)
+                    .help(failure)
+                    .accessibilityLabel("Cap not set: \(failure)")
             }
+            Button {
+                text = capUsd.map(CapSetter.amountText) ?? ""
+                isOpen = true
+            } label: { Text(Self.title(for: capUsd)) }
+                .buttonStyle(.kit)
+                .accessibilityLabel("Project cost cap")
+                .popover(isPresented: $isOpen) {
+                    HStack(spacing: Space.sm) {
+                        TextField("", text: $text, prompt: Text("dollars").foregroundStyle(Ink.muted))
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 96)
+                            .accessibilityLabel("Cap in dollars")
+                            .onSubmit(commit)
+                        Button(action: commit) { Text("Set") }
+                            .buttonStyle(.kitPrimary)
+                            .disabled(Self.parse(text) == nil)
+                            .accessibilityLabel("Set project cap")
+                    }
+                    .padding(Space.md)
+                }
+        }
     }
 
     private func commit() {

@@ -2,7 +2,8 @@
 // bench/compare.js <base.json> <change.json>
 // Prints per-task and whole-run score and cost for two results files, and the change-minus-base
 // delta (D-20). It sets no threshold and names no winner; exit 0 for any comparable pair,
-// exit 2 when an input fails the shape check or the usage is wrong.
+// exit 2 when an input fails the shape check, the two are not a base and change pair, or the
+// usage is wrong.
 'use strict';
 
 const fs = require('fs');
@@ -54,6 +55,17 @@ function table(rows) {
   return rows.map((r) => r.map((cell, i) => cell.padEnd(widths[i])).join('  ').trimEnd()).join('\n');
 }
 
+// What makes two files no base and change pair of one bench: the table would mean nothing.
+function mismatches(base, change) {
+  const out = [];
+  if (base.variant !== 'base') out.push('first file is not a base result');
+  if (change.variant !== 'change') out.push('second file is not a change result');
+  for (const k of ['modelAlias', 'baseSha', 'changeSha']) {
+    if (base[k] !== change[k]) out.push(`different ${k} (base ${base[k].slice(0, 12)}, change ${change[k].slice(0, 12)})`);
+  }
+  return out;
+}
+
 // One line per cause. The pair is flagged, never rejected: warnings change neither the table nor the exit code.
 function warnings(base, change) {
   const out = [];
@@ -64,7 +76,6 @@ function warnings(base, change) {
   if (differs('claudeVersion')) {
     out.push(`claude version differs (base ${base.claudeVersion}, change ${change.claudeVersion}): a gap may come from a CLI update and not from the change (D-17)`);
   }
-  if (differs('modelAlias')) out.push(`model differs (base ${base.modelAlias}, change ${change.modelAlias})`);
   if (differs('reps')) out.push(`rep count differs (base ${base.reps}, change ${change.reps})`);
 
   const names = (d) => new Set(d.tasks.map((t) => t.task));
@@ -93,6 +104,7 @@ function main(argv) {
   }
   const [base, change] = argv.map(load);
   const problems = [base, change].flatMap((f) => f.problems.map((p) => `${f.file}: ${p}`));
+  if (!problems.length) problems.push(...mismatches(base.doc, change.doc));
   if (problems.length) {
     console.error(problems.join('\n'));
     return 2;

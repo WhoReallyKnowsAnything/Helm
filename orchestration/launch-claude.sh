@@ -208,7 +208,6 @@ create_notion_project_row() {
 
 
 # NON-INTERACTIVE MODE: parse and validate before any tmux or state side effect
-GUI_MODE=false
 _gui_folder="" _gui_env="" _gui_folder_set=false _gui_env_set=false _gui_root=false
 _gui_new="" _gui_github="" _gui_new_set=false _gui_resume="" _gui_resume_set=false _resume_id=""
 _gui_fork="" _gui_fork_set=false _fork_id="" _fresh_id=""
@@ -239,7 +238,6 @@ while [[ $# -gt 0 ]]; do
     shift
 done
 if [[ "$_gui_folder_set" == true || "$_gui_env_set" == true || "$_gui_root" == true || "$_gui_new_set" == true || "$_gui_resume_set" == true || "$_gui_fork_set" == true || "$_gui_at_set" == true || "$_gui_rc_set" == true || "$_gui_tp_set" == true || "$_gui_new_conversation" == true ]]; then
-    GUI_MODE=true
     _gui_fail() { echo "Error: $1" >&2; exit 1; }
     if [[ "$_gui_new_set" == true ]]; then
         [[ "$_gui_folder_set" == false && "$_gui_root" == false ]] \
@@ -397,7 +395,7 @@ ORCHESTRATION_MODE=true
 # where a linked worktree holds no state of its own and the main repository does
 # (found through --git-common-dir, as session-state.sh and init-state-store.sh do).
 _state_root="$TARGET_DIR"
-if [[ "$GUI_MODE" == true ]] && _gui_common="$(command git -C "$TARGET_DIR" rev-parse --git-common-dir 2>/dev/null)"; then
+if _gui_common="$(command git -C "$TARGET_DIR" rev-parse --git-common-dir 2>/dev/null)"; then
     _state_root="$(cd "$TARGET_DIR" && cd "$_gui_common/.." && pwd)"
 fi
 # --new-conversation: the id of the fresh conversation, generated before any state write.
@@ -652,14 +650,12 @@ else
     fi
     _write_tmp_claude
 
-    # Non-interactive mode: pane folder, env file and the session marker
-    _ensure_extra=()
-    [[ "$GUI_MODE" == true ]] && _ensure_extra=("$TARGET_DIR" "$_gui_env" CLAUDE_GUI=1)
-    if ! tmux_ensure_base_session "$BASE_SESSION" "dashboard" "bash '$TMP_CLAUDE'" "${_ensure_extra[@]}"; then
+    # The last three: pane folder, env file and the session marker
+    if ! tmux_ensure_base_session "$BASE_SESSION" "dashboard" "bash '$TMP_CLAUDE'" "$TARGET_DIR" "$_gui_env" CLAUDE_GUI=1; then
         rm -f "$TMP_CLAUDE"
         # Non-interactive mode: a concurrent start may have created the session
         # first. Take the reuse path instead of failing.
-        if [[ "$GUI_MODE" == true ]] && tmux has-session -t "=$BASE_SESSION" 2>/dev/null; then
+        if tmux has-session -t "=$BASE_SESSION" 2>/dev/null; then
             echo "  Reusing existing tmux session '$BASE_SESSION'"
             _gui_reused=true
         else
@@ -671,7 +667,7 @@ fi
 
 # Non-interactive mode, reused session: mark it as app-started. Panes and
 # windows that already exist keep the environment they were started with.
-if [[ "$GUI_MODE" == true && ( "$_gui_reused" == true || "$_gui_restarted" == true ) ]]; then
+if [[ "$_gui_reused" == true || "$_gui_restarted" == true ]]; then
     tmux set-environment -t "=$BASE_SESSION" CLAUDE_GUI 1 2>/dev/null \
         || { echo "Error: tmux session '$BASE_SESSION' went away while it was being marked" >&2; exit 1; }
 fi

@@ -1,32 +1,32 @@
 {
   "version": 1,
   "unit": "USD per million tokens",
-  "source": "https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-21 (5.6 entries only; other entries keep their own basis)",
-  "asOf": "2026-12-14",
+  "source": "https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-23 (every claude-* entry). Other entries carry their own source. claude-sonnet-5-5 was also fitted to a real result (anchored).",
+  "asOf": "2026-12-23",
   "models": {
     "claude-sonnet-5-6": {"input": 2, "output": 10, "cacheRead": 0.10, "cacheWrite5m": 2.50, "cacheWrite1h": 4, "useResultCost": true, "basis": "published"},
     "claude-opus-5-6": {"input": 4, "output": 20, "cacheRead": 0.20, "cacheWrite5m": 5, "cacheWrite1h": 8, "useResultCost": true, "basis": "published"},
     "claude-sonnet-5-5": {"input": 2, "output": 10, "cacheRead": 0.10, "cacheWrite5m": 2.50, "cacheWrite1h": 4, "useResultCost": true, "basis": "anchored"},
-    "claude-sonnet-5": {"input": 2, "output": 10, "cacheRead": 0.20, "cacheWrite5m": 2.50, "cacheWrite1h": 4, "useResultCost": true, "basis": "assumption"},
-    "claude-opus-5-5": {"input": 4, "output": 20, "cacheRead": 0.20, "cacheWrite5m": 5, "cacheWrite1h": 8, "useResultCost": true, "basis": "assumption"},
-    "claude-opus-5": {"input": 5, "output": 25, "cacheRead": 0.50, "cacheWrite5m": 6.25, "cacheWrite1h": 10, "useResultCost": true, "basis": "assumption"},
-    "claude-opus-4-8": {"input": 5, "output": 25, "cacheRead": 0.50, "cacheWrite5m": 6.25, "cacheWrite1h": 10, "useResultCost": true, "basis": "assumption"},
-    "claude-opus-4-7": {"input": 5, "output": 25, "cacheRead": 0.50, "cacheWrite5m": 6.25, "cacheWrite1h": 10, "useResultCost": true, "basis": "assumption"},
-    "claude-opus-4-6": {"input": 5, "output": 25, "cacheRead": 0.50, "cacheWrite5m": 6.25, "cacheWrite1h": 10, "useResultCost": true, "basis": "assumption"},
-    "claude-opus-4-5": {"input": 5, "output": 25, "cacheRead": 0.50, "cacheWrite5m": 6.25, "cacheWrite1h": 10, "useResultCost": true, "basis": "assumption"},
-    "claude-sonnet-4-6": {"input": 3, "output": 15, "cacheRead": 0.30, "cacheWrite5m": 3.75, "cacheWrite1h": 6, "useResultCost": true, "basis": "assumption"},
-    "claude-sonnet-4-5": {"input": 3, "output": 15, "cacheRead": 0.30, "cacheWrite5m": 3.75, "cacheWrite1h": 6, "useResultCost": true, "basis": "assumption"},
-    "claude-sonnet-4": {"input": 3, "output": 15, "cacheRead": 0.30, "cacheWrite5m": 3.75, "cacheWrite1h": 6, "useResultCost": true, "basis": "assumption"},
-    "claude-haiku-4-5": {"input": 1, "output": 5, "cacheRead": 0.10, "cacheWrite5m": 1.25, "cacheWrite1h": 2, "useResultCost": true, "basis": "assumption"},
+    "claude-sonnet-5": {"input": 2, "output": 10, "cacheRead": 0.20, "cacheWrite5m": 2.50, "cacheWrite1h": 4, "useResultCost": true, "basis": "published"},
+    "claude-opus-5-5": {"input": 4, "output": 20, "cacheRead": 0.20, "cacheWrite5m": 5, "cacheWrite1h": 8, "useResultCost": true, "basis": "published"},
+    "claude-opus-5": {"input": 5, "output": 25, "cacheRead": 0.50, "cacheWrite5m": 6.25, "cacheWrite1h": 10, "useResultCost": true, "basis": "published"},
+    "claude-opus-4-8": {"input": 5, "output": 25, "cacheRead": 0.50, "cacheWrite5m": 6.25, "cacheWrite1h": 10, "useResultCost": true, "basis": "published"},
+    "claude-opus-4-7": {"input": 5, "output": 25, "cacheRead": 0.50, "cacheWrite5m": 6.25, "cacheWrite1h": 10, "useResultCost": true, "basis": "published"},
+    "claude-opus-4-6": {"input": 5, "output": 25, "cacheRead": 0.50, "cacheWrite5m": 6.25, "cacheWrite1h": 10, "useResultCost": true, "basis": "published"},
+    "claude-opus-4-5": {"input": 5, "output": 25, "cacheRead": 0.50, "cacheWrite5m": 6.25, "cacheWrite1h": 10, "useResultCost": true, "basis": "published"},
+    "claude-sonnet-4-6": {"input": 3, "output": 15, "cacheRead": 0.30, "cacheWrite5m": 3.75, "cacheWrite1h": 6, "useResultCost": true, "basis": "published"},
+    "claude-sonnet-4-5": {"input": 3, "output": 15, "cacheRead": 0.30, "cacheWrite5m": 3.75, "cacheWrite1h": 6, "useResultCost": true, "basis": "published"},
+    "claude-sonnet-4": {"input": 3, "output": 15, "cacheRead": 0.30, "cacheWrite5m": 3.75, "cacheWrite1h": 6, "useResultCost": true, "basis": "published"},
+    "claude-haiku-4-5": {"input": 1, "output": 5, "cacheRead": 0.10, "cacheWrite5m": 1.25, "cacheWrite1h": 2, "useResultCost": true, "basis": "published"},
     "claude-haiku-5-5": {
       "input": 0.10, "output": 0.50, "cacheRead": 0.01, "cacheWrite5m": 0.125, "cacheWrite1h": 0.20,
-      "useResultCost": true, "basis": "assumption",
+      "useResultCost": true, "basis": "published",
       "longPrompt": {"overTokens": 100000, "input": 0.50, "output": 2.50, "cacheRead": 0.05, "cacheWrite5m": 0.625, "cacheWrite1h": 1}
     },
     "global.amazon.ergo-1.0": {
-      "input": 1, "output": 3, "cacheRead": 1, "cacheWrite5m": 1, "cacheWrite1h": 1,
+      "input": 1, "output": 3, "cacheRead": 1, "cacheWrite5m": 1.25, "cacheWrite1h": 1.25,
       "useResultCost": false, "basis": "gateway",
-      "source": "~/.config/helm-ergo/FINDING.md (2026-12-01 spike): $1/M input, $3/M output. The file states no cache rates and says cache reads were billed at the full input rate, so every cache rate here is the input rate. Not anchored; its result total_cost_usd is wrong and is never used."
+      "source": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.md, read 2026-12-23: Global CRIS Standard tier. AWS lists one cache write rate (TTL 30 minutes), used for both write fields. cacheRead is not the published rate: AWS publishes 0.03, but the 2026-12-01 spike (~/.config/helm-ergo/FINDING.md) saw cache reads billed at the input rate, so 1.00 stays until a real AWS bill is checked. Its result total_cost_usd is wrong and is never used."
     }
   }
 }

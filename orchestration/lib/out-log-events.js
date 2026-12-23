@@ -34,7 +34,7 @@ function isKind(kind, obj) {
   if (kind === 'result') return obj.type === 'result';
   if (kind === 'init') return obj.type === 'system' && obj.subtype === 'init';
   if (kind === 'helm_cost') {
-    return obj.type === 'helm_cost' && typeof obj.model === 'string' && obj.model !== '' &&
+    return obj.type === 'helm_cost' && obj.source === 'failure-grouping' && typeof obj.model === 'string' && obj.model !== '' &&
       !!obj.usage && typeof obj.usage === 'object' && !Array.isArray(obj.usage);
   }
   return obj.type === 'stream_event' && !!obj.event && obj.event.type === kind;

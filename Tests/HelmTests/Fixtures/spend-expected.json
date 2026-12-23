@@ -29,6 +29,12 @@
     "results": 0, "sinceMissing": 0, "unpricedModels": [], "lastPromptTokens": 100000, "marginUsd": 0.024096,
     "computable": true, "model": "claude-haiku-5-5"
   },
+  "spend-haiku-margin.jsonl": {
+    "note": "Haiku 5.5, one delta, no result: prompt 100+99000+2000 = 101100 is over 100000, so long rates: 100*0.50 + 100*2.50 + 99000*0.05 + 2000*1 = 50+250+4950+2000 = 7250 -> 0.00725. tokens 101200. cachedShare 99000/101100 = 0.9792285. The margin uses the long rates too: 101100*1 + 8192*2.50 = 101100+20480 = 121580 -> 0.12158.",
+    "resultsUsd": 0, "inTurnUsd": 0.00725, "totalUsd": 0.00725, "tokens": 101200, "cachedShare": 0.9792285,
+    "results": 0, "sinceMissing": 0, "unpricedModels": [], "lastPromptTokens": 101100, "marginUsd": 0.12158,
+    "computable": true, "model": "claude-haiku-5-5"
+  },
   "spend-missing-since.jsonl": {
     "note": "Result 1 has no model_usage_since_last_result: sinceMissing 1, adds nothing. Result 2 is for mystery-model-1, which the table lacks: tokens count (10+20+30+40 = 100) but no dollars, and it is listed unpriced. No init or message_start, so the model falls back to the latest result's model; unpriced, so marginUsd is null. cachedShare 30/(10+30+40) = 0.375. computable false (sinceMissing 1 and an unpriced model).",
     "resultsUsd": 0, "inTurnUsd": 0, "totalUsd": 0, "tokens": 100, "cachedShare": 0.375,
@@ -36,10 +42,10 @@
     "computable": false, "model": "mystery-model-1"
   },
   "spend-helm-cost.jsonl": {
-    "note": "One Sonnet result plus two helm_cost lines for claude-haiku-5-5, priced from spend-test-table.json (entry claude-haiku-5-5: base 0.10 in, 0.50 out, 0.01 read, 0.125 write5m; longPrompt over 100000 tokens: 0.50, 2.50, 0.05, 0.625). Result: 1000*2 + 500*10 + 2000*0.10 = 2000+5000+200 = 7200 -> 0.0072. Cost line 1: prompt 20000 is under 100000, base rates: 20000*0.10 + 2000*0.50 = 2000+1000 = 3000 -> 0.003. Cost line 2: prompt 120000+10000+4000 = 134000 is over 100000, tier rates: 120000*0.50 + 3000*2.50 + 10000*0.05 + 4000*0.625 = 60000+7500+500+2500 = 70500 -> 0.0705. resultsUsd 0.0072+0.003+0.0705 = 0.0807. tokens 3500 + 22000 + 137000 = 162500. cachedShare read 2000+0+10000 = 12000 over in+read+create (3000 + 20000 + 134000 = 157000) = 0.0764331. The cost lines move nothing else: results 1, inTurnUsd 0, model stays the init model, no deltas so lastPromptTokens 0 and margin = 8192*10/1e6 = 0.08192.",
-    "resultsUsd": 0.0807,
+    "note": "One Sonnet result plus two helm_cost lines for claude-haiku-5-5, priced from spend-test-table.json (entry claude-haiku-5-5: base 0.10 in, 0.50 out, 0.01 read, 0.125 write5m; longPrompt over 100000 tokens: 0.50, 2.50, 0.05, 0.625). Result: 1000*2 + 500*10 + 2000*0.10 = 2000+5000+200 = 7200 -> 0.0072. Cost line 1: prompt 20000 is under 100000, base rates: 20000*0.10 + 2000*0.50 = 2000+1000 = 3000 -> 0.003. Cost line 2: prompt 120000+10000+4000 = 134000 is over 100000, tier rates: 120000*0.50 + 3000*2.50 + 10000*0.05 + 4000*0.625 = 60000+7500+500+2500 = 70500, but cache writes of a cost line price at the 1h rate (1, not 0.625): 60000+7500+500+4000 = 72000 -> 0.072. resultsUsd 0.0072+0.003+0.072 = 0.0822. tokens 3500 + 22000 + 137000 = 162500. cachedShare read 2000+0+10000 = 12000 over in+read+create (3000 + 20000 + 134000 = 157000) = 0.0764331. The cost lines move nothing else: results 1, inTurnUsd 0, model stays the init model, no deltas so lastPromptTokens 0 and margin = 8192*10/1e6 = 0.08192.",
+    "resultsUsd": 0.0822,
     "inTurnUsd": 0,
-    "totalUsd": 0.0807,
+    "totalUsd": 0.0822,
     "tokens": 162500,
     "cachedShare": 0.0764331,
     "results": 1,

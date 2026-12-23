@@ -78,6 +78,21 @@ struct SessionStatusFoldTests {
         #expect(try fold("status-model-switch").model == "claude-sonnet-5-5")
     }
 
+    @Test func aModelChangeTakesThatModelsWindowAndClearsThePercent() {
+        var f = SessionStatusFold()
+        f.feed(#"{"type":"system","subtype":"init","model":"big"}"#)
+        f.feed(#"{"type":"result","modelUsage":{"big":{"contextWindow":1000},"small":{"contextWindow":200}},"usage":{"iterations":[{"input_tokens":100}]}}"#)
+        #expect(f.contextPercent == 10)
+        let delta = #"{"type":"stream_event","event":{"type":"message_delta","usage":{"input_tokens":100}}}"#
+        f.feed(#"{"type":"control_response","response":{"response":{"model":"small"}}}"#)
+        #expect(f.contextPercent == nil)
+        f.feed(delta)
+        #expect(f.contextPercent == 50)
+        f.feed(#"{"type":"control_response","response":{"response":{"model":"unseen"}}}"#)
+        f.feed(delta)
+        #expect(f.contextPercent == nil)
+    }
+
     @Test func theEffortComesFromTheResultText() throws {
         #expect(try fold("status-effort").effort == "high")
     }

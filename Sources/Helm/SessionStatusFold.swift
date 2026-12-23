@@ -33,6 +33,8 @@ struct SessionStatusFold: Equatable {
     private(set) var contextPercent: Int?
     /// The `contextWindow` of the newest `result`'s entry for the current model; nil until one carries it.
     private var contextWindow: Double?
+    /// Every model's `contextWindow` from the `result`s' `modelUsage`, for a model change between results.
+    private var contextWindows: [String: Double] = [:]
     /// Spend, tokens and cached share from the same lines (D-04): derived once, in `SessionSpendFold`, never here.
     private(set) var spend: SessionSpendFold
 
@@ -70,7 +72,11 @@ struct SessionStatusFold: Equatable {
             }
         case "control_response":
             let response = (object["response"] as? [String: Any])?["response"] as? [String: Any]
-            if let m = response?["model"] as? String { model = m }
+            if let m = response?["model"] as? String, m != model {
+                model = m
+                contextWindow = contextWindows[m]
+                contextPercent = nil
+            }
         case "rate_limit_event":
             let windows = ((object["rate_limit_info"] as? [String: Any])?["unifiedWindows"]) as? [String: Any]
             // An account with no 5-hour window sends events without it, so the newest event with windows decides.
@@ -106,6 +112,9 @@ struct SessionStatusFold: Equatable {
     private mutating func foldResult(_ object: [String: Any]) {
         let usage = object["modelUsage"] as? [String: Any] ?? [:]
         if usage.count == 1, let key = usage.keys.first { model = key }
+        for (key, entry) in usage {
+            if let window = (entry as? [String: Any])?["contextWindow"] as? Double, window > 0 { contextWindows[key] = window }
+        }
         if let text = object["result"] as? String, let level = Self.effortLevel(in: text) { effort = level }
         let last = ((object["usage"] as? [String: Any])?["iterations"] as? [[String: Any]])?.last
         guard let model, let window = (usage[model] as? [String: Any])?["contextWindow"] as? Double, window > 0 else { return }

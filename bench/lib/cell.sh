@@ -11,8 +11,8 @@
 # fixture project and ORCH_TMUX_SOCKET on a private tmux server that only this
 # script ever starts and kills. The bench never answers a hold (D-18): the hold
 # deadline is shortened in the server's environment, so a held call is denied.
-# The cell ends when the worker's state row reads `done`, when the worker is
-# idle after a result, or at the deadline (D-11); the out log is copied and the worktree scored BEFORE anything is killed.
+# The cell ends when the worker's state row reads `done` and its result event is in,
+# when the worker is idle after a result, or at the deadline (D-11); the out log is copied and the worktree scored BEFORE anything is killed.
 
 set -u
 
@@ -94,7 +94,8 @@ inbox="$proj/.claude/sessions/$label/inbox.jsonl"
 source "$HERE/../../orchestration/lib/stream-json.sh"
 stream_json_user_line "$(cat "$task/task.txt")" >> "$inbox" || exit 1
 
-# (6) wait for the done event (only --mark-done writes it), for the worker to go
+# (6) wait for the done event (only --mark-done writes it; the turn's result event,
+# the one line that lists the models, comes after it), for the worker to go
 # idle (a result event, then an out log quiet for BENCH_IDLE_SECS: a live worker
 # may end its turn without --mark-done) or for the deadline
 db="$proj/.claude/session-state.db"
@@ -105,11 +106,14 @@ size=-1 quiet_since=$SECONDS
 while [ "$SECONDS" -lt "$deadline" ]; do
   if [ "$(sqlite3 -readonly "$db" "SELECT last_event FROM sessions WHERE agent_id='$label';" 2>/dev/null)" = done ]; then
     ended=done
-    break
   fi
+  # the last turn event must be a result: an earlier turn's result does not count
+  [ "$ended" = done ] && grep -E '"type":"(result|assistant|user)"' "$outlog" 2>/dev/null | tail -n 1 | grep -q '"type":"result"' && break
   now="$(wc -c < "$outlog" 2>/dev/null | tr -d ' ')"
   if [ "$now" != "$size" ]; then size="$now"; quiet_since=$SECONDS; fi
-  if [ $((SECONDS - quiet_since)) -ge "$idle_secs" ] && grep -q '"type":"result"' "$outlog" 2>/dev/null; then
+  # done, but no result ever came: stop waiting after a long quiet
+  [ "$ended" = done ] && [ $((SECONDS - quiet_since)) -ge $((idle_secs * 6)) ] && break
+  if [ "$ended" != done ] && [ $((SECONDS - quiet_since)) -ge "$idle_secs" ] && grep -q '"type":"result"' "$outlog" 2>/dev/null; then
     ended=idle
     break
   fi
