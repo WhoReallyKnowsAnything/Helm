@@ -30,20 +30,6 @@ struct RequestCardsTests {
         #expect(calls.answered == ["request:a:r1 true", "request:a:r1 false"])
     }
 
-    @Test func aDefaultBindingHasNoTypedAnswerAndTheStoreStepSetsIt() throws {
-        #expect(QuestionBinding.none.onType == nil && QuestionBinding().onType == nil)
-        let store = RequestStore()
-        #expect(QuestionBinding(store).onType == nil)
-        let bound = QuestionBinding(store).withTypedAnswers(store)
-        #expect(bound.onType != nil)
-        // An unknown key reaches the store and changes nothing.
-        bound.onType?("nokey", "q", "text")
-        #expect(store.picks(for: "nokey").isEmpty)
-        let card = QuestionCard(entry: try entry(), state: RequestStore.Card(command: "", stateLine: nil, outcome: nil, showsButtons: true, enabled: true),
-                                binding: bound, onDecline: { _ in })
-        card.useTyped("q", "x")
-    }
-
     private func editEntry() throws -> RequestStore.Entry {
         var fold = ControlRequests()
         fold.feed(#"{"type":"control_request","request_id":"r2","request":{"subtype":"can_use_tool","tool_name":"Edit","input":{"file_path":"/a/Foo.swift"},"tool_use_id":"t2"}}"#)

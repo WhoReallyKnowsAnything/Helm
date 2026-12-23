@@ -18,7 +18,7 @@ import Testing
             let install = root.appendingPathComponent("cadence")
             let bin = install.appendingPathComponent("cadence-core/bin")
             try fm.createDirectory(at: bin, withIntermediateDirectories: true)
-            for file in ["planning.mjs", "config.mjs"] {
+            for file in ["planning.mjs", "config.mjs", "agile.mjs"] {
                 try "".write(to: bin.appendingPathComponent(file), atomically: true, encoding: .utf8)
             }
             try #"{"plugins":{"cadence@cadence":[{"installPath":"\#(install.path)"}]}}"#

@@ -450,6 +450,21 @@ session_state_set_model_effort() {
     return 0
 }
 
+# session_state_set_code_mode agent_id value
+# 1 = launched with Code Mode on, empty = ordinary; --resume reads it (D-03).
+session_state_set_code_mode() {
+    local db_path esc_agent_id esc_value
+    db_path=$(session_state_db_path) || return 1
+    esc_agent_id=$(session_state_sql_escape "$1")
+    esc_value=$(session_state_sql_escape "$2")
+
+    if ! command sqlite3 -cmd ".timeout 5000" "$db_path" "UPDATE sessions SET code_mode = '$esc_value' WHERE agent_id = '$esc_agent_id';"; then
+        echo "Error: failed to set code_mode for $1 in $db_path" >&2
+        return 1
+    fi
+    return 0
+}
+
 # session_state_set_session_files agent_id inbox_path out_path
 # Touches only inbox_path and out_path (never status or updated_at).
 session_state_set_session_files() {
@@ -527,9 +542,9 @@ live_worker_agent() {
   status=$(session_state_read "$agent" 2>/dev/null) || return 1
   case "$status" in
     running|blocked|stalled) echo "$agent" ;;
-    # A worker marked done stays open and can still run tools (cad-verify keeps
-    # going after --mark-done). Its headless auto mode passes a bare "ask"
-    # unseen, so the gate asks for done to count; worker-relay does not.
+    # A worker marked done stays open and can still run tools. Its headless auto
+    # mode passes a bare "ask" unseen, so the gate asks for done to count;
+    # worker-relay does not.
     done) [[ "${2:-}" == include-done ]] && echo "$agent" || return 1 ;;
     *) return 1 ;;
   esac

@@ -38,7 +38,10 @@ the permission hold covers, because the hook ends the hold of a call that a huma
 answered at the native dialog (see "A pane answer ends the hold"). A narrower matcher
 leaves a WebFetch or MCP call showing as blocked, and leaves the hold of a Write or
 Edit that was answered at the native dialog until its
-deadline:
+deadline. Also add the same entry to `hooks.PostToolUseFailure` with the matcher
+`Bash`: a failed native Bash call fires that event. The hook treats a call with an
+exit code that was not interrupted as one that ran, and also logs a failed test run
+from it.
 
 ```json
 {
@@ -248,7 +251,10 @@ match its own op, so a stale or mismatched decision is never an allow.
 **Registration.** Point both entries at the in-repo gate by absolute path. The
 `command` below is the bare path. It works, but the fail-closed wrapper under
 "Fail-closed registration" further down replaces it; that wrapper is the form
-to apply. In `~/.claude/settings.json`,
+to apply. `install.sh` adds the gate on the `Bash` matcher only. The
+`mcp__lean-ctx__ctx_shell` entry below is needed only while lean-ctx is installed:
+add it by hand in that case, and remove it once lean-ctx is uninstalled and every
+session that loaded it has ended. In `~/.claude/settings.json`,
 the `mcp__lean-ctx__ctx_shell` entry:
 
 ```json
@@ -493,7 +499,7 @@ cases. The hook object below has `timeout` 900 and `onFailure: "block"`. Its
   hook's own deadline (600), the wrapper bound (660), the registration `timeout`
   (900).
 - It reads stdin once. When the script is executable, it runs the script with the
-  payload under `perl -e 'alarm shift; exec @ARGV'` and the bound, and keeps the
+  payload under `perl -e 'alarm shift; exec @ARGV'` and the bound (with `/bin/bash` before the path, so a path with a space is not split), and keeps the
   output and the exit status.
 - Exit status 0 and an output that parses as JSON with a
   `hookSpecificOutput.decision.behavior` is printed unchanged. Any other result is
@@ -519,7 +525,7 @@ start, so restart any session that should use it.
 ```json wrapper-permission-hold
 {
   "type": "command",
-  "command": "bash -c 'G=\"$HOME/Library/Application Support/Helm/orchestration/hooks/permission-hold.sh\"; B=${APPROVAL_HOOK_ALARM_SECS:-660}; IN=$(cat); T=$(mktemp); W=; if [ -x \"$G\" ]; then printf %s \"$IN\" | perl -e \"alarm shift; exec @ARGV\" \"$B\" \"$G\" >\"$T\" 2>/dev/null; rc=$?; if [ $rc -eq 0 ]; then if [ -s \"$T\" ]; then node -e \"(async()=>{let d=[];for await(let c of process.stdin)d.push(c);try{let b=JSON.parse(Buffer.concat(d)).hookSpecificOutput.decision.behavior;process.exit(String(b)===b&&b?0:1)}catch{process.exit(1)}})()\" <\"$T\" 2>/dev/null && { cat \"$T\"; rm -f \"$T\"; exit 0; }; W=crashed; else W=empty; fi; elif [ $rc -eq 142 ]; then W=timed; else W=crashed; fi; else W=missing; fi; rm -f \"$T\"; C=$(printf %s \"$IN\" | node -e \"(async()=>{let d=[];for await(let c of process.stdin)d.push(c);try{process.stdout.write(String(JSON.parse(Buffer.concat(d)).cwd||[]))}catch{}})()\" 2>/dev/null); case \"$C\" in /*) ;; *) exit 0;; esac; if . \"${G%/*}/../lib/session-state.sh\" 2>/dev/null; then L=; d=$C; while :; do if [ -e \"$d/.git\" ] && A=$(cd \"$d\" && live_worker_agent \"$d\" 2>/dev/null); then L=1; break; fi; [ \"$d\" = / ] && break; d=${d%/*}; d=${d:-/}; done; [ -n \"$L\" ] || exit 0; else case \"$C\" in */.claude/worktrees/*) ;; *) exit 0;; esac; fi; if [ \"$W\" = empty ] && [ -n \"$L\" ] && [ \"$(printf %s \"$IN\" | node -e \"(async()=>{let d=[];for await(let c of process.stdin)d.push(c);try{process.stdout.write(String(JSON.parse(Buffer.concat(d)).tool_name||[]))}catch{}})()\" 2>/dev/null)\" = AskUserQuestion ]; then exit 0; fi; case $W in missing) M=\"script is missing\";; timed) M=\"timed out\";; empty) M=\"returned no decision\";; *) M=\"crashed or returned no valid decision\";; esac; printf \"{\\042hookSpecificOutput\\042:{\\042hookEventName\\042:\\042PermissionRequest\\042,\\042decision\\042:{\\042behavior\\042:\\042deny\\042,\\042message\\042:\\042The approval hold hook $M, so this call from a live worker is denied. Restore orchestration/hooks/permission-hold.sh and try again.\\042}}}\"; exit 0'",
+  "command": "bash -c 'G=\"$HOME/Library/Application Support/Helm/orchestration/hooks/permission-hold.sh\"; B=${APPROVAL_HOOK_ALARM_SECS:-660}; IN=$(cat); T=$(mktemp); W=; if [ -x \"$G\" ]; then printf %s \"$IN\" | perl -e \"alarm shift; exec @ARGV\" \"$B\" /bin/bash \"$G\" >\"$T\" 2>/dev/null; rc=$?; if [ $rc -eq 0 ]; then if [ -s \"$T\" ]; then node -e \"(async()=>{let d=[];for await(let c of process.stdin)d.push(c);try{let b=JSON.parse(Buffer.concat(d)).hookSpecificOutput.decision.behavior;process.exit(String(b)===b&&b?0:1)}catch{process.exit(1)}})()\" <\"$T\" 2>/dev/null && { cat \"$T\"; rm -f \"$T\"; exit 0; }; W=crashed; else W=empty; fi; elif [ $rc -eq 142 ]; then W=timed; else W=crashed; fi; else W=missing; fi; rm -f \"$T\"; C=$(printf %s \"$IN\" | node -e \"(async()=>{let d=[];for await(let c of process.stdin)d.push(c);try{process.stdout.write(String(JSON.parse(Buffer.concat(d)).cwd||[]))}catch{}})()\" 2>/dev/null); case \"$C\" in /*) ;; *) exit 0;; esac; if . \"${G%/*}/../lib/session-state.sh\" 2>/dev/null; then L=; d=$C; while :; do if [ -e \"$d/.git\" ] && A=$(cd \"$d\" && live_worker_agent \"$d\" 2>/dev/null); then L=1; break; fi; [ \"$d\" = / ] && break; d=${d%/*}; d=${d:-/}; done; [ -n \"$L\" ] || exit 0; else case \"$C\" in */.claude/worktrees/*) ;; *) exit 0;; esac; fi; if [ \"$W\" = empty ] && [ -n \"$L\" ] && [ \"$(printf %s \"$IN\" | node -e \"(async()=>{let d=[];for await(let c of process.stdin)d.push(c);try{process.stdout.write(String(JSON.parse(Buffer.concat(d)).tool_name||[]))}catch{}})()\" 2>/dev/null)\" = AskUserQuestion ]; then exit 0; fi; case $W in missing) M=\"script is missing\";; timed) M=\"timed out\";; empty) M=\"returned no decision\";; *) M=\"crashed or returned no valid decision\";; esac; printf \"{\\042hookSpecificOutput\\042:{\\042hookEventName\\042:\\042PermissionRequest\\042,\\042decision\\042:{\\042behavior\\042:\\042deny\\042,\\042message\\042:\\042The approval hold hook $M, so this call from a live worker is denied. Restore orchestration/hooks/permission-hold.sh and try again.\\042}}}\"; exit 0'",
   "timeout": 900,
   "onFailure": "block"
 }
@@ -614,16 +620,13 @@ as a system prompt. The live check (Plan 8 Task 4) covers that.
 
 | Hook | Event and matcher | Script | If the script fails | Exact entry |
 |---|---|---|---|---|
-| Git gate | PreToolUse, `mcp__lean-ctx__ctx_shell` in `settings.json` and `Bash` in `settings.local.json` | `git-approval-gate.sh`, through its wrapper | closes | "The git gate", block `wrapper-git-gate` |
-| Worker relay (events) | SessionStart (no matcher), Stop, PostToolUse (`Bash\|WebFetch\|mcp__.*\|Write\|Edit\|MultiEdit\|NotebookEdit`) | `worker-relay.sh` | opens (observer) | "Worker relay hooks" |
+| Git gate | PreToolUse, `Bash`; also `mcp__lean-ctx__ctx_shell` while lean-ctx is installed | `git-approval-gate.sh`, through its wrapper | closes | "The git gate", block `wrapper-git-gate` |
+| Worker relay (events) | SessionStart (no matcher), Stop, PostToolUse (`Bash\|WebFetch\|mcp__.*\|Write\|Edit\|MultiEdit\|NotebookEdit`), PostToolUseFailure (`Bash`) | `worker-relay.sh` | opens (observer) | "Worker relay hooks" |
 | Worker prompt on resume | the same SessionStart entry, only when `source` is `resume` | `worker-relay.sh` | opens (observer) | "Come back after a reboot" |
 | Permission hold | PermissionRequest, no matcher | `permission-hold.sh`, through its wrapper | closes | "The permission hold", block `wrapper-permission-hold` |
-| Typed-command gate | UserPromptSubmit (no matcher) and PreToolUse (Skill) | `typed-command-gate.sh` | opens (it gates only a Helm session or a live worker) | `orchestration/install.sh` (timeout 90 s) |
 | Worker cost cap | UserPromptSubmit and PreToolUse, no matcher | `worker-cap.sh`, through its wrapper | closes for a worker (the wrapper denies a worktree call when the script is missing) | `orchestration/install.sh` (timeout 900 s, no `onFailure`) |
 
 A missing cap script denies a worker's call and lets every other session through.
-
-A blocked `/cadence:cad-plan`, `/cadence:cad-execute` or `/cadence:cad-milestone` runs when you retype it with a trailing `override: <reason>`. The reason goes to `/cad-capture`.
 
 The hold and gate wrappers fail closed: if the script is missing, the call is
 denied. Their hook registrations in `~/.claude/settings.json` and

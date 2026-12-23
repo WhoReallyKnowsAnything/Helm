@@ -46,8 +46,7 @@ cat > "$STUB_BIN/claude" <<'EOF'
 printf '%s\n' "$@" > "$STUB_ARGS_DIR/$(basename "$PWD")"
 sleep 300
 EOF
-printf '#!/bin/bash\nexit 0\n' > "$STUB_BIN/lean-ctx"
-chmod +x "$STUB_BIN/claude" "$STUB_BIN/lean-ctx"
+chmod +x "$STUB_BIN/claude"
 export STUB_ARGS_DIR="$ARGS_DIR"
 export PATH="$STUB_BIN:$PATH"
 export ORCH_PROJECT_ROOT="$TMP_MAIN"

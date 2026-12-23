@@ -18,11 +18,9 @@ struct WorkerActions: Equatable {
     /// "Merge locally anyway": the user's explicit choice after a failed lookup. It opens the preview sheet with a warning.
     var mergeAnywayEnabled = false
     var teardownEnabled = true
-    /// The G3 Override button (D-09): hidden, off with a reason, or on.
-    var overrideDisplay = UATOverride.Display.hidden
     /// Mark done: only for a worker that still runs and has not recorded `done`. The D-04 guard stays closed until it does.
     var markDoneShown = false
-    /// Clear: only for an ended worker (its process is gone), as the stage screens offer it.
+    /// Clear: only for an ended worker (its process is gone), so its label frees.
     var clearShown = false
     var clearLabel = ""
     /// The first line of the pull request strip.
@@ -32,11 +30,7 @@ struct WorkerActions: Equatable {
 
     /// `row` is a worker the tree draws. Merge is on only for a finished worker (D-04), and the pull request decides
     /// what the button does. Teardown is on for every drawn worker: an unmerged one leaves through the kill question (D-06).
-    /// `uat` is the G3 verdict (D-06): it counts only for a `cad-verify-p<N>` row, and checking or blocked turns all
-    /// 3 merge routes off with the UAT reason in place of the pull request one.
-    init(row: WorkerRow, pullRequest: PullRequestStore.State = .loaded(nil), uat: UATGate.Verdict = .notGated,
-         override: UATOverride.Display = .hidden, ended: Bool = false) {
-        overrideDisplay = override
+    init(row: WorkerRow, pullRequest: PullRequestStore.State = .loaded(nil), ended: Bool = false) {
         clearShown = ended
         clearLabel = row.agentId
         let finished = MergeModel.isFinished(row)
@@ -68,14 +62,6 @@ struct WorkerActions: Equatable {
                 mergeHelp = finished ? "Show the merge preview" : notFinished
             }
         }
-        guard UATGate.phase(ofLabel: row.agentId) != nil else { return }
-        switch uat {
-        case .checking: mergeHelp = "Merge is off: checking UAT"
-        case .blocked(let reason): mergeHelp = "Merge is off: \(reason)"
-        case .notGated, .confirmSkipped, .allowed: return
-        }
-        mergeEnabled = false
-        mergeAnywayEnabled = false
     }
 }
 
@@ -105,45 +91,7 @@ struct WorkerActionsView: View {
     var requestText: String?
     var onMergeAnyway: () -> Void = {}
     var onRefresh: () -> Void = {}
-    /// The G3 override flow of this worker. The reason lives in view state only and clears once a send starts.
-    var overrideState = UATOverrideStore.State.idle
-    var onOverride: (String) -> Void = { _ in }
-    var onOverrideCancel: () -> Void = {}
     @State private var filesOpen = false
-    @State private var overriding = false
-    @State private var overrideReason = ""
-
-    private var overrideLine: String? {
-        switch overrideState {
-        case .sending: return "Sending the capture request"
-        case .waiting: return "Sent. Waiting for the worker to commit the capture and mark done again"
-        case .refused(let why): return why
-        case .idle, .granted: return nil
-        }
-    }
-
-    @ViewBuilder private var overrideControls: some View {
-        let busy = overrideState == .sending || overrideState == .waiting
-        switch actions.overrideDisplay {
-        case .hidden:
-            EmptyView()
-        case .off(let why):
-            Button {} label: { KitLabel("Override", icon: .warning) }
-                .buttonStyle(.kit).disabled(true).help(why).accessibilityLabel("Override")
-        case .on where busy:
-            if overrideState == .waiting {
-                Button(action: onOverrideCancel) { Text("Cancel") }.buttonStyle(.kit)
-            }
-        case .on where overriding:
-            TextField("Reason for the override", text: $overrideReason).textFieldStyle(.roundedBorder).frame(minWidth: Metric.nodeMinWidth * 2)
-            Button { onOverride(overrideReason) } label: { Text("Send") }
-                .buttonStyle(.kit).disabled(!UATResult.canSend(overrideReason))
-            Button { overriding = false; overrideReason = ""; onOverrideCancel() } label: { Text("Cancel") }.buttonStyle(.kit)
-        case .on:
-            Button { overriding = true } label: { KitLabel("Override", icon: .warning) }
-                .buttonStyle(.kit).help("Merge anyway: ask the worker to capture a reason").accessibilityLabel("Override")
-        }
-    }
 
     /// One bar: the buttons, then the pull request text (D-18). The text gives way first, then the labels go icon-only.
     var body: some View {
@@ -151,7 +99,6 @@ struct WorkerActionsView: View {
             row
             row.labelStyle(.iconOnly)
         }
-        .onChange(of: overrideState) { if overrideState == .waiting { overrideReason = ""; overriding = false } }
         .padding(.horizontal, Space.md).frame(height: Metric.dispatchBar)
         .background(Ink.header)
         .overlay(alignment: .bottom) { Ink.border.frame(height: Metric.hairline) }
@@ -168,7 +115,6 @@ struct WorkerActionsView: View {
                     .help("The pull request state is unknown. Open the merge preview with a warning.")
                     .accessibilityLabel("Merge locally anyway")
             }
-            overrideControls
             Button(action: onTeardown) { KitLabel("Teardown", icon: .delete) }
                 .buttonStyle(.kit).disabled(!actions.teardownEnabled)
                 .help("Close the worker and remove its worktree").accessibilityLabel("Teardown")
@@ -184,9 +130,6 @@ struct WorkerActionsView: View {
             }
             // Its ideal width is 0, so the buttons count first and this takes only what they leave.
             HStack(spacing: Space.sm) {
-                if let overrideLine {
-                    Text(verbatim: overrideLine).kitType(.meta).foregroundStyle(Ink.muted).lineLimit(1).textSelection(.enabled)
-                }
                 if let requestText {
                     Text(verbatim: requestText).kitType(.meta).foregroundStyle(Ink.muted).lineLimit(1)
                         .textSelection(.enabled)

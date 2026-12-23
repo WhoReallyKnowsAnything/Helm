@@ -77,6 +77,13 @@ expect_none "pytestx is not a runner" "pytestx" $'FAIL: name\n[exit:1]'
 # --- a zero count is not a failure ---
 expect_none "0 failed with no other signature does not match" "swift test" $'10 passed, 0 failed\n[exit:1]'
 
+# --- rtk summary (`rtk pipe --filter vitest`, rtk 1.3.0) ---
+expect_match "rtk vitest: FAIL (1) matches" "rtk vitest run" \
+    $'PASS (0) FAIL (1)\n\nTime: 200ms\n[exit:1]' "exit 1: PASS (0) FAIL (1)"
+expect_match "rtk jest: FAIL (12) matches" "rtk jest" \
+    $'PASS (3) FAIL (12)\n[exit:1]' "exit 1: PASS (3) FAIL (12)"
+expect_none "rtk FAIL (0) does not match" "rtk vitest run" $'PASS (4) FAIL (0)\n\nTime: 200ms\n[exit:1]'
+
 # --- long failure line: one line, cut to 200 ---
 LONG=$(printf 'x%.0s' $(seq 1 300))
 OUT=$(test_failure_match "bash test/t.sh" "FAIL: $LONG"$'\n[exit:1]')

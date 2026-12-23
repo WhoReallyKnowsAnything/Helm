@@ -73,7 +73,7 @@ json_field() {
 # only, so a non-worker's commit message or grep that says "gate-holds" is
 # untouched.
 # Best-effort and knowingly dodgeable ($IFS, variable indirection); it does not
-# cover file tools such as ctx_patch. Do not add parsing to chase those.
+# cover file tools such as Write or Edit. Do not add parsing to chase those.
 if [[ -n "$GATE_LIB_OK" && "$CMD" == *"$GATE_HOLD_DIRNAME"* ]] \
     && find_live_worker "$(json_field cwd)" include-done; then
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"This command names the approval decision directory (%s). Workers may not read or write approval decisions."}}' "$GATE_HOLD_DIRNAME"

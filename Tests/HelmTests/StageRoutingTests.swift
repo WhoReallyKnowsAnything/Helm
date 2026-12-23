@@ -6,23 +6,6 @@ final class StageRoutingTests: XCTestCase {
         StageRouting(defaults: UserDefaults(suiteName: "StageRoutingTests.\(UUID().uuidString)")!)
     }
 
-    func testDefaultsPerStage() {
-        let r = routing()
-        XCTAssertEqual(r.entry(for: .context), .init(model: "opus", effort: "high"))
-        XCTAssertEqual(r.entry(for: .milestone), .init(model: "opus", effort: "high"))
-        for stage in [WorkflowGates.Stage.plan, .execute, .verify] {
-            XCTAssertEqual(r.entry(for: stage), .init(model: nil, effort: nil))
-        }
-    }
-
-    func testStoredChangeIsReadBack() {
-        let r = routing()
-        r.set(.init(model: "sonnet", effort: "low"), for: .execute)
-        XCTAssertEqual(r.entry(for: .execute), .init(model: "sonnet", effort: "low"))
-        r.set(.init(model: nil, effort: nil), for: .context)
-        XCTAssertEqual(r.entry(for: .context), .init(model: nil, effort: nil))
-    }
-
     func testOpusWithXhighOrMaxIsRefused() {
         XCTAssertNotNil(StageRouting.Entry(model: "opus", effort: "xhigh").refusal)
         XCTAssertNotNil(StageRouting.Entry(model: "opus", effort: "max").refusal)
@@ -30,16 +13,27 @@ final class StageRoutingTests: XCTestCase {
         XCTAssertNil(StageRouting.Entry(model: "sonnet", effort: "max").refusal)
     }
 
+    /// The stored keys of earlier versions must still be read.
+    func testKeysAreUnchanged() {
+        XCTAssertEqual(StageRouting.modelKey(StageRouting.agile), "stageRouting.agile.model")
+        XCTAssertEqual(StageRouting.effortKey(StageRouting.utility), "stageRouting.utility.effort")
+    }
+
     func testUtilityDefaultIsSonnetWithNoEffort() {
         XCTAssertEqual(routing().utilityEntry(), .init(model: "sonnet", effort: nil))
     }
 
-    func testUtilityChangeIsReadBackAndLeavesStagesAlone() {
+    func testUtilityChangeIsReadBackAndLeavesAgileAlone() {
         let r = routing()
         r.setUtility(.init(model: "haiku", effort: "low"))
         XCTAssertEqual(r.utilityEntry(), .init(model: "haiku", effort: "low"))
-        XCTAssertEqual(r.entry(for: .context), .init(model: "opus", effort: "high"))
-        XCTAssertEqual(r.entry(for: .execute), .init(model: nil, effort: nil))
+        XCTAssertEqual(r.agileEntry(), StageRouting.agileFallback)
+    }
+
+    func testStoredNoneNamesNothing() {
+        let r = routing()
+        r.setUtility(.init(model: nil, effort: nil))
+        XCTAssertEqual(r.utilityEntry(), .init(model: nil, effort: nil))
     }
 
     func testUtilityOpusMaxIsRefused() {
@@ -57,22 +51,11 @@ final class StageRoutingTests: XCTestCase {
         r.setAgile(.init(model: "sonnet", effort: "low"))
         XCTAssertEqual(r.agileEntry(), .init(model: "sonnet", effort: "low"))
         XCTAssertEqual(r.utilityEntry(), StageRouting.utilityFallback)
-        XCTAssertEqual(r.entry(for: .context), StageRouting.fallback(.context))
-        XCTAssertEqual(r.entry(for: .execute), StageRouting.fallback(.execute))
-
-        let other = routing()
-        other.setUtility(.init(model: "haiku", effort: "low"))
-        other.set(.init(model: "sonnet", effort: "low"), for: .plan)
-        XCTAssertEqual(other.agileEntry(), .init(model: nil, effort: nil))
     }
 
     func testAgileOpusMaxIsRefused() {
         let r = routing()
         r.setAgile(.init(model: "opus", effort: "max"))
         XCTAssertNotNil(r.agileEntry().refusal)
-    }
-
-    func testFreshSuiteReturnsDefaults() {
-        XCTAssertEqual(routing().entry(for: .context), StageRouting.fallback(.context))
     }
 }

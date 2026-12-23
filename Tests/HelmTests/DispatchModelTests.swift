@@ -167,8 +167,8 @@ struct DispatchModelTests {
     @Test func aBuiltLineIsDeliveredOnceAndSentTurnsTrue() async {
         let lines = Lines()
         let model = model(lines)
-        await model.sendLine("Cadence stage: skill=/cadence:cad-execute phase=1 model=none effort=none")
-        #expect(lines.all == ["Cadence stage: skill=/cadence:cad-execute phase=1 model=none effort=none"])
+        await model.sendLine("Cadence stage: skill=/cadence:cad-next model=none effort=none")
+        #expect(lines.all == ["Cadence stage: skill=/cadence:cad-next model=none effort=none"])
         #expect(model.sent)
     }
 

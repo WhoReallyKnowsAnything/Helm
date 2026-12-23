@@ -7,14 +7,14 @@ struct RunRecordResult: Equatable {
 }
 
 enum RunRecordLoader {
-    typealias Load = @Sendable (_ project: String, _ phase: String?) -> RunRecordResult
+    typealias Load = @Sendable (_ project: String) -> RunRecordResult
 
-    /// Runs `trace render` for the scope.
-    static let live: Load = { project, phase in
+    /// Runs `trace render` on the whole record.
+    static let live: Load = { project in
         switch CadenceLocator.locate() {
         case .failure(let failure): return RunRecordResult(reasons: [failure.reason])
         case .success(let scripts):
-            switch RunRecordRender.run(scripts, project: project, phase: phase) {
+            switch RunRecordRender.run(scripts, project: project) {
             case .success(let render): return RunRecordResult(render: render)
             case .failure(let failure): return RunRecordResult(reasons: [failure.reason])
             }
@@ -22,13 +22,11 @@ enum RunRecordLoader {
     }
 }
 
-/// Loads the run record on open, on a scope change and on `refresh`, and at no other time (D-07): no watcher, no
+/// Loads the run record on open and on `refresh`, and at no other time (D-07): no watcher, no
 /// timer, no file read or write. A newer load drops the result of an older one.
 @MainActor
 final class RunRecordStore: ObservableObject {
     @Published private(set) var result: RunRecordResult?
-    /// The picked phase text, nil for the whole record.
-    @Published private(set) var phase: String?
 
     private let load: RunRecordLoader.Load
     private var project: String?
@@ -36,18 +34,11 @@ final class RunRecordStore: ObservableObject {
 
     init(load: @escaping RunRecordLoader.Load = RunRecordLoader.live) { self.load = load }
 
-    /// Opens the screen for a project on the whole record. The returned task is for tests.
+    /// Opens the screen for a project. The returned task is for tests.
     @discardableResult
     func open(project: String?) -> Task<Void, Never>? {
         self.project = project
-        phase = nil
         result = nil
-        return reload()
-    }
-
-    @discardableResult
-    func select(phase: String?) -> Task<Void, Never>? {
-        self.phase = phase
         return reload()
     }
 
@@ -58,9 +49,9 @@ final class RunRecordStore: ObservableObject {
         generation += 1
         let current = generation
         guard let project else { return nil }
-        let (phase, load) = (phase, load)
+        let load = load
         return Task { [weak self] in
-            let loaded = await Task.detached { load(project, phase) }.value
+            let loaded = await Task.detached { load(project) }.value
             self?.finish(loaded, generation: current)
         }
     }

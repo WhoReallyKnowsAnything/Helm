@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "kind": "helm",
+  "createdAt": "2026-12-22T12:40:18Z",
+  "expectedFix": "Removing the lean-ctx wording from the literal-path advice in the worker prompt is not expected to change the bench score or cost: bench tasks do not depend on that wording, so Sonnet stays at or above the tree before the change. The bench for this record runs later, together with the next prompt change.",
+  "promptHash": "e0ab0fd8dffddb0f571647e61133a65dbb0f258f6f5d0908b7a381af140ebac8",
+  "parts": [
+    {
+      "name": "orchestrator-prompt",
+      "files": [
+        "orchestration/prompts/task-drafting-mode.md"
+      ],
+      "sha256": "ead0672b43cd9579cfd9f3db89cbe461f8d40af8c81d6fcae9f6513d3583992f"
+    },
+    {
+      "name": "worker-prompt",
+      "files": [
+        "orchestration/prompts/worker-addendum-ergo.md",
+        "orchestration/prompts/worker-addendum-haiku.md",
+        "orchestration/prompts/worker-addendum-opus.md",
+        "orchestration/prompts/worker-addendum-sonnet.md",
+        "orchestration/prompts/worker-dependency-awareness.md"
+      ],
+      "sha256": "fa990929d81683cdc7fb8ce8c96c738cdfa895cafc5db5d67945ef8cc97d8d87"
+    },
+    {
+      "name": "dispatch-text",
+      "files": [
+        "orchestration/lib/dispatch-task.sh"
+      ],
+      "sha256": "86451c067c72103d487f3e8c9e49988d9a34f78c8f2d72895c8df996bca6a6d6"
+    },
+    {
+      "name": "worker-rules-text",
+      "files": [
+        "orchestration/lib/worker-rules.sh"
+      ],
+      "sha256": "e37659e7cf7caa549f6ba1fc912eaac28af96082f64d7e48c775c09091cae9e2"
+    }
+  ],
+  "outcomes": [],
+  "regressions": []
+}

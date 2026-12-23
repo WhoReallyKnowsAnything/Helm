@@ -407,15 +407,15 @@ fi
 echo change > "$W_WT/f.txt"
 git -C "$W_WT" add f.txt
 git -C "$W_WT" commit -qm "feat(9-9): the real subject"
-run_hook "$(SID=$SID_OK mk_payload PostToolUse "$W_WT" '{"tool_name":"mcp__lean-ctx__ctx_shell","tool_input":{"command":"git commit -m x"},"tool_response":[{"type":"text","text":"ok"}]}')"
-check_silent "PostToolUse ctx_shell git commit"
+run_hook "$(SID=$SID_OK mk_payload PostToolUse "$W_WT" '{"tool_name":"mcp__other__shell","tool_input":{"command":"git commit -m x"},"tool_response":[{"type":"text","text":"ok"}]}')"
+check_silent "PostToolUse MCP shell git commit"
 if [ "$(ev h1)" = "commit|feat(9-9): the real subject" ]; then
     pass "PostToolUse for git commit records commit with the commit subject"
 else
     fail "commit row: $(ev h1)"
 fi
 q "UPDATE sessions SET last_event='idle', last_message='keep' WHERE agent_id='h1'"
-run_hook "$(SID=$SID_OK mk_payload PostToolUse "$W_WT" '{"tool_name":"mcp__lean-ctx__ctx_shell","tool_input":{"command":"git status"}}')"
+run_hook "$(SID=$SID_OK mk_payload PostToolUse "$W_WT" '{"tool_name":"mcp__other__shell","tool_input":{"command":"git status"}}')"
 check_silent "PostToolUse git status"
 run_hook "$(SID=$SID_OK mk_payload PostToolUse "$W_WT" '{"tool_name":"Read","tool_input":{"command":"git commit"}}')"
 run_hook "$(SID=$SID_OK mk_payload PostToolUse "$W_WT" '{"tool_name":"Bash","tool_input":{"command":"git status && echo commit"}}')"
@@ -859,7 +859,7 @@ else
     fail "osascript/tmux were called: $(cat "$STUB_LOG")"
 fi
 
-# --- Phase 7 Plan 2: a failed test run in a worker's ctx_shell call is logged (D-12) ---
+# --- Phase 7 Plan 2: a worker's failed test run is logged (D-12) ---
 
 make_worker tf1
 mkdir -p "$W_WT/test"
@@ -885,10 +885,10 @@ tf_none() {
         fail "test-failure: $label (lines $before -> $(tf_lines), exit=$HOOK_EXIT out=[$HOOK_OUT])"
     fi
 }
-CTX=mcp__lean-ctx__ctx_shell
+SH=mcp__other__shell
 FAILED_OUT=$'Results: 67 passed, 4 failed\n[exit:1]'
 
-tf_run $CTX "bash test/t.sh" "$FAILED_OUT"
+tf_run $SH "bash test/t.sh" "$FAILED_OUT"
 if [ "$(tf_lines)" = 1 ] && [ "$HOOK_EXIT" -eq 0 ] && [ -z "$HOOK_OUT" ]; then
     pass "test-failure: a failed runner call adds exactly one line, hook silent"
 else
@@ -903,20 +903,67 @@ else
     fail "test-failure: line fields: $(tail -n 1 "$TF_LOG")"
 fi
 
-tf_none "a nonzero exit with Failed: 0 and no signature" $CTX "bash test/t.sh" $'Passed: 23 Failed: 0\nrc=1\n[exit:1]'
-tf_none "a nonzero exit from cmp (no signature)" $CTX "cmp a b" $'cmp: a: No such file or directory\n[exit:2]'
-tf_none "a compound command with a signature" $CTX "cd x && bash test/t.sh" "$FAILED_OUT"
-tf_none "a compound command with no signature" $CTX "cd x && bash test/t.sh" $'oops\n[exit:1]'
-tf_none "a runner with a signature and exit 0" $CTX "bash test/t.sh" $'Results: 67 passed, 4 failed\n[exit:0]'
+tf_none "a nonzero exit with Failed: 0 and no signature" $SH "bash test/t.sh" $'Passed: 23 Failed: 0\nrc=1\n[exit:1]'
+tf_none "a nonzero exit from cmp (no signature)" $SH "cmp a b" $'cmp: a: No such file or directory\n[exit:2]'
+tf_none "a compound command with a signature" $SH "cd x && bash test/t.sh" "$FAILED_OUT"
+tf_none "a compound command with no signature" $SH "cd x && bash test/t.sh" $'oops\n[exit:1]'
+tf_none "a runner with a signature and exit 0" $SH "bash test/t.sh" $'Results: 67 passed, 4 failed\n[exit:0]'
 tf_none "the same failure through the native Bash tool" Bash "bash test/t.sh" "$FAILED_OUT"
 
+# A native Bash failure fires PostToolUseFailure: the output and exit code sit in "error"
+# (payload captured live on Claude Code 2.1.355).
+nf_payload() { # command error
+    SID=$SID_OK mk_payload PostToolUseFailure "$W_WT" "$(node -e 'process.stdout.write(JSON.stringify({tool_name:"Bash",tool_input:{command:process.argv[1]},error:process.argv[2],is_interrupt:false}))' "$@")"
+}
+NF_ERR=$'Exit code 3\n\n> test\n\nTests: 1 failed, 0 passed'
+nf_case() { # label want-lines-added command error
+    local label="$1" want="$2" before
+    before=$(tf_lines)
+    run_hook "$(nf_payload "$3" "$4")"
+    if [ "$(($(tf_lines) - before))" = "$want" ] && [ "$HOOK_EXIT" -eq 0 ] && [ -z "$HOOK_OUT" ]; then
+        pass "test-failure: native $label adds $want line(s)"
+    else
+        fail "test-failure: native $label (lines $before -> $(tf_lines), exit=$HOOK_EXIT out=[$HOOK_OUT])"
+    fi
+}
+nf_case "failed npm test" 1 "npm test" "$NF_ERR"
+if [ "$(tf_field detail)" = "exit 3: Tests: 1 failed, 0 passed" ] && [ "$(tf_field tried)" = "npm test" ]; then
+    pass "test-failure: the native line holds the exit code from the error text"
+else
+    fail "test-failure: native line fields: $(tail -n 1 "$TF_LOG")"
+fi
+nf_case "failed rtk npm test" 1 "rtk npm test" "$NF_ERR"
+nf_case "failed test wrapped by a rewriting hook" 1 "/opt/x/bin/wrap -c 'npm test'" "$NF_ERR"
+nf_case "failed rtk bash test/t.sh" 1 "rtk bash test/t.sh" "$NF_ERR"
+if [ "$(tf_field path)" = test/t.sh ]; then pass "test-failure: the rtk form still finds the test path"; else fail "test-failure: rtk path: $(tf_field path)"; fi
+nf_case "failing non-test command" 0 "ls /nope" $'Exit code 1\n\n1 failed'
+nf_case "failing test with no signature" 0 "npm test" $'Exit code 1\n\noops'
+nf_case "error with no exit code" 0 "npm test" $'Command timed out\n1 failed'
+tf_none "a passing native test run" Bash "npm test" $'Tests: 0 failed\n1 failed'
+
+# The failed call ran, so its commit is recorded; an interrupted one records nothing.
+q "UPDATE sessions SET last_event='busy', last_message='' WHERE agent_id='tf1'"
+NF_BEFORE=$(tf_lines)
+run_hook "$(nf_payload "git commit -m x && npm test" "$NF_ERR" | sed 's/"is_interrupt":false/"is_interrupt":true/')"
+if [ "$(ev tf1)" = "busy|" ] && [ "$(tf_lines)" = "$NF_BEFORE" ]; then
+    pass "an interrupted failed call records no commit and no failure line"
+else
+    fail "interrupted call: $(ev tf1), lines $NF_BEFORE -> $(tf_lines)"
+fi
+run_hook "$(nf_payload "git commit -m x && npm test" "$NF_ERR")"
+if [ "$(ev tf1)" = "commit|$(git -C "$W_WT" log -1 --format=%s)" ]; then
+    pass "a commit followed by failing tests records the commit event"
+else
+    fail "failed commit-and-test call: $(ev tf1)"
+fi
+
 # a cwd that is no live worker: nothing is logged, still exit 0
-tf_none "a call from a directory with no live worker row" $CTX "bash test/t.sh" "$FAILED_OUT" "$(new_tmp)"
+tf_none "a call from a directory with no live worker row" $SH "bash test/t.sh" "$FAILED_OUT" "$(new_tmp)"
 
 # a log path that is a directory: the hook behaves exactly as with a writable log
 rm -f "$TF_LOG"
 mkdir "$TF_LOG"
-tf_run $CTX "bash test/t.sh" "$FAILED_OUT"
+tf_run $SH "bash test/t.sh" "$FAILED_OUT"
 if [ "$HOOK_EXIT" -eq 0 ] && [ -z "$HOOK_OUT" ] && [ ! -s "$HOOK_ERR" ]; then
     pass "test-failure: an unwritable log leaves the hook's exit and output unchanged"
 else
@@ -926,7 +973,7 @@ rmdir "$TF_LOG"
 
 # no node on PATH: the hook exits 0 and logs nothing
 if [ -z "$(PATH=/usr/bin:/bin command -v node)" ]; then
-    TF_P="$(tf_payload $CTX "bash test/t.sh" "$FAILED_OUT")"
+    TF_P="$(tf_payload $SH "bash test/t.sh" "$FAILED_OUT")"
     TF_NODE_OUT=$(printf '%s' "$TF_P" | PATH=/usr/bin:/bin /bin/bash "$HOOK" 2>/dev/null)
     if [ $? -eq 0 ] && [ -z "$TF_NODE_OUT" ] && [ "$(tf_lines)" = 0 ]; then
         pass "test-failure: with no node on PATH the hook exits 0 and logs nothing"

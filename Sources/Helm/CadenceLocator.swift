@@ -7,13 +7,15 @@ enum CadenceLocator {
         var node: String
         var planning: String
         var config: String
-        /// Not required by `locate`: an install with no agile.mjs must keep locating, or old-path boards would be lost.
-        var agile: String = ""
+        var agile: String
     }
 
     static let defaultPluginsFile = NSHomeDirectory() + "/.claude/plugins/installed_plugins.json"
 
-    /// The three paths, or one plain-language reason.
+    // Without CADENCE_CONVERT=off a 6.0.1+ read moves the project's settings and deletes .planning/config.json.
+    static let environment = ["PATH": OrchestratorPaths.searchPath, "HOME": NSHomeDirectory(), "CADENCE_CONVERT": "off"]
+
+    /// Node and the three scripts, or one plain-language reason.
     static func locate(
         pluginsFile: String = defaultPluginsFile, nodeSearchPath: String = OrchestratorPaths.searchPath
     ) -> Result<Scripts, Failure> {
@@ -30,10 +32,11 @@ enum CadenceLocator {
         }
         let planning = install + "/cadence-core/bin/planning.mjs"
         let config = install + "/cadence-core/bin/config.mjs"
-        for script in [planning, config] where !isFile(script) {
+        let agile = install + "/cadence-core/bin/agile.mjs"
+        for script in [planning, config, agile] where !isFile(script) {
             return .failure(Failure(reason: "Cadence script is missing: \(script)."))
         }
-        return .success(Scripts(node: node, planning: planning, config: config, agile: install + "/cadence-core/bin/agile.mjs"))
+        return .success(Scripts(node: node, planning: planning, config: config, agile: agile))
     }
 
     struct Failure: Error, Equatable {

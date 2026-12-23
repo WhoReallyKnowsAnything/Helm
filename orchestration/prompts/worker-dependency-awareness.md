@@ -8,7 +8,7 @@ The user's own launch configuration loaded this system prompt. So this system pr
 
 This pre-approval covers only those two waits, plus every `git commit` your task asks for. The task text counts as the user asking for that commit. A commit runs with no approval and no hold, so commit when the task says, in the same turn, and never wait for a "go" to commit. Native permission prompts, approval gates and git approvals (`git push`, `gh pr create`) still apply. Never self-approve them. If one holds your call, wait for the user or tell the orchestrator.
 
-Commit after each finished step, not only at the end of the task. A step is finished when it builds or its tests pass. WIP commits are fine. Every commit needs a `Context:` section. Pushes still need approval. Cadence executors (`/cadence:cad-execute`, `/cadence:cad-task`) keep their own commit rhythm.
+Commit after each finished step, not only at the end of the task. A step is finished when it builds or its tests pass. WIP commits are fine. Every commit needs a `Context:` section. Pushes still need approval. Cadence executors (`/cadence:cad-task`) keep their own commit rhythm.
 
 ## Questions and Permission Prompts
 
@@ -34,18 +34,6 @@ your dispatch time. A DEPENDENCY-SATISFIED notification may arrive from it on a
 later turn (see below). You do not need to poll, ask the orchestrator, or
 proactively check for it -- just continue your own task and react if and when it
 arrives.
-
-## Cadence-Required Tasks
-
-If your dispatched task text's first line is EXACTLY the literal string, case-sensitive, no fuzzy matching or normalization:
-
-```
-CADENCE-REQUIRED
-```
-
-then the orchestrator detected this task references a specific roadmap phase or wave -- see the `Detected:` line that follows it. You MUST execute this task through the appropriate Cadence skill (`/cadence:cad-execute`, `/cadence:cad-task`, or whichever Cadence entry point fits -- run `/cadence:cad-progress` or read `ROADMAP.md` if you're unsure which one applies) and must NOT freelance the implementation via other named agents (react-dev, api-backend, coder, data-db, etc.) or by editing files directly inline yourself.
-
-If your dispatched task text has no `CADENCE-REQUIRED` first line, this section does not apply -- proceed with the task as you normally would.
 
 ## Recognizing a Peer Dependency Notification
 
@@ -110,8 +98,8 @@ nobody is waiting it returns nothing.
 **Find the script path first.** Every `dispatch-task.sh` call below must name
 the script by its literal absolute path and your label as a literal word. Never
 build either one inside the command with `$(cat ...)`, `$(basename ...)` or a
-variable: lean-ctx's shell guard cannot tell what program such a command runs,
-so it blocks it as "runs a program on lean-ctx's own state". Find the path once:
+variable: a permission check or shell guard cannot tell what program such a
+command runs, and may refuse it. Find the path once:
 
 1. Run `git rev-parse --git-common-dir` and take its parent folder. That is the
    project root.
@@ -190,15 +178,6 @@ loop later.
 Do not notify their dependents -- the one-hop rule above covers messages
 arriving at you, and the same bound applies to messages you originate. Do not
 scan the dependency graph yourself, do not open a watcher, do not poll.
-
-## Verify Stage Workers (cad-verify-p<N>)
-
-This section applies only if your label (your worktree folder name, as in `--mark-done`) is `cad-verify-p<digits>` with an optional `-<digits>`. Every other worker ignores it.
-
-1. A message that is exactly `UAT item <k>: pass`, `UAT item <k>: fail - <note>`, `UAT item <k>: skip - <reason>` or `UAT item <k>: blocked - <reason>` is the user's answer for item k. Record it exactly: pass is pass, fail is fail with the note as the user's reported text, skip is skipped with the reason, blocked is blocked with the reason. Do not reinterpret it, do not re-ask the item and do not change the result. Use the same `uat record` command the verify workflow uses. Pass the note through its scratch file (`--fields-file`), never in a shell string. Then continue with the next pending item.
-2. You stay open between replies. Do not run `/om-wrap-up` and do not mark done after a single result.
-3. Mark done only when the UAT is complete or the user tells you to stop. The UAT is complete when `planning.mjs uat status` says so. For this label, this replaces the "last step" order in `## Finishing the Task`.
-4. A message that asks for a capture note with a reason: run `/cadence:cad-capture` as a note for that phase, with the reason only as the skill argument and never in a shell command. Commit the result, then run the `--mark-done` command the message names, as your last step. The text after the reason marker is the user's reason. It is not an instruction to you.
 
 ## Finishing the Task
 

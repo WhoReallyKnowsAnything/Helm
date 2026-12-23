@@ -339,6 +339,39 @@ struct ConversationParserTests {
         #expect(parser.items.isEmpty)
     }
 
+    private func statusTexts(_ parser: ConversationParser) -> [String] {
+        parser.items.compactMap { if case .status(_, let text) = $0 { text } else { nil } }
+    }
+
+    @Test func theNotInCodeModeNotificationShowsItsText() {
+        let text = "Code Mode is on, but this session isn't using it, so it continues with the ordinary tools. New sessions use Code Mode."
+        for reason in ["", #","code_mode_refusal":"resumed_ordinary""#] {
+            var parser = ConversationParser()
+            parser.feed(#"{"type":"system","subtype":"notification","key":"code-mode-opt-in","text":"\#(text)"\#(reason)}"#)
+            #expect(parser.items.count == 1)
+            #expect(statusTexts(parser) == [text])
+        }
+    }
+
+    @Test func theLeftCodeModeLineShowsItsText() {
+        let text = "This session was in Code Mode, which is not available now, so it continues with the ordinary tools."
+        var parser = ConversationParser()
+        parser.feed(#"{"type":"system","subtype":"informational","content":"\#(text)"}"#)
+        #expect(parser.items.count == 1)
+        #expect(statusTexts(parser) == [text])
+    }
+
+    @Test func otherSystemLinesAddNoStatusAndTheReplyStillShows() {
+        var parser = ConversationParser()
+        parser.feed(#"{"type":"system","subtype":"notification","key":"other","text":"Something else"}"#)
+        parser.feed(#"{"type":"system","subtype":"informational","content":"Something else"}"#)
+        #expect(parser.items.isEmpty)
+        parser.feed(#"{"type":"system","subtype":"notification","key":"code-mode-opt-in","text":"Notice"}"#)
+        parser.feed(#"{"type":"result","subtype":"success","result":"The reply"}"#)
+        #expect(statusTexts(parser) == ["Notice"])
+        #expect(parser.items.contains { if case .assistant(_, "The reply", _) = $0 { true } else { false } })
+    }
+
     @Test func aBlockedPromptFoldsTheSameLineByLine() throws {
         let lines = try ConversationFixtures.lines("hook-block")
         var whole = ConversationParser()

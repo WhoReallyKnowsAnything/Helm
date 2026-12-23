@@ -48,7 +48,7 @@ printf '%s\0' "\$@" >"$CLAUDELOG/.args.\$\$" && mv "$CLAUDELOG/.args.\$\$" "$CLA
 env >"$CLAUDELOG/.env.\$\$" && mv "$CLAUDELOG/.env.\$\$" "$CLAUDELOG/env.\$\$"
 sleep 300
 STUBCLAUDE
-for s in lean-ctx headroom osascript nohup pgrep; do printf '#!/bin/bash\nexit 0\n' >"$STUB/$s"; done
+for s in headroom osascript nohup pgrep; do printf '#!/bin/bash\nexit 0\n' >"$STUB/$s"; done
 chmod +x "$STUB"/*
 export PATH="$STUB:$PATH"
 

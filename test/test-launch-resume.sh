@@ -3,7 +3,7 @@
 # launch-claude.sh --gui-folder <abs folder> --env-file <file> (Phase 2, D-16):
 # the non-interactive start used by the GUI app. Runs the REAL launcher against a
 # PRIVATE tmux server (TMUX_TMPDIR in a scratch dir, exported before any tmux
-# call, never the default server) with stub claude/lean-ctx/headroom/
+# call, never the default server) with stub claude/headroom/
 # osascript/pgrep/nohup first on PATH. The launcher runs with stdin from
 # /dev/null and no controlling terminal (setsid), under a timeout.
 # HOME is a scratch directory for every launcher run, so nothing is written
@@ -49,7 +49,7 @@ printf '%s\0' "\$@" >"$CLAUDELOG/.args.\$\$" && mv "$CLAUDELOG/.args.\$\$" "$CLA
 env >"$CLAUDELOG/.env.\$\$" && mv "$CLAUDELOG/.env.\$\$" "$CLAUDELOG/env.\$\$"
 sleep 300
 STUBCLAUDE
-for s in lean-ctx headroom; do printf '#!/bin/bash\nexit 0\n' >"$STUB/$s"; done
+for s in headroom; do printf '#!/bin/bash\nexit 0\n' >"$STUB/$s"; done
 for s in osascript nohup; do # log the call; nohup never runs its command
     printf '#!/bin/bash\necho "%s $*" >>"%s"\nexit 0\n' "$s" "$CALLS" >"$STUB/$s"
 done

@@ -170,11 +170,6 @@ final class RequestStore: ObservableObject {
     /// The selected project's requests, which the cards show.
     var currentEntries: [Entry] { entries.filter { $0.project.isEmpty } }
 
-    /// Node keys of the selected project with a live pending AskUserQuestion. The board shows "question waiting" for them.
-    var pendingQuestionLabels: Set<String> {
-        Set(currentEntries.filter { $0.live && $0.request.toolName == "AskUserQuestion" }.map(\.nodeKey))
-    }
-
     /// Open requests per other project folder, for the sidebar badge.
     var pendingByProject: [String: Int] {
         entries.reduce(into: [:]) { if !$1.project.isEmpty { $0[$1.project, default: 0] += 1 } }

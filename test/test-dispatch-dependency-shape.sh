@@ -4,7 +4,7 @@
 # not fold the DEPENDENCY-SATISFIED block into the task text (the worker
 # rejects any DEPENDENCY-SATISFIED-first message that is not exactly 3 lines).
 # The block goes out as its own SendMessage after the task, and the worker's
-# strict 3-line / exact CADENCE-REQUIRED first-line contracts stay intact.
+# strict 3-line contract stays intact.
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DRAFT="$SCRIPT_DIR/../orchestration/prompts/task-drafting-mode.md"
@@ -28,7 +28,7 @@ fi
 if printf '%s' "$STEP7" | grep -qF 'DEPENDENCY-SATISFIED'; then
     fail "Step 7 still stacks a DEPENDENCY-SATISFIED block into the task text"
 else
-    pass "Step 7 task text carries only the optional CADENCE-REQUIRED marker"
+    pass "Step 7 stacks no DEPENDENCY-SATISFIED block into the task text"
 fi
 
 # Dispatch side: block is its own message, sent after the task, then marked.
@@ -55,10 +55,10 @@ if tr '\n' '|' < "$WORKER" | grep -qF 'exactly two more lines -- no more, no few
 else
     fail "worker 3-line peer rule changed or missing"
 fi
-if grep -qF "dispatched task text's first line is EXACTLY the literal string" "$WORKER"; then
-    pass "worker CADENCE-REQUIRED exact first-line check intact"
+if grep -qF 'CADENCE-REQUIRED' "$WORKER"; then
+    fail "worker still holds the removed CADENCE-REQUIRED rule"
 else
-    fail "worker CADENCE-REQUIRED first-line check changed or missing"
+    pass "worker holds no CADENCE-REQUIRED rule"
 fi
 
 echo "Results: $PASS_COUNT passed, $FAIL_COUNT failed"

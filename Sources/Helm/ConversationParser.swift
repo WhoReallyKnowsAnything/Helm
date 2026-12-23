@@ -264,12 +264,29 @@ struct ConversationParser: Equatable {
         }
     }
 
+    /// Claude Code's own text when it says the session is not in Code Mode.
+    private static func codeModeNotice(_ object: [String: Any]) -> String? {
+        switch object["subtype"] as? String {
+        case "notification" where object["key"] as? String == "code-mode-opt-in":
+            guard let text = object["text"] as? String, !text.isEmpty else { return nil }
+            return text
+        case "informational":
+            guard let text = object["content"] as? String, text.hasPrefix("This session was in Code Mode") else { return nil }
+            return text
+        default: return nil
+        }
+    }
+
     private mutating func foldSystem(_ object: [String: Any]) {
         if object["subtype"] as? String == "informational",
            let outcome = object["prompt_submit_outcome"] as? [String: Any], outcome["kind"] as? String == "blocked_by_hook",
            let reason = outcome["reason"] as? String, !reason.isEmpty {
             append(.status(id: nextId("b"), text: reason))
             turnHadText = true // the closing `result` repeats the reason with a prefix
+            return
+        }
+        if let notice = Self.codeModeNotice(object) {
+            append(.status(id: nextId("b"), text: notice)) // `turnHadText` stays: the notice comes before the turn, not as its reply
             return
         }
         guard object["subtype"] as? String == "init" else { return foldTask(object) }

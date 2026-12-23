@@ -10,7 +10,7 @@ struct WorkflowShellHoldBarTests {
         var decided: [String] = []
     }
 
-    private static let tabs = ["board", "context", "plan", "execute", "verify", "run", "milestone"]
+    private static let tabs = ["board", "run"]
     private static let size = CGSize(width: 900, height: 600)
 
     private static func hold(_ id: String, _ label: String) -> GateHold {
@@ -27,7 +27,7 @@ struct WorkflowShellHoldBarTests {
     }
 
     private static func png(tab: String, editor: Bool, withBar: Bool) throws -> Data {
-        let frame = WorkflowShellFrame(phases: [KitPhaseOption(id: "1", name: "One")], phase: "1", tab: tab,
+        let frame = WorkflowShellFrame(tab: tab,
                                        editor: editor ? AnyView(Color.clear) : nil, holdBar: withBar ? bar() : nil) {
             Color.clear.frame(height: 300)
         }
@@ -44,8 +44,8 @@ struct WorkflowShellHoldBarTests {
     }
 
     @Test func theBarIsDrawnOverTheEditor() throws {
-        let without = try Self.png(tab: "execute", editor: true, withBar: false)
-        let with = try Self.png(tab: "execute", editor: true, withBar: true)
+        let without = try Self.png(tab: "board", editor: true, withBar: false)
+        let with = try Self.png(tab: "board", editor: true, withBar: true)
         #expect(with != without, "the hold bar is not drawn over the editor")
     }
 

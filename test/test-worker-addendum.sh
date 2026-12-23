@@ -38,7 +38,7 @@ printf 'project rule\n' > "$T/proj/CLAUDE.md"; git -C "$T/proj" init -q
 export ERGO_DIR="$T/ergo"; mkdir -p "$ERGO_DIR"
 printf '{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:4000","ANTHROPIC_MODEL":"fake.ergo-model"}}\n' > "$ERGO_DIR/claude-settings.json"
 printf '#!/bin/bash\n[ "$1" = update ] && exit 0\nprintf "%%s\\0" "$@" > "%s/args"\n' "$T" > "$T/bin/claude"
-printf '#!/bin/bash\nexit 0\n' > "$T/bin/lean-ctx"; chmod +x "$T/bin/claude" "$T/bin/lean-ctx"
+chmod +x "$T/bin/claude"
 mkdir -p "$T/b" && cp -R "$ROOT/orchestration" "$T/b/orchestration"
 sed -n '/^_sq_quote() {/,/^}/p;/^_build_launch_cmd() {/,/^}/p' "$ROOT/orchestration/lib/dispatch-task.sh" > "$T/b/orchestration/lib/fn.sh"
 # shellcheck source=/dev/null

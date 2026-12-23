@@ -13,21 +13,11 @@ struct QuestionBinding {
     var highlight: (_ key: String) -> Int? = { _ in nil }
     var onKey: (_ key: String, _ press: RequestStore.KeyPress) -> Bool = { _, _ in false }
 
-    /// Typed text as the answer of one question. Nil by default: only a screen that asks for it (execute) draws the text field.
-    var onType: ((_ key: String, _ question: String, _ text: String) -> Void)?
-
     /// Decline needs a second click ("Confirm Decline"). Nil by default: a card with no store declines at once.
     var onDecline: ((_ key: String) -> Void)?
     var declineArmed: (_ key: String) -> Bool = { _ in false }
 
     static let none = QuestionBinding()
-
-    /// This binding with the typed-answer handler set from `store`.
-    @MainActor func withTypedAnswers(_ store: RequestStore) -> QuestionBinding {
-        var copy = self
-        copy.onType = { store.typeAnswer($0, question: $1, text: $2) }
-        return copy
-    }
 
     @MainActor init(_ store: RequestStore) {
         questions = store.questions(for:)
@@ -85,19 +75,13 @@ struct CardKeys: ViewModifier {
         return text.string.isEmpty
     }
 
-    /// A text field inside the card is being edited: its keys stay in the field (digits, arrows and Return pick nothing).
-    @MainActor static func fieldIsEditing(in window: NSWindow? = NSApp.keyWindow) -> Bool {
-        (window?.firstResponder as? NSTextView)?.isEditable == true
-    }
-
     func body(content: Content) -> some View {
         content
             .focusable()
             .focusEffectDisabled()
             .focused($focused)
             .onKeyPress(phases: .down) { press in
-                if press.key != .escape, Self.fieldIsEditing() { return .ignored }
-                return Self.route(.init(press), isEscape: press.key == .escape, key: key, binding: binding, onEscape: onEscape)
+                Self.route(.init(press), isEscape: press.key == .escape, key: key, binding: binding, onEscape: onEscape)
                     ? .handled : .ignored
             }
             .onAppear { if Self.mayClaimFocus() { focused = true } }
@@ -157,7 +141,6 @@ struct QuestionCard: View {
                                              highlighted: high == row(question, option, in: questions))
                             }
                             if questions.count > 1 { skipButton(question, selected: chosen[question.text] == [RequestStore.skipText]) }
-                            if binding.onType != nil { typedField(question) }
                         }
                     }
                 }
@@ -184,23 +167,6 @@ struct QuestionCard: View {
             }
         }
         .modifier(CardKeys(key: entry.key, binding: binding, onEscape: onEscape))
-    }
-
-    @State private var typed: [String: String] = [:]
-
-    /// What the "Use this answer" button does. A test calls it without a click.
-    func useTyped(_ question: String, _ text: String) { binding.onType?(entry.key, question, text) }
-
-    private func typedField(_ question: QuestionInput.Question) -> some View {
-        HStack(spacing: Space.sm) {
-            TextField("", text: Binding(get: { typed[question.text] ?? "" }, set: { typed[question.text] = $0 }),
-                      prompt: Text("or type your own answer"))
-                .disabled(!state.enabled)
-            Button { useTyped(question.text, typed[question.text] ?? "") } label: { Text("Use This Answer") }
-                .buttonStyle(.kit)
-                .disabled(!state.enabled || (typed[question.text] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityLabel("Use typed answer for \(question.display)")
-        }
     }
 
     private func skipButton(_ question: QuestionInput.Question, selected: Bool) -> some View {

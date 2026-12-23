@@ -14,11 +14,11 @@ struct ContextRestartTests {
         FileManager.default.createFile(atPath: inbox, contents: nil)
 
         let store = RequestStore()
-        store.setSessions([.init(nodeKey: "cad-context-p3", outPath: out, inboxPath: inbox, live: true)])
+        store.setSessions([.init(nodeKey: "cad-agile", outPath: out, inboxPath: inbox, live: true)])
         for _ in 0..<100 where store.entries.isEmpty { try await Task.sleep(nanoseconds: 50_000_000) }
 
         #expect(store.entries.count == 1)
-        #expect(store.pendingQuestionLabels == ["cad-context-p3"])
+        #expect(store.entries.map(\.nodeKey) == ["cad-agile"])
         try await Task.sleep(nanoseconds: 1_500_000_000)
         #expect(store.entries.count == 1)
         let sent = try String(contentsOfFile: inbox, encoding: .utf8)

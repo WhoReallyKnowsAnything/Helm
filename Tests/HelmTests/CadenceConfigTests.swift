@@ -5,15 +5,47 @@ import Testing
 @Suite struct CadenceConfigTests {
     private var values: String {
         let roles = CadenceConfig.agents.map { #""roles.\#($0).model":"sonnet","roles.\#($0).effort":"high""# }.joined(separator: ",")
-        return #"{"ok":true,"values":{"workflow.skip_discuss":false,"workflow.plan_check":true,\#(roles)},"warnings":["retired key"]}"#
+        return #"{"ok":true,"values":{\#(roles)},"warnings":["retired key"]}"#
     }
 
     @Test func valuesParseAndWarningsAreIgnored() throws {
         let config = try CadenceConfig.parse(values).get()
-        #expect(config.skipDiscuss == false)
-        #expect(config.planCheck == true)
         #expect(config.roles.count == 5)
         #expect(config.roles["cad-executor"] == .init(model: "sonnet", effort: "high"))
+    }
+
+    @Test func aSixAnswerWithNullModelsParses() throws {
+        let roles = CadenceConfig.agents.map {
+            let model = $0 == "cad-planner" ? #""opus""# : "null"
+            return #""roles.\#($0).model":\#(model),"roles.\#($0).effort":"high""#
+        }.joined(separator: ",")
+        let config = try CadenceConfig.parse(
+            #"{"ok":true,"values":{\#(roles)},"source":"global+repo","section":"/path"}"#).get()
+        #expect(CadenceConfig.agents == ["cad-planner", "cad-plan-checker", "cad-executor", "cad-verifier", "cad-reviewer"])
+        #expect(config.roles["cad-planner"] == .init(model: "opus", effort: "high"))
+        #expect(config.roles["cad-executor"] == .init(model: nil, effort: "high"))
+    }
+
+    @Test func aNullEffortParses() throws {
+        let nulls = values.replacingOccurrences(of: #""high""#, with: "null")
+        let config = try CadenceConfig.parse(nulls).get()
+        #expect(config.roles["cad-executor"] == .init(model: "sonnet", effort: nil))
+    }
+
+    @Test func oldKeysInTheAnswerAreIgnored() throws {
+        let old = values.replacingOccurrences(
+            of: #""values":{"#,
+            with: #""values":{"workflow.plan_check":true,"roles.cad-assumptions-analyzer.model":"sonnet","#)
+        #expect(try CadenceConfig.parse(old).get() == CadenceConfig.parse(values).get())
+    }
+
+    @Test func aMissingModelOrEffortKeyFails() {
+        let noModel = values.replacingOccurrences(of: #""roles.cad-reviewer.model":"sonnet","#, with: "")
+        let noEffort = values.replacingOccurrences(of: #","roles.cad-planner.effort":"high""#, with: "")
+        for text in [noModel, noEffort] {
+            #expect(text != values)
+            guard case .failure = CadenceConfig.parse(text) else { Issue.record("expected failure for \(text)"); return }
+        }
     }
 
     @Test func okFalseSurfacesReasonAndHint() {
@@ -24,14 +56,7 @@ import Testing
     }
 
     @Test func missingValueAndGarbageGiveReasons() {
-        guard case .failure = CadenceConfig.parse(#"{"ok":true,"values":{"workflow.skip_discuss":false}}"#) else { Issue.record("expected failure"); return }
+        guard case .failure = CadenceConfig.parse(#"{"ok":true,"values":{}}"#) else { Issue.record("expected failure"); return }
         guard case .failure = CadenceConfig.parse("boom") else { Issue.record("expected failure"); return }
-    }
-
-    @Test func auditCounts() throws {
-        #expect(try CadenceConfig.parseAudit(#"{"ok":true,"counts":{"total":12,"broken":12},"requirements":[]}"#).get() == 12)
-        #expect(try CadenceConfig.parseAudit(#"{"ok":true,"counts":{"total":2,"broken":0}}"#).get() == 0)
-        guard case .failure = CadenceConfig.parseAudit(#"{"ok":false,"reason":"no-planning-dir"}"#) else { Issue.record("expected failure"); return }
-        guard case .failure = CadenceConfig.parseAudit("") else { Issue.record("expected failure"); return }
     }
 }

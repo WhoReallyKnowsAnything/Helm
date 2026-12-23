@@ -45,7 +45,7 @@ if [[ "\${1-}" == update ]]; then exit 0; fi
 printf '%s\0' "\$@" >"$CLAUDELOG/.args.\$\$" && mv "$CLAUDELOG/.args.\$\$" "$CLAUDELOG/args.\$\$"
 sleep 300
 STUBCLAUDE
-for s in lean-ctx headroom osascript nohup pgrep; do printf '#!/bin/bash\nexit 0\n' >"$STUB/$s"; done
+for s in headroom osascript nohup pgrep; do printf '#!/bin/bash\nexit 0\n' >"$STUB/$s"; done
 chmod +x "$STUB"/*
 export PATH="$STUB:$PATH"
 

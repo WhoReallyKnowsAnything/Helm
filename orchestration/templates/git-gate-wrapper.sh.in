@@ -1,7 +1,7 @@
 #!/bin/bash
 # Template: install.sh replaces @ORCH_DIR@ with the absolute orchestration folder.
-# Body of the ctx_shell git-approval-gate hook, moved out of settings.json so the
-# registered command holds no exec/$() for lean-ctx's shell check to refuse.
+# Body of the git-approval-gate hook, kept out of settings.json so the
+# registered command is a plain script call with no exec or $().
 G="@ORCH_DIR@/hooks/git-approval-gate.sh"
 [ -x "$G" ] && exec "$G"
 C=$(node -e "(async()=>{let d=[];for await(let c of process.stdin)d.push(c);try{process.stdout.write(String(JSON.parse(Buffer.concat(d)).cwd||[]))}catch{}})()" 2>/dev/null)

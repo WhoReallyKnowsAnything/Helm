@@ -24,9 +24,6 @@ struct AppSettingsView: View {
                 Stepper(value: shownSize, in: ConversationFont.sizes, step: 1) { Text("Size \(Int(shownSize.wrappedValue)) pt") }
             }
             Section("Stage sessions") {
-                ForEach(StageRouting.stages, id: \.rawValue) {
-                    StageRow(name: $0.rawValue, fallback: StageRouting.fallback($0))
-                }
                 StageRow(name: StageRouting.utility, fallback: StageRouting.utilityFallback)
                 StageRow(name: StageRouting.agile, fallback: StageRouting.agileFallback)
             }

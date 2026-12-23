@@ -86,10 +86,10 @@ fi
 # orchestration/lib/session-state.sh:130-132 for the incident that found it.
 #
 # last_event/last_message/claude_session_id/model/effort carry the worker relay
-# (hooks write the first three, dispatch the last two). Two inits can race on
+# (hooks write the first three, dispatch the last two and code_mode). Two inits can race on
 # the same db (dispatch + resume): the loser's ALTER fails "duplicate column",
 # so a failed ALTER only counts as an error if the column is still missing.
-for COLUMN in task_title last_event last_message claude_session_id model effort inbox_path out_path; do
+for COLUMN in task_title last_event last_message claude_session_id model effort inbox_path out_path code_mode; do
   if ! sqlite3 "$DB_PATH" "PRAGMA table_info(sessions);" | cut -d'|' -f2 | grep -qx "$COLUMN"; then
     if ! sqlite3 "$DB_PATH" "ALTER TABLE sessions ADD COLUMN $COLUMN TEXT;" &&
        ! sqlite3 "$DB_PATH" "PRAGMA table_info(sessions);" | cut -d'|' -f2 | grep -qx "$COLUMN"; then

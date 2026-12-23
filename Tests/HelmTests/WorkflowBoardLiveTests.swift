@@ -1,10 +1,9 @@
 import AppKit
-import CryptoKit
 import SwiftUI
 import Testing
 @testable import Helm
 
-/// The board over a real WorkflowStore and a real GateHold (D-02, D-11, D-13): overlays and hold marks come from the stores.
+/// The board over a real WorkflowStore (D-02, D-11, D-13): the worker state comes from the store.
 @MainActor
 struct WorkflowBoardLiveTests {
     private let clock = Date()
@@ -24,18 +23,11 @@ struct WorkflowBoardLiveTests {
         return WorkflowStore(
             source: source, liveness: { _ in nil },
             routing: StageRouting(defaults: UserDefaults(suiteName: UUID().uuidString)!),
-            labels: { _ in .success(live) }, planFiles: { _, _, _ in true }, now: { clock })
+            labels: { _ in .success(live) }, now: { clock })
     }
 
     private func wait(_ done: () -> Bool) async {
         for _ in 0..<300 where !done() { try? await Task.sleep(for: .milliseconds(10)) }
-    }
-
-    private func hold(label: String) throws -> GateHold {
-        let op = Data("git commit -m live\n".utf8)
-        let hash = SHA256.hash(data: op).map { String(format: "%02x", $0) }.joined()
-        let pending = Data("\(label)\n\(hash)\n4242\n1\nx\n1700000000\n".utf8) + op
-        return try #require(GateHold.parse(id: "hold-live", pending: pending, decision: nil, isHookLive: { _, _ in true }))
     }
 
     private func snap<V: View>(_ view: V, dark: Bool) throws -> NSBitmapImageRep {
@@ -53,31 +45,19 @@ struct WorkflowBoardLiveTests {
         try #require(rep.representation(using: .png, properties: [:]))
     }
 
-    @Test func realStoreOverlaysAndALiveHoldDrawOnTheBoard() async throws {
+    @Test func aRealStoreAndALiveWorkerDrawOnTheBoard() async throws {
         let shown = WorkflowBoardFixture.board
-        let running = WorkflowDispatch.label(stage: .execute, phase: "3")
-        let store = store(source: { _ in .success(shown) }, live: [running])
+        let store = store(source: { _ in .success(shown) }, live: ["cad-agile"])
         store.point(at: "/p", base: "base")
         await wait { store.panel != nil }
-        store.setRows([row(WorkflowDispatch.label(stage: .verify, phase: "2"), "running"),
-                       row(running, "running"),
-                       row(WorkflowDispatch.label(stage: .plan, phase: "5"), "done")])
-        store.recomputeOverlays()
-        await wait { store.overlays["5"]?.planReady == true }
-
-        #expect(store.overlays["2"]?.state == .dead)
-        #expect(store.overlays["3"]?.state == .running)
-        #expect(store.overlays["5"]?.text == "Plan ready for review")
-
-        let live = try hold(label: running)
-        #expect(live.state == .live)
-        #expect(!WorkflowBoardRows.holds([live], phase: "3").isEmpty)
-        #expect(WorkflowBoardRows.holds([live], phase: "2").isEmpty)
+        store.setRows([row("cad-agile", "running")])
+        await wait { store.agileState == .running }
+        #expect(store.agileState == .running)
 
         try FileManager.default.createDirectory(at: RenderSupport.out, withIntermediateDirectories: true)
         for dark in [false, true] {
             let view = WorkflowBoardView(board: store.board, failure: store.failure, panel: store.panel,
-                                         overlays: store.overlays, phase: "3", holds: [live])
+                                         agileState: store.agileState)
             let rep = try snap(view, dark: dark)
             let url = RenderSupport.out.appendingPathComponent("phase2-live-board-\(dark ? "dark" : "light").png")
             try png(rep).write(to: url)
@@ -99,14 +79,11 @@ struct WorkflowBoardLiveTests {
         }
     }
 
-    // D-10: progress comes from the board's own status, so the board sources run no Cadence call and read no disk.
-    @Test func structuralBoardSourcesRunNoProcessAndReadNoDisk() throws {
-        let words = ["ProcessRunner", "CadenceStatus.run", "FileManager", "contentsOfFile"]
-        var matches = 0
-        for name in ["WorkflowBoardRows", "WorkflowBoardView"] {
-            let text = try String(contentsOfFile: "Sources/Helm/\(name).swift", encoding: .utf8)
-            matches += words.filter { text.contains($0) }.count
+    // D-10: progress comes from the store, so the board source runs no Cadence call and reads no disk.
+    @Test func structuralBoardSourceRunsNoProcessAndReadsNoDisk() throws {
+        let text = try String(contentsOfFile: "Sources/Helm/WorkflowBoardView.swift", encoding: .utf8)
+        for word in ["ProcessRunner", "CadenceAgile.run", "FileManager", "contentsOfFile"] {
+            #expect(!text.contains(word), "the board view contains \(word)")
         }
-        #expect(matches == 0)
     }
 }

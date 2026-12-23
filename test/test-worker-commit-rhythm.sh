@@ -22,7 +22,7 @@ check 'A step is finished when it builds or its tests pass.' "step-finished defi
 check 'WIP commits are fine.' "WIP commits allowed"
 check 'Every commit needs a `Context:` section.' "Context section rule kept"
 check 'Pushes still need approval.' "push approval rule kept"
-check 'Cadence executors (`/cadence:cad-execute`, `/cadence:cad-task`) keep their own commit rhythm.' "Cadence commit rhythm carved out"
+check 'Cadence executors (`/cadence:cad-task`) keep their own commit rhythm.' "Cadence commit rhythm carved out"
 
 echo "Results: $PASS_COUNT passed, $FAIL_COUNT failed"
 [ "$FAIL_COUNT" -eq 0 ]

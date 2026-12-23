@@ -255,13 +255,8 @@ The Root session alert and the "Initialize a git repository?" confirmation dialo
 
 ### Stage tab bar
 
-Anatomy: a row of text tabs (label role) at the left, a gap, then a second group set apart at the right end (Run record, Milestone). One tab is selected. Size: bar height 36 (`Metric.headerBar`), tab height 24, horizontal padding 8, radius 3, hairline at the bottom. Fill: none at default, border colour on hover, borderStrong when pressed, selectedRow when selected with a 2 pt accent.fill underline and semibold text. Text: textSecondary, text when selected. Border: none.
+Anatomy: a row of text tabs (label role) at the left, a gap, then a second group set apart at the right end (Run Record). One tab is selected. Size: bar height 36 (`Metric.headerBar`), tab height 24, horizontal padding 8, radius 3, hairline at the bottom. Fill: none at default, border colour on hover, borderStrong when pressed, selectedRow when selected with a 2 pt accent.fill underline and semibold text. Text: textSecondary, text when selected. Border: none.
 States: default, hover, pressed, selected, disabled (40% opacity), focus.
-
-### Phase picker
-
-Anatomy: one standard button (`KitButtonStyle`, label as written) showing "phase <n>  <name>  ▾" that opens a menu listing the phases. Size, fill, border: as the standard button.
-States: default, hover, pressed, disabled, focus.
 
 ### Stage action row
 

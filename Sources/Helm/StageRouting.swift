@@ -1,6 +1,6 @@
 import Foundation
 
-/// The session model and effort the board names for each stage's worker (D-09). Stored in app settings, never in
+/// The session model and effort the board names for a worker (D-09). Stored in app settings, never in
 /// `.planning/` or Cadence config. `defaults` is a parameter, so tests never touch `.standard`.
 struct StageRouting {
     struct Entry: Equatable {
@@ -14,38 +14,23 @@ struct StageRouting {
         }
     }
 
-    static let stages: [WorkflowGates.Stage] = [.context, .plan, .execute, .verify, .milestone]
     static let models = ["haiku", "sonnet", "opus"]
     static let efforts = ["low", "medium", "high", "xhigh", "max"]
     /// The stored word for "name nothing".
     static let none = "none"
 
-    /// Context and milestone start on opus/high. Plan, execute and verify name nothing.
-    static func fallback(_ stage: WorkflowGates.Stage) -> Entry {
-        switch stage {
-        case .context, .milestone: return Entry(model: "opus", effort: "high")
-        default: return Entry(model: nil, effort: nil)
-        }
-    }
-
-    /// The "utility" row covers every chip and every config fix (D-05). Same storage as the stage rows.
+    /// The "utility" row covers every press but cad-agile, and every config fix (D-05).
     static let utility = "utility"
     static let utilityFallback = Entry(model: "sonnet", effort: nil)
 
-    /// The "agile" row is the cad-agile button's routing. Not a stage, so it stays out of `stages`. Names nothing by default.
+    /// The "agile" row is cad-agile's routing. Names nothing by default.
     static let agile = "agile"
     static let agileFallback = Entry(model: nil, effort: nil)
 
-    static func modelKey(_ stage: WorkflowGates.Stage) -> String { modelKey(stage.rawValue) }
-    static func effortKey(_ stage: WorkflowGates.Stage) -> String { effortKey(stage.rawValue) }
     static func modelKey(_ name: String) -> String { "stageRouting.\(name).model" }
     static func effortKey(_ name: String) -> String { "stageRouting.\(name).effort" }
 
     let defaults: UserDefaults
-
-    func entry(for stage: WorkflowGates.Stage) -> Entry { entry(named: stage.rawValue, fallback: Self.fallback(stage)) }
-
-    func set(_ entry: Entry, for stage: WorkflowGates.Stage) { set(entry, named: stage.rawValue) }
 
     func utilityEntry() -> Entry { entry(named: Self.utility, fallback: Self.utilityFallback) }
 

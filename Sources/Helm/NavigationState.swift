@@ -10,9 +10,8 @@ struct NavigationState: Equatable {
         case terminal(label: String, waitingCue: Bool)
         /// D-17: a root session is its `dashboard` terminal. It has no tree, no Back and no cue.
         case root
-        /// The workflow area: the picked phase and the picked tab (D-01). The phase text stays a string ("3", never "3.0").
-        /// `tab` is a `WorkflowTabs` id.
-        case workflow(phase: String, tab: String)
+        /// The workflow area and its picked tab (D-01). `tab` is a `WorkflowShellFrame` tab id.
+        case workflow(tab: String)
         /// The editor screen of one file. `path` is the file path as text, `line` the 1-based line to open at,
         /// `origin` the screen the link was on, so Back returns to it.
         indirect case editor(path: String, line: Int?, origin: Screen)
@@ -46,22 +45,16 @@ struct NavigationState: Equatable {
         return NavigationState(project: project, screen: .terminal(label: label, waitingCue: false))
     }
 
-    /// Opens the workflow area at a phase and tab. Needs a selected project that is not a root.
-    func openingWorkflow(phase: String, tab: String) -> NavigationState {
+    /// Opens the workflow area at a tab. Needs a selected project that is not a root.
+    func openingWorkflow(tab: String) -> NavigationState {
         guard let project, screen != .root else { return self }
-        return NavigationState(project: project, screen: .workflow(phase: phase, tab: tab))
+        return NavigationState(project: project, screen: .workflow(tab: tab))
     }
 
-    /// The phase picker. Keeps the tab. Outside the workflow area it returns self.
-    func pickingPhase(_ phase: String) -> NavigationState {
-        guard case .workflow(_, let tab) = screen else { return self }
-        return NavigationState(project: project, screen: .workflow(phase: phase, tab: tab))
-    }
-
-    /// A tab click. Keeps the phase. Outside the workflow area it returns self.
+    /// A tab click. Outside the workflow area it returns self.
     func pickingTab(_ tab: String) -> NavigationState {
-        guard case .workflow(let phase, _) = screen else { return self }
-        return NavigationState(project: project, screen: .workflow(phase: phase, tab: tab))
+        guard case .workflow = screen else { return self }
+        return NavigationState(project: project, screen: .workflow(tab: tab))
     }
 
     /// Opens the shell in a project's folder. Needs a selected project, not a root. One shell at a time: from a shell it keeps that shell's origin.
@@ -125,11 +118,11 @@ struct NavigationState: Equatable {
         }
     }
 
-    /// The phase and tab the workflow area shows: on a workflow screen, and on an editor opened from one (the tab stays under it).
-    var workflowPick: (phase: String, tab: String)? {
+    /// The tab the workflow area shows: on a workflow screen, and on an editor opened from one (the tab stays under it).
+    var workflowTab: String? {
         switch screen {
-        case .workflow(let phase, let tab): return (phase, tab)
-        case .editor(_, _, .workflow(let phase, let tab)): return (phase, tab)
+        case .workflow(let tab): return tab
+        case .editor(_, _, .workflow(let tab)): return tab
         default: return nil
         }
     }
@@ -162,7 +155,7 @@ struct NavigationState: Equatable {
     }
 
     /// Cadence went missing: a workflow screen, or an editor opened from one, falls back to the tree. Any other screen stays.
-    func leavingWorkflow() -> NavigationState { workflowPick == nil ? self : showingTree() }
+    func leavingWorkflow() -> NavigationState { workflowTab == nil ? self : showingTree() }
 
     var showsWaitingCue: Bool {
         if case .terminal(_, let cue) = screen { return cue }

@@ -395,8 +395,13 @@ struct AppActionTests {
         let gate = AppAction.BackgroundGate()
         let message = await gate.run(sessionId: "sess-1", folder: "/tmp/work", runner: fake.runner)
         #expect(message == "Handed to a background agent: background id abc123")
-        #expect(fake.argumentLists == [["--bg", "--resume", "sess-1"]])
         #expect(fake.calls.first?.folder == "/tmp/work")
+    }
+
+    @Test func backgroundPassesTheCodeModeSetting() async {
+        let fake = FakeCLI()
+        _ = await AppAction.BackgroundGate().run(sessionId: "sess-1", folder: "/tmp/work", runner: fake.runner)
+        #expect(fake.argumentLists == [["--bg", "--resume", "sess-1", "--settings", #"{"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}"#]])
     }
 
     @Test func aFailedBackgroundHandoffShowsTheLastStderrLine() async {

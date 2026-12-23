@@ -82,19 +82,18 @@ struct QuestionCardsTests {
         return try #require(fold.pending.first)
     }
 
-    /// One synchronous render of an AskUserQuestion card with `optionCount` options and the typed field on.
+    /// One synchronous render of an AskUserQuestion card with `optionCount` options.
     private func cardPNG(optionCount: Int, state: RequestStore.Card) throws -> Data {
         let entry = RequestStore.Entry(key: "k", nodeKey: "a", request: try request(tool: "AskUserQuestion", input: questions), live: true)
         let options = (0..<optionCount).map { QuestionInput.Option(label: "Option \($0)", description: "d") }
         var binding = QuestionBinding()
         binding.questions = { _ in [QuestionInput.Question(text: "Q", header: nil, options: options, multiSelect: false)] }
-        binding.onType = { _, _, _ in }
         let card = QuestionCard(entry: entry, state: state, binding: binding, onDecline: { _ in })
         let rep = try RenderSupport.render(card.frame(width: 400), .content(width: 400))
         return try #require(rep.representation(using: .png, properties: [:]))
     }
 
-    @Test func aCardThatIsNotLiveDrawsNoOptionRowsAndNoTypedField() throws {
+    @Test func aCardThatIsNotLiveDrawsNoOptionRows() throws {
         let ended = RequestStore.Card(command: "", stateLine: "worker ended", outcome: nil, showsButtons: false, enabled: false)
         let live = RequestStore.Card(command: "", stateLine: nil, outcome: nil, showsButtons: true, enabled: true)
         #expect(try cardPNG(optionCount: 3, state: ended) == cardPNG(optionCount: 0, state: ended))

@@ -36,7 +36,7 @@ struct WorkflowShellEditorTests {
         let counts: Counts
         @ObservedObject var toggle: Toggle
         var body: some View {
-            WorkflowShellFrame(phases: [KitPhaseOption(id: "1", name: "One")], phase: "1", tab: "board",
+            WorkflowShellFrame(tab: "board",
                                editor: toggle.editorOn ? AnyView(Color.red) : nil) {
                 Probe(counts: counts)
             }

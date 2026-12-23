@@ -3,7 +3,7 @@
 # launch-claude.sh --gui-folder <abs folder> --env-file <file> (Phase 2, D-16):
 # the non-interactive start used by the GUI app. Runs the REAL launcher against a
 # PRIVATE tmux server (TMUX_TMPDIR in a scratch dir, exported before any tmux
-# call, never the default server) with stub claude/lean-ctx/headroom/
+# call, never the default server) with stub claude/headroom/
 # osascript/pgrep/nohup first on PATH. The launcher runs with stdin from
 # /dev/null and no controlling terminal (setsid), under a timeout.
 # HOME is a scratch directory for every launcher run, so nothing is written
@@ -50,7 +50,7 @@ printf '%s\0' "\$@" >"$CLAUDELOG/.args.\$\$" && mv "$CLAUDELOG/.args.\$\$" "$CLA
 env >"$CLAUDELOG/.env.\$\$" && mv "$CLAUDELOG/.env.\$\$" "$CLAUDELOG/env.\$\$"
 sleep 300
 STUBCLAUDE
-for s in lean-ctx headroom; do printf '#!/bin/bash\nexit 0\n' >"$STUB/$s"; done
+for s in headroom; do printf '#!/bin/bash\nexit 0\n' >"$STUB/$s"; done
 for s in osascript nohup; do # log the call; nohup never runs its command
     printf '#!/bin/bash\necho "%s $*" >>"%s"\nexit 0\n' "$s" "$CALLS" >"$STUB/$s"
 done
@@ -138,11 +138,12 @@ if wait_claude; then
     [[ "$ARGS" == "$want" ]] && pass "AC1: claude gets the headless flags, --name dashboard-proj-alpha, the opus model, the drafting prompt file and no positional prompt" || fail "AC1: claude args: $(echo "$ARGS" | tr '\n' ' ')"
     claude_has_env 'CLAUDE_GUI=1' && ! claude_env | grep -q '^CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=' && pass "AC1: the dashboard process holds the marker and not the alternate-screen flag" || fail "AC1: markers missing from the claude environment"
     # the launcher's additions win over the file's TERM and CLAUDE_IN_TMUX
-    if claude_has_env 'TERM=xterm-256color' && claude_has_env 'CLAUDE_IN_TMUX=1' && claude_has_env 'ANTHROPIC_BASE_URL=http://127.0.0.1:8787' && ! claude_env | grep -q '^TMUX='; then
-        pass "launcher additions win: TERM, CLAUDE_IN_TMUX, ANTHROPIC_BASE_URL set and no TMUX"
+    if claude_has_env 'TERM=xterm-256color' && claude_has_env 'CLAUDE_IN_TMUX=1' && ! claude_env | grep -q '^TMUX='; then
+        pass "launcher additions win: TERM, CLAUDE_IN_TMUX set and no TMUX"
     else
-        fail "launcher additions: $(claude_env | grep -E '^(TERM|CLAUDE_IN_TMUX|ANTHROPIC_BASE_URL|TMUX)=' | tr '\n' ' ')"
+        fail "launcher additions: $(claude_env | grep -E '^(TERM|CLAUDE_IN_TMUX|TMUX)=' | tr '\n' ' ')"
     fi
+    claude_env | grep -qE '^ANTHROPIC_BASE_URL=|127\.0\.0\.1:8787' && fail "no headroom proxy: ANTHROPIC_BASE_URL or 127.0.0.1:8787 reached the dashboard pane" || pass "no headroom proxy: the dashboard pane has no ANTHROPIC_BASE_URL and no 127.0.0.1:8787"
     claude_has_env "FILE_SENTINEL=$FILE_SENTINEL" && pass "AC8: the env-file sentinel reaches the dashboard pane" || fail "AC8: sentinel missing from the dashboard pane"
     claude_env | grep -q '^LAUNCHER_ONLY_SENTINEL=' && fail "AC8: a launcher-only variable reached the dashboard pane" || pass "AC8: no launcher-only variable in the dashboard pane"
 else
@@ -199,7 +200,7 @@ NOTMUX="$SCRATCH/notmux"; mkdir -p "$NOTMUX"
 for tool in bash git sqlite3 basename dirname tr sed mktemp chmod cat rm env grep sleep mkdir ps stat uname date head tail sort find wc perl dirname; do
     p="$(command -v "$tool" 2>/dev/null)" && ln -sf "$p" "$NOTMUX/$tool"
 done
-for s in claude lean-ctx headroom osascript pgrep nohup; do ln -sf "$STUB/$s" "$NOTMUX/$s"; done
+for s in claude headroom osascript pgrep nohup; do ln -sf "$STUB/$s" "$NOTMUX/$s"; done
 [[ ! -e "$NOTMUX/tmux" ]] && write_envfile "$NOTMUX" || fail "test setup: tmux is in the tmux-less dir"
 expect_fail "no tmux on the env file's PATH" --gui-folder "$FIX" --env-file "$ENVFILE"
 grep -qi tmux "$ERR" && pass "AC2: the tmux-less failure names tmux" || fail "AC2: stderr does not name tmux: $(head -c 120 "$ERR")"
@@ -324,7 +325,9 @@ run_launcher --gui-root --env-file "$ENVFILE"
 wait_claude
 if [[ "$RC" -eq 0 && "$(last_line)" == "$RBASE" ]] && T has-session -t "=$RBASE" 2>/dev/null; then pass "ROOT: exit 0, base name last, session exists"; else fail "ROOT start: rc=$RC last='$(last_line)' stderr: $(head -3 "$ERR")"; fi
 [[ "$(T list-panes -t "=$RBASE:=dashboard" -F '#{pane_current_path}' 2>/dev/null | head -1)" == "$HOME_REAL" ]] && pass "ROOT: the dashboard pane directory is ~" || fail "ROOT: pane path '$(T list-panes -t "=$RBASE:=dashboard" -F '#{pane_current_path}' 2>&1 | head -1)'"
-if wait_claude && [[ "$(tr '\0' ' ' <"$(ls "$CLAUDELOG"/args.* | head -1)")" == "-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages --permission-prompt-tool stdio " ]]; then pass "ROOT: claude runs with only the headless flags and the stdio permission tool (default model, no orchestration prompt)"; else fail "ROOT: claude args: $(tr '\0' ' ' <"$(ls "$CLAUDELOG"/args.* 2>/dev/null | head -1)")"; fi
+CODE_MODE_JSON='{"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}'
+if wait_claude && [[ "$(tr '\0' '\n' <"$(ls "$CLAUDELOG"/args.* | head -1)" | grep -A1 -x -- '--settings')" == $'--settings\n'"$CODE_MODE_JSON" ]]; then pass "Code Mode: root new"; else fail "Code Mode: root new"; fi
+if wait_claude && [[ "$(tr '\0' ' ' <"$(ls "$CLAUDELOG"/args.* | head -1)")" == "-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages --permission-prompt-tool stdio --settings $CODE_MODE_JSON " ]]; then pass "ROOT: claude runs with only the headless flags, the stdio permission tool and the Code Mode setting (default model, no orchestration prompt)"; else fail "ROOT: claude args: $(tr '\0' ' ' <"$(ls "$CLAUDELOG"/args.* 2>/dev/null | head -1)")"; fi
 senv="$(T show-environment -t "=$RBASE" 2>/dev/null)"
 if grep -qx 'CLAUDE_GUI=1' <<<"$senv" && ! grep -q '^CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=' <<<"$senv"; then pass "ROOT: the session carries CLAUDE_GUI=1 and no alternate-screen flag"; else fail "ROOT: session env: $senv"; fi
 [[ ! -e "$HOME/.claude/orchestrator-root" && ! -e "$HOME/.claude/state" ]] && pass "ROOT: no orchestration state written under ~" || fail "ROOT: state written under ~: $(ls -A "$HOME/.claude" 2>&1 | tr '\n' ' ')"

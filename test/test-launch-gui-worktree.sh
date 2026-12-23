@@ -41,7 +41,7 @@ trap cleanup EXIT
 
 # ---- stubs -----------------------------------------------------------------
 printf '#!/bin/bash\n[[ "${1-}" == update ]] && exit 0\nsleep 300\n' >"$STUB/claude"
-for s in lean-ctx headroom; do printf '#!/bin/bash\nexit 0\n' >"$STUB/$s"; done
+for s in headroom; do printf '#!/bin/bash\nexit 0\n' >"$STUB/$s"; done
 for s in osascript nohup pgrep; do printf '#!/bin/bash\necho "%s $*" >>"%s"\nexit 0\n' "$s" "$CALLS" >"$STUB/$s"; done
 chmod +x "$STUB"/*
 export PATH="$STUB:$PATH"

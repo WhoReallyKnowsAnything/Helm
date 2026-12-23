@@ -38,6 +38,7 @@ DB="$TMP_MAIN/.claude/session-state.db"
 BASE="$(basename "$TMP_MAIN" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')"
 
 export ORCH_PROJECT_ROOT="$TMP_MAIN"
+unset DISPATCH_CODE_MODE
 # The ready wait is covered by test-dispatch-ready-wait.sh; stubs never write a log.
 export DISPATCH_READY_TIMEOUT="${DISPATCH_READY_TIMEOUT:-0}"
 
@@ -90,8 +91,10 @@ sql() { sqlite3 "$DB" "$1"; }
 # @ROOT@ the checkout holding orchestration/.
 # The report tool's launch flags (Phase 3 Plan 1): additive MCP config plus a named allow rule.
 REPORT_FLAGS=" --mcp-config '{\"mcpServers\":{\"helm-report\":{\"type\":\"stdio\",\"command\":\"node\",\"args\":[\"@ROOT@/orchestration/lib/report-problem-mcp.js\"],\"alwaysLoad\":true}}}' --allowedTools 'mcp__helm-report__report_problem'"
-EXPECT_DEFAULT="cd '@DIR@' && command -v lean-ctx &>/dev/null && lean-ctx session task '@LABEL@'; claude update >/dev/null 2>&1 || true; tail -n +1 -f '@INBOX@' | { env -u TMUX CLAUDE_IN_TMUX=1 CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages --model 'sonnet[1m]' --permission-mode auto --permission-prompt-tool stdio${REPORT_FLAGS} --name '@LABEL@' --append-system-prompt-file '@ROOT@/orchestration/prompts/worker-dependency-awareness.md'@ORCH@ >> '@OUT@'; kill 0; }"
-EXPECT_OPUS="cd '@DIR@' && command -v lean-ctx &>/dev/null && lean-ctx session task '@LABEL@'; claude update >/dev/null 2>&1 || true; tail -n +1 -f '@INBOX@' | { env -u TMUX CLAUDE_IN_TMUX=1 CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages --model 'opus' --effort 'high' --permission-mode auto --permission-prompt-tool stdio${REPORT_FLAGS} --name '@LABEL@' --append-system-prompt-file '@ROOT@/orchestration/prompts/worker-dependency-awareness.md'@ORCH@ >> '@OUT@'; kill 0; }"
+# Code Mode is the default for a real dispatch; a direct builder call passes no mode and has no such flag.
+CODE_MODE_FLAG=" --settings '{\"env\":{\"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE\":\"1\"}}'"
+EXPECT_DEFAULT="cd '@DIR@' && claude update >/dev/null 2>&1 || true; tail -n +1 -f '@INBOX@' | { env -u TMUX CLAUDE_IN_TMUX=1 CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages --model 'sonnet[1m]'@MODE@ --permission-mode auto --permission-prompt-tool stdio${REPORT_FLAGS} --name '@LABEL@' --append-system-prompt-file '@ROOT@/orchestration/prompts/worker-dependency-awareness.md'@ORCH@ >> '@OUT@'; kill 0; }"
+EXPECT_OPUS="cd '@DIR@' && claude update >/dev/null 2>&1 || true; tail -n +1 -f '@INBOX@' | { env -u TMUX CLAUDE_IN_TMUX=1 CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages --model 'opus'@MODE@ --effort 'high' --permission-mode auto --permission-prompt-tool stdio${REPORT_FLAGS} --name '@LABEL@' --append-system-prompt-file '@ROOT@/orchestration/prompts/worker-dependency-awareness.md'@ORCH@ >> '@OUT@'; kill 0; }"
 source "$REPO_DIR/orchestration/lib/tmux-session.sh" 2>/dev/null
 # The worker is told its orchestrator's roster name (dashboard-<project>).
 # The family's addendum follows the rules text on the same inline flag; FAMILY names it.
@@ -101,9 +104,11 @@ orch_flag_legacy() { printf " --append-system-prompt 'Your orchestrator session 
 expect() { # template label ; ORCH_LEGACY=1 expects the legacy launch
     local s="$1"
     if [ -n "${ORCH_LEGACY:-}" ]; then
+        s="${s//@MODE@/}"
         s="${s//@ORCH@/$(orch_flag_legacy)}"
         s="${s// CLAUDE_CODE_DISABLE_CLAUDE_MDS=1/}"
     else
+        s="${s//@MODE@/$CODE_MODE_FLAG}"
         s="${s//@ORCH@/$(orch_flag)}"
     fi
     s="${s//@DIR@/$TMP_MAIN/.claude/worktrees/$2}"

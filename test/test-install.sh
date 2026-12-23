@@ -54,7 +54,7 @@ cat > "$S" <<'EOF'
     "PreToolUse": [
       {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo unrelated", "timeout": 5}]},
       {"hooks": [{"type": "command", "command": "/old/root/orchestration/hooks/worker-relay.sh", "timeout": 15}]},
-      {"matcher": "Skill", "hooks": [{"type": "command", "command": "/old/root/orchestration/hooks/typed-command-gate.sh", "timeout": 90}]}
+      {"matcher": "Skill", "hooks": [{"type": "command", "command": "/old/root/orchestration/hooks/typed-command-gate.sh", "timeout": 90}, {"type": "command", "command": "echo other-skill"}, {"type": "command", "command": "bash ~/bin/my-typed-command-gate.sh"}]}
     ],
     "UserPromptSubmit": [
       {"hooks": [{"type": "command", "command": "/old/root/orchestration/hooks/typed-command-gate.sh", "timeout": 90}]}
@@ -106,16 +106,14 @@ assert.strictEqual(s.model, o.model);
 assert.deepStrictEqual(s.hooks.Notification, o.hooks.Notification);
 assert.deepStrictEqual(s.hooks.PreToolUse[0], o.hooks.PreToolUse[0]);
 const count = (ev, name) => (s.hooks[ev] || []).flatMap((g) => g.hooks).filter((h) => h.command.includes(name)).length;
-for (const ev of ["PostToolUse", "PreToolUse", "SessionStart", "Stop", "UserPromptSubmit"]) assert.strictEqual(count(ev, "worker-relay.sh"), 1, ev);
+for (const ev of ["PostToolUse", "PostToolUseFailure", "PreToolUse", "SessionStart", "Stop", "UserPromptSubmit"]) assert.strictEqual(count(ev, "worker-relay.sh"), 1, ev);
 assert.strictEqual(count("PermissionRequest", "permission-hold-wrapper.sh"), 1);
-// one entry per matcher: lean-ctx's shell and native Bash
-assert.strictEqual(count("PreToolUse", "git-gate-wrapper.sh"), 2);
-// typed-command gate: one entry on UserPromptSubmit, one on PreToolUse in a Skill group, 90 s timeout
-assert.strictEqual(count("UserPromptSubmit", "typed-command-gate.sh"), 1);
-assert.strictEqual(count("PreToolUse", "typed-command-gate.sh"), 1);
-const skillGate = s.hooks.PreToolUse.filter((g) => g.matcher === "Skill").flatMap((g) => g.hooks).filter((h) => h.command.includes("typed-command-gate.sh"));
-assert.strictEqual(skillGate.length, 1);
-assert.strictEqual(skillGate[0].timeout, 90);
+// one entry, on native Bash
+assert.strictEqual(count("PreToolUse", "git-gate-wrapper.sh"), 1);
+assert.deepStrictEqual(s.hooks.PreToolUse.filter((g) => g.hooks.some((h) => h.command.includes("git-gate-wrapper.sh"))).map((g) => g.matcher), ["Bash"]);
+// the removed typed-command gate: both old entries deleted, the other hooks in its Skill group kept, a foreign one of a like name too
+assert(!JSON.stringify(s).includes("/orchestration/hooks/typed-command-gate.sh"), "typed-command gate entry left");
+assert.deepStrictEqual(s.hooks.PreToolUse.filter((g) => g.matcher === "Skill"), [{ matcher: "Skill", hooks: [{ type: "command", command: "echo other-skill" }, { type: "command", command: "bash ~/bin/my-typed-command-gate.sh" }] }]);
 const all = JSON.stringify(s);
 assert(!all.includes("/old/root"), "old root still present");
 assert(all.includes(orch), "scratch root missing");
@@ -194,7 +192,7 @@ BAD=$(shasum "$S")
 bash "$INSTALL" >"$SCRATCH/bad.out" 2>&1; rc=$?
 { [ "$rc" -ne 0 ] && [ "$(shasum "$S")" = "$BAD" ]; } && pass "malformed settings: exit $rc, file unchanged" || fail "malformed settings: exit $rc or file changed"
 
-# --- native Bash git gate (no lean-ctx needed) ---
+# --- native Bash git gate ---
 cat > "$SCRATCH/gates.js" <<'EOF'
 // Prints "<n>" git-gate entries on matchers that match native Bash, over the given settings files.
 const fs = require("fs");
@@ -210,7 +208,7 @@ console.log(n);
 EOF
 bashgates() { node "$SCRATCH/gates.js" "$@"; }
 
-# fresh home: nothing but the installer's own files, no lean-ctx anywhere
+# fresh home: nothing but the installer's own files
 FH="$SCRATCH/fresh"; mkdir -p "$FH"
 HOME="$FH" bash "$INSTALL" >/dev/null 2>&1
 [ "$(bashgates "$FH/.claude/settings.json")" = 1 ] && pass "fresh home: one native Bash git-gate entry" || fail "fresh home: Bash git-gate entries = $(bashgates "$FH/.claude/settings.json")"
@@ -256,10 +254,32 @@ echo '{"hooks":{"PreToolUse":[{"matcher":"Bash|bash","hooks":[{"type":"command",
 HOME="$BH" bash "$INSTALL" >/dev/null 2>&1
 [ "$(bashgates "$BH/.claude/settings.json")" = 1 ] && pass "Bash|bash entry in settings.json: no second entry" || fail "Bash|bash in settings.json: entries = $(bashgates "$BH/.claude/settings.json")"
 
+# an existing ctx_shell gate stays while lean-ctx is installed, and still holds a push
+printf '#!/bin/bash\nexit 0\n' > "$SCRATCH/bin/lean-ctx"; chmod +x "$SCRATCH/bin/lean-ctx"
+CH="$SCRATCH/ctxhome"; mkdir -p "$CH/.claude"
+CTX_GROUP='{"matcher":"mcp__lean-ctx__ctx_shell","hooks":[{"type":"command","command":"bash \"$HOME/.claude/hooks/git-gate-wrapper.sh\"","timeout":900,"onFailure":"block"}]}'
+printf '{"hooks":{"PreToolUse":[%s]}}\n' "$CTX_GROUP" > "$CH/.claude/settings.json"
+HOME="$CH" bash "$INSTALL" >/dev/null 2>"$SCRATCH/ctx.err"
+node -e '
+const a=require("assert"),fs=require("fs");
+const s=JSON.parse(fs.readFileSync(process.argv[1]));
+a.deepStrictEqual(s.hooks.PreToolUse[0],JSON.parse(process.argv[2]));
+' "$CH/.claude/settings.json" "$CTX_GROUP" 2>"$SCRATCH/own.err" \
+  && pass "ctx_shell home: the existing ctx_shell gate entry is kept as it was" || fail "ctx_shell home: $(cat "$SCRATCH/own.err")"
+[ "$(bashgates "$CH/.claude/settings.json")" = 1 ] && pass "ctx_shell home: a native Bash gate is added beside it" || fail "ctx_shell home: Bash entries = $(bashgates "$CH/.claude/settings.json")"
+grep -q 'warning: lean-ctx' "$SCRATCH/ctx.err" && fail "ctx_shell home: warned although ctx_shell is gated" || pass "ctx_shell home: no warning"
+O=$(printf '{"tool_name":"mcp__lean-ctx__ctx_shell","tool_use_id":"toolu_c","cwd":"/tmp","tool_input":{"command":"rtk git push"}}' | HOME="$CH" bash "$CH/.claude/hooks/git-gate-wrapper.sh" 2>/dev/null)
+case "$O" in *'"permissionDecision":"ask"'*) pass "ctx_shell home: rtk git push through ctx_shell is held";; *) fail "ctx_shell home: rtk git push got [$O]";; esac
+LH="$SCRATCH/leanfresh"; mkdir -p "$LH"
+HOME="$LH" bash "$INSTALL" >/dev/null 2>"$SCRATCH/lean.err"
+grep -q ctx_shell "$LH/.claude/settings.json" && fail "fresh home with lean-ctx: a ctx_shell entry was added" || pass "fresh home: no ctx_shell entry is added"
+grep -q 'warning: lean-ctx' "$SCRATCH/lean.err" && pass "fresh home with lean-ctx: warns that ctx_shell is ungated" || fail "fresh home with lean-ctx: no warning"
+rm -f "$SCRATCH/bin/lean-ctx"
+
 # the installed wrapper on a native Bash payload: silent for non-git, ask for git, never allow
 GP() { node -e 'process.stdout.write(JSON.stringify({tool_name:"Bash",tool_use_id:"toolu_i",cwd:"/tmp",tool_input:{command:process.argv[1]}}))' "$1" | HOME="$FH" bash "$FH/.claude/hooks/git-gate-wrapper.sh" 2>/dev/null; }
 [ -z "$(GP 'ls -la')" ] && pass "gate wrapper: non-git Bash command gets no output" || fail "gate wrapper: output for ls: $(GP 'ls -la')"
-for c in 'git push origin main' 'gh pr create --title x'; do
+for c in 'git push origin main' 'rtk git push' 'gh pr create --title x'; do
   O=$(GP "$c")
   case "$O" in *'"allow"'*) fail "gate wrapper: '$c' got allow";; *'"permissionDecision":"ask"'*) pass "gate wrapper: '$c' gets ask";; *) fail "gate wrapper: '$c' got [$O]";; esac
 done
@@ -283,6 +303,22 @@ printf '#!/bin/bash\ncat\nprintf STUB-RAN\n' > "$CW_HOOK"; chmod 755 "$CW_HOOK"
 O=$(CWP PreToolUse /x/.claude/worktrees/w)
 case "$O" in *'"cwd":"/x/.claude/worktrees/w"'*STUB-RAN) pass "worker-cap wrapper: script present, payload and output pass through untouched" ;; *) fail "worker-cap wrapper pass-through: [$O]" ;; esac
 mv -f "$CW_SAVE" "$CW_HOOK"
+
+# --- the permission-hold wrapper runs its script from a path with a space ($ORCH is under "Helm Support") ---
+# session-state.sh is moved aside: the wrapper then treats any worktree cwd as a worker, with no state store.
+PH_HOOK="$ORCH/hooks/permission-hold.sh"; PH_SAVE="$SCRATCH/permission-hold.sh.saved"
+PH_LIB="$ORCH/lib/session-state.sh"
+PHW="$FH/.claude/hooks/permission-hold-wrapper.sh"
+PH() { printf '{"cwd":"/x/.claude/worktrees/w","tool_name":"Bash"}' | HOME="$FH" APPROVAL_HOOK_ALARM_SECS=3 bash "$PHW" 2>/dev/null; }
+mv "$PH_HOOK" "$PH_SAVE"; mv "$PH_LIB" "$PH_SAVE.lib"
+ALLOW='{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}'
+printf '#!/bin/bash\nprintf %%s '\''%s'\''\n' "$ALLOW" > "$PH_HOOK"; chmod 755 "$PH_HOOK"
+O=$(PH)
+[ "$O" = "$ALLOW" ] && pass "permission-hold wrapper: script under a path with a space runs" || fail "permission-hold wrapper path with space: [$O]"
+printf '#!/bin/bash\nexec sleep 30\n' > "$PH_HOOK"
+O=$(PH)
+case "$O" in *'"behavior":"deny"'*'timed out'*) pass "permission-hold wrapper: its own alarm ends in a deny" ;; *) fail "permission-hold wrapper alarm: [$O]" ;; esac
+mv -f "$PH_SAVE" "$PH_HOOK"; mv -f "$PH_SAVE.lib" "$PH_LIB"
 
 echo "passed=$PASS_COUNT failed=$FAIL_COUNT"
 [ "$FAIL_COUNT" -eq 0 ]

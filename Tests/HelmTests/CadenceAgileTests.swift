@@ -88,7 +88,40 @@ import Testing
         let value = try CadenceAgile.run(scripts, project: folder).get()
         #expect(value == CadenceAgile(release: "release/v1.2", step: "build", sprint: 3))
         let args = try String(contentsOfFile: log, encoding: .utf8).split(separator: "\n").map(String.init)
-        #expect(args == ["step --dir \(folder)/.planning", "get --file \(folder)/.planning/config.json git.release_branch_name"])
+        #expect(args == ["step --dir \(folder)/.planning", "get git.release_branch_name"])
+    }
+
+    private func git(_ arguments: [String], in folder: String) throws {
+        let result = ProcessRunner.run("/usr/bin/git", ["-C", folder] + arguments, environment: CadenceLocator.environment, timeout: 20)
+        try #require(result.status == 0, "\(result.stderr)")
+    }
+
+    @Test func theGitConfigReleaseBranchWins() throws {
+        let folder = try project(state: nil)
+        try git(["init", "-q"], in: folder)
+        try git(["config", "--local", "cadence.releaseBranch", "release/v2.0"], in: folder)
+        let scripts = try stub(
+            next: #"{"ok":true,"step":"build","sprint":1}"#,
+            get: #"{"ok":true,"values":{"git.release_branch_name":"release/old"}}"#)
+        #expect(try CadenceAgile.run(scripts, project: folder).get().release == "release/v2.0")
+    }
+
+    @Test func theOldKeyIsUsedWhenGitConfigIsUnset() throws {
+        let folder = try project(state: nil)
+        try git(["init", "-q"], in: folder)
+        let scripts = try stub(
+            next: #"{"ok":true,"step":"build","sprint":1}"#,
+            get: #"{"ok":true,"values":{"git.release_branch_name":"release/old"}}"#)
+        #expect(try CadenceAgile.run(scripts, project: folder).get().release == "release/old")
+    }
+
+    @Test func neitherSourceGivesNoRelease() throws {
+        let folder = try project(state: nil)
+        try git(["init", "-q"], in: folder)
+        let scripts = try stub(
+            next: #"{"ok":true,"step":"sprint-planning"}"#,
+            get: #"{"ok":true,"values":{"git.release_branch_name":null}}"#)
+        #expect(try CadenceAgile.run(scripts, project: folder).get().release == nil)
     }
 
     @Test func runWithNoReleaseOpenStillShowsTheStep() throws {

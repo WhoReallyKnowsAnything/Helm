@@ -112,40 +112,19 @@ struct KitGallery: View {
             }
         },
         KitPart("Stage tab bar", states: [.normal, .hover, .pressed, .selected, .disabled, .focus]) { state in
-            KitStageTabBar(tabs: stageTabs, trailing: projectTabs, selection: "board", forcedTab: "plan",
+            KitStageTabBar(tabs: stageTabs, trailing: projectTabs, selection: "board", forcedTab: "run",
                            forced: state, onSelect: { _ in })
         },
-        KitPart("Phase picker", states: [.normal, .hover, .pressed, .disabled, .focus]) { state in
-            KitPhasePicker(phases: [KitPhaseOption(id: "5", name: "Workflow area redesign"), KitPhaseOption(id: "6", name: "Wire phases 1-4")],
-                           picked: "5", forced: state, onPick: { _ in })
-        },
         KitPart("Stage action row", states: [.normal, .hover, .pressed, .disabled, .focus]) { state in
-            KitStageActionRow(primaryTitle: "Approve", primaryReason: state == .disabled ? "plan is still running" : nil,
+            KitStageActionRow(primaryTitle: "Approve", primaryReason: state == .disabled ? "nothing waits" : nil,
                               menuTitle: "Suggested", forced: state, onPrimary: {},
                               secondary: { Button("Change Notes") {}.buttonStyle(.kit) },
-                              menu: { Button("cad-coverage 5") {} })
-        },
-        KitPart("Board row") { _ in
-            KitBoardRow(number: "3", name: "Wire holds", stage: "planned") {}.frame(width: Space.xxxl * 16)
-        },
-        KitPart("Board row, dead worker") { _ in
-            KitBoardRow(number: "2", name: "Workflow screen redesign", stage: "verify", status: (.dead, "dead worker")) {
-                Button("Clear cad-verify-p2") {}.buttonStyle(.kit)
-            }
-            .frame(width: Space.xxxl * 16)
-        },
-        KitPart("Board row, hold mark and actions") { _ in
-            KitBoardRow(number: "3", name: "Wire holds", stage: "planned", cursor: true, status: (.running, "executing"),
-                        holdText: "git commit waiting") {
-                Button("Open Execute") {}.buttonStyle(.kit)
-                Button("decision-review") {}.buttonStyle(.kit)
-            }
-            .frame(width: Space.xxxl * 16)
+                              menu: { Button("cad-land") {} })
         },
     ]
 
-    private static let stageTabs = ["Board", "Context", "Plan", "Execute", "Verify"].map { KitStageTab(id: $0.lowercased(), title: $0) }
-    private static let projectTabs = [KitStageTab(id: "run", title: "Run Record"), KitStageTab(id: "milestone", title: "Milestone")]
+    private static let stageTabs = [KitStageTab(id: "board", title: "Board")]
+    private static let projectTabs = [KitStageTab(id: "run", title: "Run Record")]
 
     private static let colours: [(String, Color)] = [
         ("background", Ink.background), ("sidebar", Ink.sidebar), ("header", Ink.header), ("panel", Ink.panel),

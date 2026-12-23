@@ -22,27 +22,45 @@ struct WorkflowAgileBoardTests {
         return CadenceLocator.Scripts(node: "/bin/sh", planning: path, config: path, agile: path)
     }
 
-    @Test func aReleaseBoardHoldsThePanelDataAndTheSeldonChip() throws {
-        let board = WorkflowStore.agileBoard(try scripts(Self.openRelease), project: "/tmp")
-        #expect(board.milestone == "release/v1.2")
-        #expect(board.rows.isEmpty && board.chips.map(\.label) == ["seldon"] && board.status == nil && board.audit == nil && board.health == nil)
+    private func project(path: String) throws -> String {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("agileboard-\(UUID().uuidString)")
+        let records = dir.appendingPathComponent(".planning/records")
+        try FileManager.default.createDirectory(at: records, withIntermediateDirectories: true)
+        try #"{"path":"\#(path)"}"#.write(to: records.appendingPathComponent("state.json"), atomically: true, encoding: .utf8)
+        return dir.path
+    }
+
+    @Test func aReleaseBoardHoldsThePanelDataAndItsChips() throws {
+        let board = WorkflowStore.liveBoard(try scripts(Self.openRelease), project: try project(path: "agile"))
+        #expect(board.title == "Agile project")
+        #expect(board.chips.map(\.label) == ["cad-release", "cad-land", "cad-docs-verify", "seldon"])
         guard case .success(let agile)? = board.agile else { Issue.record("no agile result"); return }
         #expect(agile.release == "release/v1.2" && agile.step == "build" && agile.sprint == 2)
     }
 
-    @Test func noReleaseGivesTheDefaultMilestone() throws {
-        let board = WorkflowStore.agileBoard(try scripts(Self.noRelease), project: "/tmp")
-        #expect(board.milestone == "Agile project")
+    @Test func noReleaseGivesTheDefaultTitleAndNoReleaseChip() throws {
+        let board = WorkflowStore.liveBoard(try scripts(Self.noRelease), project: try project(path: "agile"))
+        #expect(board.title == "Agile project")
+        #expect(board.chips.map(\.label) == ["cad-land", "cad-docs-verify", "seldon"])
         guard case .success(let agile)? = board.agile else { Issue.record("no agile result"); return }
         #expect(agile.release == nil)
     }
 
     @Test func aFailedRunStaysInsideTheBoard() throws {
-        let board = WorkflowStore.agileBoard(
-            try scripts((next: #"{"ok":false,"reason":"release-damaged"}"#, get: Self.releaseNone), exit: 1), project: "/tmp")
+        let board = WorkflowStore.liveBoard(
+            try scripts((next: #"{"ok":false,"reason":"release-damaged"}"#, get: Self.releaseNone), exit: 1),
+            project: try project(path: "agile"))
         guard case .failure(let failure)? = board.agile else { Issue.record("expected failure"); return }
         #expect(failure.reason.contains("release-damaged"))
-        #expect(board.milestone == "Agile project")
+        #expect(board.title == "Agile project")
+    }
+
+    /// D-03: a project off the agile path gets no `agile.mjs` answer, only the config reads.
+    @Test func aProjectOffTheAgilePathHasNoAgilePanel() throws {
+        let board = WorkflowStore.liveBoard(try scripts(Self.openRelease), project: try project(path: "old"))
+        #expect(board.agile == nil)
+        #expect(board.title == "Cadence project")
+        #expect(board.config != nil && board.configCheck != nil)
     }
 
     private func snap<V: View>(_ view: V, dark: Bool) throws -> NSBitmapImageRep {
@@ -56,21 +74,19 @@ struct WorkflowAgileBoardTests {
         return rep
     }
 
-    @Test func agileAndOldBoardsBothDraw() throws {
-        let agile = WorkflowStore.agileBoard(try scripts(Self.openRelease), project: "/tmp")
+    @Test func agileAndNotAgileBoardsBothDraw() throws {
+        var other = WorkflowBoardFixture.board
+        other.agile = nil
         for dark in [false, true] {
-            #expect(try snap(WorkflowBoardView(board: agile, failure: nil), dark: dark).pixelsWide > 0)
-            #expect(try snap(WorkflowBoardView(board: WorkflowBoardFixture.board, failure: nil,
-                                               panel: WorkflowBoardFixture.panel), dark: dark).pixelsWide > 0)
+            for board in [WorkflowBoardFixture.board, other] {
+                #expect(try snap(WorkflowBoardView(board: board, failure: nil, panel: WorkflowBoardFixture.panel),
+                                 dark: dark).pixelsWide > 0)
+            }
         }
     }
 
-    @Test func theFixtureBoardIsOldPath() {
-        #expect(WorkflowBoardFixture.board.agile == nil)
-    }
-
     @Test func aStoreFedAnAgileBoardHasAPanel() async throws {
-        let board = WorkflowStore.agileBoard(try scripts(Self.noRelease), project: "/tmp")
+        let board = WorkflowStore.liveBoard(try scripts(Self.noRelease), project: try project(path: "agile"))
         let store = WorkflowStore(
             source: { _ in .success(board) }, liveness: { _ in nil },
             routing: StageRouting(defaults: UserDefaults(suiteName: "WorkflowAgileBoardTests.\(UUID().uuidString)")!),

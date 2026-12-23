@@ -52,9 +52,9 @@ for (const line of lines) {
 let version = `${major}.9.9`;
 if (mode === 'break') {
   fs.rmSync(path.join(root, 'skills', skills[0]), { recursive: true });
-  delete rows['planning.mjs'].status['--dir'];
+  delete rows['agile.mjs'].step['--dir'];
   console.log(`skill ${skills[0]}\nconfig ${keys.shift()}`);
-  version = '6.0.0';
+  version = '0.0.0';
 }
 put('.claude-plugin/plugin.json', JSON.stringify({ version }));
 put('cadence-core/bin/lib/arg-contract.mjs', `export const CONTRACTS = ${JSON.stringify(rows)};\n`);
@@ -67,10 +67,12 @@ expect() { # <description> <want> <got>
     if [ "$3" = "$2" ]; then pass "$1"; else fail "$1 (want $2, got $3)"; fi
 }
 
+MAJOR=$(awk '$1 == "major" { print $2 }' "$MANIFEST")
+
 # (a) whole fake install, root as argv
 node "$TMP/fake.mjs" "$MANIFEST" "$ROOT"
 run "$ROOT"; expect "(a) fake install, root argv: exit 0" 0 $?
-grep -q "^Cadence 5.9.9 at $ROOT" "$TMP/out" && pass "(a) prints the version and root" || fail "(a) prints the version and root"
+grep -q "^Cadence $MAJOR.9.9 at $ROOT" "$TMP/out" && pass "(a) prints the version and root" || fail "(a) prints the version and root"
 grep -q ', 0 missing$' "$TMP/out" && pass "(a) summary says 0 missing" || fail "(a) summary says 0 missing"
 
 # (b) same root through CADENCE_ROOT
@@ -89,9 +91,9 @@ run "$ROOT"; expect "(c) four breaks: exit 1" 1 $?
 SKILL=$(echo "$BROKEN" | sed -n 's/^skill //p')
 KEY=$(echo "$BROKEN" | sed -n 's/^config //p')
 grep -q "^MISS skill $SKILL" "$TMP/out" && pass "(c) names the deleted skill" || fail "(c) names the deleted skill"
-grep -q "^MISS call planning.mjs status --dir" "$TMP/out" && pass "(c) names the dropped flag" || fail "(c) names the dropped flag"
+grep -q "^MISS call agile.mjs step --dir" "$TMP/out" && pass "(c) names the dropped flag" || fail "(c) names the dropped flag"
 grep -q "^MISS config $KEY" "$TMP/out" && pass "(c) names the removed config key" || fail "(c) names the removed config key"
-grep -q "^MISS major 5" "$TMP/out" && pass "(c) names the version" || fail "(c) names the version"
+grep -q "^MISS major $MAJOR" "$TMP/out" && pass "(c) names the version" || fail "(c) names the version"
 grep -q ', 4 missing$' "$TMP/out" && pass "(c) summary says 4 missing" || fail "(c) summary says 4 missing"
 
 # (d) bad root: 2, argv, CADENCE_ROOT and nothing at all

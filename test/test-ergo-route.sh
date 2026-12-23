@@ -12,6 +12,9 @@ printf '{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:4000","ANTHROPIC_MODEL":"
 : > "$T/up"
 export ERGO_HEALTH_URL="file://$T/up"
 export DISPATCH_READY_TIMEOUT=0
+# A dispatch that gets past its refusals must never reach the user's tmux server.
+unset TMUX DISPATCH_CODE_MODE
+export TMUX_TMPDIR="$T" ORCH_TMUX_SOCKET="ergo-test-$$"
 SRC="$ROOT/orchestration/lib/dispatch-task.sh"
 
 # build MODEL: print the worker launch command for MODEL
@@ -46,6 +49,19 @@ ERGO_HEALTH_URL="http://127.0.0.1:1/x" dispatch ergo >"$T/o" 2>"$T/e"; rc=$?
 ok "proxy down: dispatch exits 1" '[[ $rc -eq 1 ]]'
 ok "proxy down: one clear stderr line" '[[ "$(wc -l < "$T/e" | tr -d " ")" == 1 && "$(cat "$T/e")" == *"ergo proxy is not running"* ]]'
 ok "proxy down: no worktree started" '[[ ! -d "$T/fx/.claude/worktrees/lbl-ergo" ]]'
+
+# Code Mode and ergo cannot be combined, whatever the proxy's state
+no_trace() { # neither a worktree, a window nor a sessions row for lbl-ergo
+    [[ ! -d "$T/fx/.claude/worktrees/lbl-ergo" ]] \
+        && ! tmux -L "$ORCH_TMUX_SOCKET" list-windows -a -F '#{window_name}' 2>/dev/null | grep -qx lbl-ergo \
+        && [[ ! -e "$T/fx/.claude/session-state.db" || -z "$(sqlite3 "$T/fx/.claude/session-state.db" "SELECT 1 FROM sessions WHERE agent_id = 'lbl-ergo';")" ]]
+}
+for state in up down; do
+    url="file://$T/up"; [[ $state == up ]] || url="http://127.0.0.1:1/x"
+    DISPATCH_CODE_MODE=1 ERGO_HEALTH_URL="$url" dispatch ergo >"$T/o" 2>"$T/e"; rc=$?
+    ok "code mode with ergo, proxy $state: refused with the Code Mode message, no worktree, window or row" \
+        '[[ $rc -eq 1 && "$(cat "$T/e")" == *"DISPATCH_CODE_MODE=1 and DISPATCH_MODEL=ergo cannot be combined"* ]] && no_trace'
+done
 
 # ergo-route.sh absent: ergo is an invalid model again
 mkdir -p "$T/h" && cp -R "$ROOT/orchestration" "$T/h/orchestration"

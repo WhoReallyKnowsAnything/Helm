@@ -1,6 +1,6 @@
 #!/bin/bash
 # orchestration/hooks/worker-relay.sh
-# SessionStart, Stop, PostToolUse, UserPromptSubmit and PreToolUse hook (D-02,
+# SessionStart, Stop, PostToolUse, PostToolUseFailure, UserPromptSubmit and PreToolUse hook (D-02,
 # D-06): writes a live worker's start, idle, busy and commit events and its Claude session id into its state row,
 # so the orchestrator never depends on the model calling SendMessage. The fourth
 # event, done, is NOT written here: only the worker's final
@@ -26,7 +26,9 @@
 #
 # Payload fields (SPIKE.md C6 for SessionStart and Stop; the PostToolUse shape
 # was captured live on Claude Code 2.1.310): hook_event_name, cwd, session_id;
-# Stop: last_assistant_message; PostToolUse: tool_name, tool_input.command.
+# Stop: last_assistant_message; PostToolUse: tool_name, tool_input.command;
+# PostToolUseFailure (captured live on 2.1.355): the same two, plus error and
+# is_interrupt.
 
 _NODE_BIN="$(command -v node 2>/dev/null)"
 [[ -n "$_NODE_BIN" ]] || exit 0
@@ -37,8 +39,8 @@ source "$SCRIPT_DIR/lib/session-state.sh" 2>/dev/null || exit 0
 
 INPUT="$(cat)"
 
-# json_field dotted.path: one string field of the payload, empty for anything
-# that is not a string. One node call per field: a command or message can hold
+# json_field dotted.path: one string field of the payload (a true boolean reads
+# as "true"), empty for anything else. One node call per field: a command or message can hold
 # any byte, so no tab-joined read. Exit 1 only when the payload is not JSON.
 json_field() {
   printf '%s' "$INPUT" | "$_NODE_BIN" -e "
@@ -47,18 +49,19 @@ json_field() {
     process.stdin.on('end',()=>{
       try{
         const v=process.argv[1].split('.').reduce((o,k)=>o==null?undefined:o[k],JSON.parse(d));
-        process.stdout.write(typeof v==='string'?v:'');
+        process.stdout.write(typeof v==='string'?v:v===true?'true':'');
       }catch{ process.exit(1) }
     });
   " "$1" 2>/dev/null
 }
 
-# record_test_failure command: D-12. A failed test run (runner command, non-zero
-# [exit:N] in the output text, failure signature) becomes one line in the
-# project's failure log. Returns early on a command that is no runner, so the
-# common ctx_shell call costs no extra process. Callers silence it.
+# record_test_failure command [text]: D-12. A failed test run (runner command,
+# non-zero [exit:N] in the output text, failure signature) becomes one line in the
+# project's failure log. Without text, the payload's tool_response is read.
+# Returns early on a command that is no runner, so the common shell call costs no
+# extra process. Callers silence it.
 record_test_failure() {
-  local cmd="$1" text line dbp root runner="bash" r rest w path=""
+  local cmd="$1" text="${2-}" line dbp root runner="bash" r rest w path=""
   source "$SCRIPT_DIR/lib/test-failure.sh" 2>/dev/null || return 0
   source "$SCRIPT_DIR/lib/failure-log.sh" 2>/dev/null || return 0
   test_failure_runner "$cmd" || return 0
@@ -76,7 +79,7 @@ record_test_failure() {
       }catch{}
     });
   '
-  text="$(printf '%s' "$INPUT" | "$_NODE_BIN" -e "$js")" || return 0
+  [[ -n "$text" ]] || text="$(printf '%s' "$INPUT" | "$_NODE_BIN" -e "$js")" || return 0
   line="$(test_failure_match "$cmd" "$text")" || return 0
   dbp="$(session_state_db_path "$WORKER_ROOT")" || return 0
   root="${dbp%/.claude/session-state.db}"
@@ -194,7 +197,17 @@ case "$(json_field hook_event_name)" in
       printf '%s' "$BLOCK_JSON"
     fi
     ;;
-  PostToolUse)
+  PostToolUse|PostToolUseFailure)
+    # A failed native Bash call ran too: "error" starts with "Exit code N" and
+    # holds the output, and the code is appended as the [exit:N] marker
+    # test_failure_match reads. An interrupted call, or an error with no exit
+    # code, is no proof the call ran.
+    FAIL_TEXT=""
+    if [[ "$(json_field hook_event_name)" == PostToolUseFailure ]]; then
+      ERR="$(json_field error)"
+      [[ "$ERR" =~ ^Exit\ code\ ([0-9]+) && "$(json_field is_interrupt)" != true ]] || exit 0
+      FAIL_TEXT="$ERR"$'\n'"[exit:${BASH_REMATCH[1]}]"
+    fi
     # The call finished, so it is no longer waiting for approval: put a blocked
     # row back to running.
     # A worker with a live gate hold is still waiting on another call (parallel
@@ -222,18 +235,20 @@ case "$(json_field hook_event_name)" in
       [[ "$(session_state_read "$AGENT" 2>/dev/null)" == blocked ]] \
         && session_state_update_status "$AGENT" running >/dev/null
     fi
-    case "$(json_field tool_name)" in
-      Bash|mcp__lean-ctx__ctx_shell)
+    TOOL_NAME="$(json_field tool_name)"
+    case "$TOOL_NAME" in
+      Bash|mcp__*)
+        # An MCP tool that runs a shell command carries it in tool_input.command.
         # Same pattern as git-approval-gate.sh. A false positive (a git log that
         # mentions "commit") only records the latest subject again.
         TOOL_CMD="$(json_field tool_input.command)"
         if printf '%s' "$TOOL_CMD" | grep -qE -- '\bgit\b[^;|&]*\bcommit\b'; then
           session_state_record_event "$AGENT" commit "$(git -C "$CWD" log -1 --format=%s 2>/dev/null)" >/dev/null
         fi
-        # ctx_shell only: its exit sits in the text as [exit:N]. A native Bash
-        # failure fires PostToolUseFailure, which this hook is not registered for.
-        if [[ "$(json_field tool_name)" == mcp__lean-ctx__ctx_shell ]]; then
-          record_test_failure "$TOOL_CMD" >/dev/null 2>&1 || true
+        # An MCP shell tool reports a failed command as a successful call, with
+        # [exit:N] in its text. A native Bash success has no failure to read.
+        if [[ -n "$FAIL_TEXT" || "$TOOL_NAME" != Bash && -n "$TOOL_CMD" ]]; then
+          record_test_failure "$TOOL_CMD" "$FAIL_TEXT" >/dev/null 2>&1 || true
         fi
         ;;
     esac

@@ -40,8 +40,7 @@ struct MergeModelTests {
         merge: MergeReview.Run = MergeReview.Run(output: marker, status: 0),
         environment: @escaping @Sendable () throws -> [String: String] = { ["PATH": "/usr/bin"] },
         notice: InboxDelivery.Outcome = .sent, mergeDelay: TimeInterval = 0,
-        check: (@Sendable () -> PullRequestLookupResult)? = nil, allowUnknown: Bool = false,
-        uat: (@Sendable () -> UATGate.Verdict)? = nil
+        check: (@Sendable () -> PullRequestLookupResult)? = nil, allowUnknown: Bool = false
     ) -> MergeModel {
         MergeModel(
             label: "alpha", title: title,
@@ -55,7 +54,7 @@ struct MergeModelTests {
             },
             deliver: { steps.add($0); return notice },
             willRun: { steps.fired() },
-            pullRequestCheck: check, unknownPullRequestAllowed: allowUnknown, uatGate: uat)
+            pullRequestCheck: check, unknownPullRequestAllowed: allowUnknown)
     }
 
     private func outcome(_ model: MergeModel) -> MergeModel.Outcome? {
@@ -300,55 +299,6 @@ struct MergeModelTests {
         guard case .refused(let text) = model.state else { Issue.record("expected a refusal"); return }
         #expect(text.contains("not finished"))
         #expect(steps.merges == 0)
-    }
-
-    // MARK: G3 (UAT gate)
-
-    @Test func aBlockedUatAtOpenRefusesAndRunsNoPreview() async {
-        let steps = Steps(reads: [finished])
-        let model = model(steps, uat: { .blocked("UAT is not complete: 1 pending") })
-        await model.open()
-        #expect(model.state == .refused("Merge is off: UAT is not complete: 1 pending. Nothing was run."))
-        #expect(steps.previews == 0 && steps.merges == 0)
-    }
-
-    @Test func aCheckingUatAtOpenRefuses() async {
-        let steps = Steps(reads: [finished])
-        let model = model(steps, uat: { .checking })
-        await model.open()
-        #expect(model.state == .refused("Merge is off: checking UAT. Nothing was run."))
-        #expect(steps.previews == 0)
-    }
-
-    @Test func aUatThatTurnsPartialBeforeConfirmRunsNoMerge() async {
-        let steps = Steps(reads: [finished])
-        let seq = VerdictSequence([.allowed, .blocked("UAT is not complete: 1 fail")])
-        let model = model(steps, uat: { seq.next() })
-        await model.open()
-        #expect(steps.previews == 1)
-        await model.confirm()
-        #expect(model.state == .refused("Merge is off: UAT is not complete: 1 fail. Nothing was run."))
-        #expect(steps.merges == 0 && steps.willRun == 0)
-    }
-
-    @Test(arguments: [UATGate.Verdict.allowed, .confirmSkipped(1), .notGated])
-    func anOpenUatGateLetsTheNormalFlowRun(verdict: UATGate.Verdict) async {
-        let steps = Steps(reads: [finished, finished, merged])
-        let model = model(steps, uat: { verdict })
-        await model.open()
-        await model.confirm()
-        #expect(steps.previews == 1 && steps.merges == 1)
-        #expect(outcome(model)?.verdict == .merged)
-    }
-}
-
-private final class VerdictSequence: @unchecked Sendable {
-    private let lock = NSLock()
-    private var items: [UATGate.Verdict]
-    init(_ items: [UATGate.Verdict]) { self.items = items }
-    func next() -> UATGate.Verdict {
-        lock.lock(); defer { lock.unlock() }
-        return items.count > 1 ? items.removeFirst() : items[0]
     }
 }
 

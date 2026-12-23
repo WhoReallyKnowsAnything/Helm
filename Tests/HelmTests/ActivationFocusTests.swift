@@ -146,7 +146,6 @@ struct ActivationFocusTests {
         #expect(window.makeFirstResponder(transcript))
         try await Task.sleep(for: .milliseconds(100))
         #expect(CardKeys.mayClaimFocus(in: window))
-        #expect(!CardKeys.fieldIsEditing(in: window))
     }
 
     @Test func aHalfTypedEditableMessageStillBlocksTheClaim() async throws {
@@ -160,7 +159,6 @@ struct ActivationFocusTests {
         #expect(window.makeFirstResponder(field))
         try await Task.sleep(for: .milliseconds(100))
         #expect(!CardKeys.mayClaimFocus(in: window))
-        #expect(CardKeys.fieldIsEditing(in: window))
     }
 
     @Test func aKeyNotificationClaimsOnlyForTheBoxsOwnWindow() {

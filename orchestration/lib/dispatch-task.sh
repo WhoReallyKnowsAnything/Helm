@@ -22,16 +22,17 @@ _slugify() {
 _sq_quote() {
     printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
 }
-# _build_launch_cmd label session_dir model effort inbox out [claude_session_id] [orch_name]
+# _build_launch_cmd label session_dir model effort inbox out [claude_session_id] [orch_name] [code_mode]
 # Prints the command line a worker's tmux window runs. One builder for dispatch
 # and resume (D-16). An empty effort leaves out --effort. A claude_session_id
 # adds --resume after the other flags (the spike accepts either order); it ends
 # up inside a shell command, so anything outside [A-Za-z0-9_-]{1,128} is refused.
 # orch_name is the orchestrator's roster name; it is told to the worker through
 # --append-system-prompt so SendMessage reaches its own project's orchestrator.
+# code_mode 1 turns Code Mode on; the caller passes it, never the environment here.
 # The headless pipeline (inbox in, out log out) comes from tmux_headless_cmd.
 _build_launch_cmd() {
-    local label="$1" session_dir="$2" model="$3" effort="$4" inbox="$5" out="$6" resume_id="${7:-}" orch_name="${8:-}"
+    local label="$1" session_dir="$2" model="$3" effort="$4" inbox="$5" out="$6" resume_id="${7:-}" orch_name="${8:-}" code_mode="${9:-}"
     local script_dir effort_flag="" resume_flag="" orch_flag="" resume_re='^[A-Za-z0-9_-]{1,128}$'
     script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
     if [[ -n "$effort" ]]; then
@@ -84,6 +85,9 @@ _build_launch_cmd() {
     if [[ "$model" == ergo ]]; then # opt-in; ergo-route.sh owns it (delete the file to remove)
         source "$script_dir/orchestration/lib/ergo-route.sh" 2>/dev/null && model_flags="$(ergo_launch_flags)" || return 1
     fi
+    if [[ "$code_mode" == 1 ]]; then # under -p only the --settings env block turns it on, not the process env
+        model_flags+=" --settings $(_sq_quote '{"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}')"
+    fi
     # The report tool (Phase 3, D-07, D-12): additive --mcp-config (no --strict-mcp-config)
     # and a named allow rule, so the call runs unheld in any permission mode. The path goes
     # into JSON and Claude expands ${...} in it, so an unsafe script_dir leaves both flags out.
@@ -95,7 +99,7 @@ _build_launch_cmd() {
     fi
     claude_cmd="env -u TMUX CLAUDE_IN_TMUX=1${env_rules} claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages${model_flags}${effort_flag} --permission-mode auto --permission-prompt-tool stdio${report_flags} --name $(_sq_quote "$label") --append-system-prompt-file $(_sq_quote "$script_dir/orchestration/prompts/worker-dependency-awareness.md")${orch_flag}${resume_flag}"
     pipeline="$(tmux_headless_cmd "$inbox" "$out" "$claude_cmd")" || return 1
-    printf '%s' "cd $(_sq_quote "$session_dir") && command -v lean-ctx &>/dev/null && lean-ctx session task $(_sq_quote "$label"); claude update >/dev/null 2>&1 || true; ${pipeline}"
+    printf '%s' "cd $(_sq_quote "$session_dir") && claude update >/dev/null 2>&1 || true; ${pipeline}"
 }
 # _tmux_window_exists base label: succeeds when session base has a window named
 # exactly label. The = prefix makes tmux match the session name exactly; the
@@ -214,57 +218,34 @@ if [[ "${1:-}" == "--artifact-exists" ]]; then
     fi
     exit 1
 fi
-# --cycle-open: exit 0 = a cycle is open (roadmap holds >= 1 phase), 1 = none
-# (0 phases, or no .planning/), 2 = script error. Reads no task text and takes
-# no further arguments; every value stays a quoted argv element, never eval'd.
-# Agile project (.planning/records/state.json holds "path":"agile"): asks
-# `config.mjs get git.release_branch_name` instead (Cadence 5.x: `agile.mjs step`
-# no longer names the release); exit 0 = a release is open (a string), 1 = none,
-# and 1 for every failure too (never 2): task text then goes out unwrapped, never
-# in a cycle that does not exist. planning.mjs and agile.mjs are not run there.
+# --cycle-open: exit 0 = a cycle is open (a release on an agile project), 1 = none,
+# 2 = script error. Reads no task text and takes no further arguments; every value
+# stays a quoted argv element, never eval'd.
+# Only an agile project (.planning/records/state.json holds "path":"agile") has a
+# cycle. The release is cadence.releaseBranch in local git config, else what
+# `config.mjs get git.release_branch_name` names. Every failure there is 1 (never
+# 2): task text then goes out unwrapped, never in a cycle that does not exist.
 if [[ "${1:-}" == "--cycle-open" ]]; then
-    _co_err() { echo "dispatch-task.sh: --cycle-open: $1" >&2; exit 2; }
     PROJECT_ROOT="$(_resolve_project_root)" || exit 2
-    [[ -d "$PROJECT_ROOT/.planning" ]] || exit 1
     _co_state="$PROJECT_ROOT/.planning/records/state.json"
-    _co_agile=0
-    if [[ -r "$_co_state" ]]; then
-        if command -v jq >/dev/null 2>&1; then
-            jq -e '.path == "agile"' "$_co_state" >/dev/null 2>&1 && _co_agile=1
-        else
-            grep -Eq '"path"[[:space:]]*:[[:space:]]*"agile"' "$_co_state" 2>/dev/null && _co_agile=1
-        fi
+    [[ -r "$_co_state" ]] || exit 1
+    if command -v jq >/dev/null 2>&1; then
+        jq -e '.path == "agile"' "$_co_state" >/dev/null 2>&1 || exit 1
+    else
+        grep -Eq '"path"[[:space:]]*:[[:space:]]*"agile"' "$_co_state" 2>/dev/null || exit 1
     fi
-    if [[ "$_co_agile" -eq 1 ]]; then
-        command -v jq >/dev/null 2>&1 || exit 1
-        command -v node >/dev/null 2>&1 || exit 1
-        _co_plugins="$HOME/.claude/plugins/installed_plugins.json"
-        [[ -f "$_co_plugins" ]] || exit 1
-        _co_install="$(jq -r '[.plugins["cadence@cadence"][]?.installPath // empty][0] // empty' "$_co_plugins" 2>/dev/null)" || exit 1
-        [[ -n "$_co_install" ]] || exit 1
-        _co_config_mjs="$_co_install/cadence-core/bin/config.mjs"
-        [[ -f "$_co_config_mjs" ]] || exit 1
-        _co_out="$(node "$_co_config_mjs" get --file "$PROJECT_ROOT/.planning/config.json" git.release_branch_name 2>/dev/null)" || exit 1
-        printf '%s' "$_co_out" | jq -e '.ok == true and ((.values["git.release_branch_name"] | type) == "string")' >/dev/null 2>&1 && exit 0
-        exit 1
-    fi
-    command -v jq >/dev/null 2>&1 || _co_err "jq not found"
-    command -v node >/dev/null 2>&1 || _co_err "node not found"
+    [[ -n "$(command git -C "$PROJECT_ROOT" config --local --get cadence.releaseBranch 2>/dev/null)" ]] && exit 0
+    command -v jq >/dev/null 2>&1 || exit 1
+    command -v node >/dev/null 2>&1 || exit 1
     _co_plugins="$HOME/.claude/plugins/installed_plugins.json"
-    [[ -f "$_co_plugins" ]] || _co_err "no plugins file at $_co_plugins"
-    _co_install=""
-    _co_install="$(jq -r '[.plugins["cadence@cadence"][]?.installPath // empty][0] // empty' "$_co_plugins" 2>/dev/null)" || _co_install=""
-    [[ -n "$_co_install" ]] || _co_err "no cadence@cadence entry"
-    _co_planning="$_co_install/cadence-core/bin/planning.mjs"
-    [[ -f "$_co_planning" ]] || _co_err "planning.mjs not found"
-    _co_out=""
-    _co_rc=0
-    _co_out="$(node "$_co_planning" status --dir "$PROJECT_ROOT/.planning" 2>/dev/null)" || _co_rc=$?
-    [[ "$_co_rc" -eq 0 ]] || _co_err "status exited $_co_rc"
-    _co_total=""
-    _co_total="$(printf '%s' "$_co_out" | jq -r 'if .ok == true and ((.total | type) == "number") then .total else empty end' 2>/dev/null)" || _co_total=""
-    [[ "$_co_total" =~ ^[0-9]+$ ]] || _co_err "unreadable status output"
-    [[ "$_co_total" -ge 1 ]] && exit 0
+    [[ -f "$_co_plugins" ]] || exit 1
+    _co_install="$(jq -r '[.plugins["cadence@cadence"][]?.installPath // empty][0] // empty' "$_co_plugins" 2>/dev/null)" || exit 1
+    [[ -n "$_co_install" ]] || exit 1
+    _co_config_mjs="$_co_install/cadence-core/bin/config.mjs"
+    [[ -f "$_co_config_mjs" ]] || exit 1
+    # CADENCE_CONVERT=off: a 6.0.1+ read otherwise moves settings and deletes .planning/config.json.
+    _co_out="$(cd "$PROJECT_ROOT" && CADENCE_CONVERT=off node "$_co_config_mjs" get git.release_branch_name 2>/dev/null)" || exit 1
+    printf '%s' "$_co_out" | jq -e '.ok == true and ((.values["git.release_branch_name"] | type) == "string")' >/dev/null 2>&1 && exit 0
     exit 1
 fi
 # Read-only. notified_at is stamped only by an explicit --mark-notified issued
@@ -666,9 +647,9 @@ if [[ "$1" == "--resume" ]]; then
     [[ -f "$_rs_db" ]] || { echo "nothing to resume: $_rs_db does not exist"; exit 0; }
     _rs_us=$'\x1f'
     _rs_rows="$(command sqlite3 -cmd ".timeout 5000" -separator "$_rs_us" "$_rs_db" \
-        "SELECT agent_id, status, worktree_path, COALESCE(model,''), COALESCE(effort,''), COALESCE(claude_session_id,'') FROM sessions ORDER BY created_at, agent_id;")" \
+        "SELECT agent_id, status, worktree_path, COALESCE(model,''), COALESCE(effort,''), COALESCE(claude_session_id,''), COALESCE(code_mode,'') FROM sessions ORDER BY created_at, agent_id;")" \
         || _rs_fail "cannot read $_rs_db"
-    while IFS="$_rs_us" read -r _rs_label _rs_status _rs_dir _rs_model _rs_effort _rs_sid; do
+    while IFS="$_rs_us" read -r _rs_label _rs_status _rs_dir _rs_model _rs_effort _rs_sid _rs_code_mode; do
         [[ -n "$_rs_label" ]] || continue
         _rs_why=""
         case "$_rs_status" in
@@ -701,7 +682,7 @@ if [[ "$1" == "--resume" ]]; then
             { read -r _rs_sfdir; read -r _rs_inbox; read -r _rs_out; } < <(session_files_paths "$PROJECT_ROOT" "$_rs_label" 2>/dev/null) || true
             if [[ -z "$_rs_inbox" ]]; then
                 _rs_why="the label is not a valid session name"
-            elif ! _rs_cmd="$(_build_launch_cmd "$_rs_label" "$_rs_dir" "${_rs_model:-sonnet[1m]}" "$_rs_effort" "$_rs_inbox" "$_rs_out" "$_rs_sid" "$(orch_session_name "$PROJECT_ROOT")" 2>/dev/null)"; then
+            elif ! _rs_cmd="$(_build_launch_cmd "$_rs_label" "$_rs_dir" "${_rs_model:-sonnet[1m]}" "$_rs_effort" "$_rs_inbox" "$_rs_out" "$_rs_sid" "$(orch_session_name "$PROJECT_ROOT")" "$_rs_code_mode" 2>/dev/null)"; then
                 _rs_why="the recorded Claude session ID is not a plain token"
             elif ! { session_files_create "$PROJECT_ROOT" "$_rs_label" && session_files_empty_inbox "$PROJECT_ROOT" "$_rs_label"; } 2>/dev/null; then
                 # D-09: empty inbox so tail -n +1 re-sends nothing; out log kept
@@ -801,6 +782,21 @@ if [[ -z "${_title//[[:space:]]/}" ]]; then
     exit 1
 fi
 
+case "${DISPATCH_CODE_MODE:-}" in
+    ""|0|1) ;;
+    *)
+        echo "dispatch-task.sh: invalid DISPATCH_CODE_MODE '${DISPATCH_CODE_MODE}' (expected 0, 1, or unset)" >&2
+        exit 1
+        ;;
+esac
+# Above the ergo check, so a stopped proxy cannot replace this message.
+if [[ "${DISPATCH_CODE_MODE:-}" == 1 && "${DISPATCH_MODEL:-}" == ergo ]]; then
+    echo "dispatch-task.sh: DISPATCH_CODE_MODE=1 and DISPATCH_MODEL=ergo cannot be combined (ergo passes its own --settings file)" >&2
+    exit 1
+fi
+# Code Mode is the default: 1 = on, empty = ordinary, for the launch line and the row alike.
+_code_mode=1
+if [[ "${DISPATCH_CODE_MODE:-}" == 0 || "${DISPATCH_MODEL:-}" == ergo ]]; then _code_mode=""; fi
 _ergo_model="" # opt-in model: set only while ergo-route.sh exists
 _ergo_route="$(dirname "${BASH_SOURCE[0]}")/ergo-route.sh"
 if [[ -f "$_ergo_route" ]]; then source "$_ergo_route"; _ergo_model=ergo; ergo_dispatch_check "${DISPATCH_MODEL:-}" || exit 1; fi
@@ -860,7 +856,7 @@ fi
 
 # Construct claude launch command (shared with resume, D-16)
 { read -r _sf_dir; read -r _sf_inbox; read -r _sf_out; } < <(session_files_paths "$PROJECT_ROOT" "$_label") || exit 1
-_worker_cmd="$(_build_launch_cmd "$_label" "$SESSION_DIR" "${DISPATCH_MODEL:-sonnet[1m]}" "${DISPATCH_EFFORT:-}" "$_sf_inbox" "$_sf_out" "" "$(orch_session_name "$PROJECT_ROOT")")" || exit 1
+_worker_cmd="$(_build_launch_cmd "$_label" "$SESSION_DIR" "${DISPATCH_MODEL:-sonnet[1m]}" "${DISPATCH_EFFORT:-}" "$_sf_inbox" "$_sf_out" "" "$(orch_session_name "$PROJECT_ROOT")" "$_code_mode")" || exit 1
 
 # A window with this exact name is a live worker's: stop before anything below
 # can write its row, remove its worktree or kill its window.
@@ -959,6 +955,12 @@ fi
 # failure prints the helper's own stderr line and does not fail the dispatch.
 if declare -f session_state_set_model_effort &>/dev/null; then
     session_state_set_model_effort "$_label" "${DISPATCH_MODEL:-sonnet[1m]}" "${DISPATCH_EFFORT:-}" || true
+fi
+
+# D-03: --resume reads this. A Code Mode session resumed without it is refused
+# by Claude Code. Written on every dispatch, so an ordinary one leaves it empty.
+if declare -f session_state_set_code_mode &>/dev/null; then
+    session_state_set_code_mode "$_label" "$_code_mode" || true
 fi
 
 # D-14, D-20: the cap, set after the row write (INSERT OR REPLACE resets it). A

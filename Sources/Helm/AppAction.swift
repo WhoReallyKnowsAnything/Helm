@@ -176,7 +176,11 @@ enum AppAction {
 
     /// The arguments after `claude` for row 62: the verdict's `--bg` plus `--resume <id>`, which `claude --help` documents as the
     /// form that continues that session in the background. The verdict's `<text>` slot is left out: `/background` takes no text.
-    static func backgroundArguments(sessionId: String) -> [String] { ["--bg", "--resume", sessionId] }
+    /// The Code Mode setting is always passed: a resume without it drops a Code Mode conversation out for good, and an ordinary
+    /// conversation stays ordinary with it.
+    static func backgroundArguments(sessionId: String) -> [String] {
+        ["--bg", "--resume", sessionId, "--settings", #"{"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}"#]
+    }
 
     /// Seconds the `claude --bg` call may take; it returns as soon as the agent is started.
     static let backgroundTimeoutSeconds = 30.0

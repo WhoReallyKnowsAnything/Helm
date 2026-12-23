@@ -25,7 +25,7 @@ struct WorkflowChipReadOnlyTests {
             .write(toFile: root + "/.planning/ROADMAP.md", atomically: true, encoding: .utf8)
         try "# Context\n\n- D-01: keep it.\n".write(toFile: root + "/.planning/phases/2/CONTEXT.md", atomically: true, encoding: .utf8)
         try fm.createDirectory(atPath: root + "/.planning/records", withIntermediateDirectories: true)
-        try ("{\"layout\":1,\"cycleOpen\":true,\"cursor\":null,\"phases\":["
+        try ("{\"layout\":1,\"path\":\"agile\",\"cycleOpen\":true,\"cursor\":null,\"phases\":["
              + "{\"n\":1,\"name\":\"First\",\"description\":\"a\",\"status\":\"unplanned\",\"plans\":[]},"
              + "{\"n\":2,\"name\":\"Second\",\"description\":\"b\",\"status\":\"planned\",\"plans\":[]}],\"requirements\":[]}\n")
             .write(toFile: root + "/.planning/records/state.json", atomically: true, encoding: .utf8)
@@ -52,7 +52,7 @@ struct WorkflowChipReadOnlyTests {
         let global = NSHomeDirectory() + "/.claude/cadence/config.json"
         let before = (FileManager.default.contents(atPath: trace), porcelain(root), mtime(root + "/.planning/config.json"), mtime(global))
 
-        // Case A: ten real refreshes (status, health, config check and the suggest read).
+        // Case A: ten real refreshes (agile step, config and config check).
         for _ in 0..<10 { _ = try WorkflowStore.liveSource(root).get() }
         #expect(FileManager.default.contents(atPath: trace) == before.0)
         #expect(porcelain(root) == before.1)
@@ -60,26 +60,27 @@ struct WorkflowChipReadOnlyTests {
         // Case B: a press of every chip type, a config fix and a fix-all, with a stub delivery.
         let lines = Lines()
         let store = WorkflowStore(
-            source: { _ in .success(WorkflowBoard(milestone: "m", rows: [])) }, liveness: { _ in nil },
+            source: { _ in .success(WorkflowBoard(title: "m")) }, liveness: { _ in nil },
             routing: StageRouting(defaults: UserDefaults(suiteName: "chips.\(UUID().uuidString)")!),
             makeDeliver: { _ in { lines.add($0); return .sent } },
             labels: { _ in .success([]) })
         store.point(at: root, base: "base")
         for _ in 0..<300 where store.panel == nil { try? await Task.sleep(for: .milliseconds(10)) }
         let chips: [CadenceChip] = [
-            .init(skill: "/cadence:cad-audit", phase: nil, rule: "r"),
-            .init(skill: "/cadence:cad-health", phase: nil, rule: "r"),
-            .init(skill: "/cadence:cad-coverage", phase: "1", rule: "r"),
-            .init(skill: "/cadence:cad-minimalism-review", phase: "1", rule: "r"),
-            .init(skill: "/cadence:cad-decision-review", phase: "2", argument: "D-01", rule: "r"),
+            .init(skill: "/cadence:cad-land", rule: "r"),
+            .init(skill: "/cadence:cad-docs-verify", rule: "r"),
+            .init(skill: "/cadence:cad-task", argument: "fix it", rule: "r"),
+            .init(skill: "/cadence:cad-minimalism-review", argument: ".planning/phases/1", rule: "r"),
+            .init(skill: "/cadence:cad-decision-review", argument: ".planning/phases/2/CONTEXT.md", rule: "r"),
         ]
         let rows = CadenceConfigCheck.recommended.map {
             CadenceConfigCheck.Row(key: $0.key, current: nil, recommended: $0.value, differs: true)
         }
-        let check = CadenceConfigCheck(rows: rows, warnings: [], reviewerModel: "sonnet", reviewerEffort: "medium")
+        let check = CadenceConfigCheck(rows: rows, warnings: [])
         let fixes = [check.fixChip(key: rows[0].key), check.fixAllChip()].compactMap { $0 }
         for chip in chips + fixes { await store.pressChip(chip) }
-        #expect(!lines.all.isEmpty)
+        // Fix and Fix All share the cad-config label, so the second waits for the first worker.
+        #expect(lines.all.count == chips.count + 1)
         #expect(porcelain(root, ".planning").isEmpty || porcelain(root, ".planning") == before.1)
         #expect(mtime(root + "/.planning/config.json") == before.2)
         #expect(mtime(global) == before.3)

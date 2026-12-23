@@ -44,8 +44,6 @@ final class MergeModel: ObservableObject, Identifiable {
     /// D-05: a fresh pull request lookup that Confirm runs right before `--merge`, because the store's state can be
     /// stale. Nil keeps the plain Plan 2 flow.
     private let pullRequestCheck: (@Sendable () -> PullRequestLookupResult)?
-    /// G3: a fresh UAT verdict that open and Confirm both run, because the UAT can turn partial in between. Nil keeps today's flow.
-    private let uatGate: (@Sendable () -> UATGate.Verdict)?
     /// True only when the sheet was opened through "Merge locally anyway": a failed lookup then no longer refuses.
     let unknownPullRequestAllowed: Bool
     private var environment: [String: String] = [:]
@@ -60,10 +58,8 @@ final class MergeModel: ObservableObject, Identifiable {
         deliver: @escaping @Sendable (String) -> InboxDelivery.Outcome,
         willRun: @escaping @MainActor () -> Void,
         pullRequestCheck: (@Sendable () -> PullRequestLookupResult)? = nil,
-        unknownPullRequestAllowed: Bool = false,
-        uatGate: (@Sendable () -> UATGate.Verdict)? = nil
+        unknownPullRequestAllowed: Bool = false
     ) {
-        self.uatGate = uatGate
         self.label = label
         self.title = title
         self.readRow = readRow
@@ -79,8 +75,7 @@ final class MergeModel: ObservableObject, Identifiable {
     /// The real steps for one worker: `folder` is the project's main checkout, `base` the orchestrator's session.
     convenience init(
         label: String, title: String?, folder: String, base: String, willRun: @escaping @MainActor () -> Void,
-        pullRequestCheck: (@Sendable () -> PullRequestLookupResult)? = nil, unknownPullRequestAllowed: Bool = false,
-        uatGate: (@Sendable () -> UATGate.Verdict)? = nil
+        pullRequestCheck: (@Sendable () -> PullRequestLookupResult)? = nil, unknownPullRequestAllowed: Bool = false
     ) {
         self.init(
             label: label, title: title,
@@ -93,8 +88,7 @@ final class MergeModel: ObservableObject, Identifiable {
             preview: { MergeReview.preview(label: label, folder: folder, environment: $0) },
             merge: { MergeReview.merge(label: label, folder: folder, environment: $0) },
             deliver: { InboxDelivery.deliver($0, base: base) },
-            willRun: willRun, pullRequestCheck: pullRequestCheck, unknownPullRequestAllowed: unknownPullRequestAllowed,
-            uatGate: uatGate)
+            willRun: willRun, pullRequestCheck: pullRequestCheck, unknownPullRequestAllowed: unknownPullRequestAllowed)
     }
 
     /// D-04: the orchestrator never writes `status='done'` (phase 2 D-05), so a finished worker is exactly this.
@@ -110,10 +104,6 @@ final class MergeModel: ObservableObject, Identifiable {
         let readRow = self.readRow
         if let refusal = Self.refusal(for: await Task.detached(operation: { readRow() }).value, label: label) {
             state = .refused(refusal)
-            return
-        }
-        if let why = await uatRefusal() {
-            state = .refused(why)
             return
         }
         let capture = captureEnvironment
@@ -137,10 +127,6 @@ final class MergeModel: ObservableObject, Identifiable {
             state = .refused(refusal)
             return
         }
-        if let why = await uatRefusal() {
-            state = .refused(why)
-            return
-        }
         if let check = pullRequestCheck {
             switch await Task.detached(operation: { check() }).value {
             case .found(let pullRequest) where pullRequest.isOpen:
@@ -159,16 +145,6 @@ final class MergeModel: ObservableObject, Identifiable {
         var outcome = Self.outcome(label: label, run: run, rowAfter: after)
         if outcome.verdict == .merged { outcome.notice = await sendNotice() }
         state = .result(outcome)
-    }
-
-    /// The refusal text when G3 is closed (blocked or still checking), else nil. Runs off the main actor.
-    private func uatRefusal() async -> String? {
-        guard let gate = uatGate else { return nil }
-        switch await Task.detached(operation: { gate() }).value {
-        case .blocked(let reason): return "Merge is off: \(reason). Nothing was run."
-        case .checking: return "Merge is off: checking UAT. Nothing was run."
-        case .notGated, .confirmSkipped, .allowed: return nil
-        }
     }
 
     // MARK: pure steps

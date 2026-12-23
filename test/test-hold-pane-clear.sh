@@ -92,6 +92,18 @@ else
     fail "answered call: no pending record appeared"
 fi
 
+# 1b. An answered call that ran and failed fires PostToolUseFailure instead.
+ph_reset
+ph_start "$(payload PermissionRequest sess-1 Bash "$BASH_IN")"
+if ph_wait_pending 1 5; then
+    relay "$(payload PostToolUseFailure sess-1 Bash "$BASH_IN" toolu_a | jq -c '. + {error:"Exit code 1\n\nx",is_interrupt:false}')"
+    check "answered failed call: hook ends after its PostToolUseFailure" ph_wait_gone "$PH_PID" 4
+    check "answered failed call: hook printed no allow" no_allow "$PH_OUTF"
+    check "answered failed call: no decision file was written" no_decision
+else
+    fail "answered failed call: no pending record appeared"
+fi
+
 # 2. A parallel call (other op) keeps its hold.
 ph_reset
 ph_start "$(payload PermissionRequest sess-1 Bash "$BASH_IN")"; A_PID=$PH_PID

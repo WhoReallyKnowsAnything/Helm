@@ -33,16 +33,6 @@ struct ContentView: View {
     @StateObject private var pullRequests = PullRequestStore()
     /// The "ask the orchestrator to merge" request of the selected worker (D-05).
     @StateObject private var prRequest = PRMergeRequest()
-    /// G3 (D-06): the selected `cad-verify-p<N>` worker's UAT verdict. Not gated for every other label.
-    @StateObject private var uatGate = UATGateStore()
-    /// G3 override (D-09): the capture request to a live verify worker and the grant after its fresh done mark.
-    @StateObject private var overrideStore = UATOverrideStore()
-    /// A complete UAT with skipped items asks first (D-08); `proceed` runs only on the confirm button.
-    @State private var skippedConfirm: SkippedConfirm?
-    private struct SkippedConfirm {
-        var count: Int
-        var proceed: () -> Void
-    }
     /// True while a Mark done run is going, so a second press does nothing. `markDoneText` is the failure line under the strip.
     @State private var markingDone = false
     @State private var markDoneText: String?
@@ -120,7 +110,6 @@ struct ContentView: View {
             markScreenSwitch()
             syncPullRequest()
         }
-        .onChange(of: selectedRow) { syncUATGate() }
         // The worker turned finished while it stayed selected: look up again (D-15). A newly selected worker already has its own lookup.
         .onChange(of: finishedSelection) { old, new in
             if new.worker != nil, old.worker == new.worker, !old.finished, new.finished { pullRequests.refresh() }
@@ -142,14 +131,8 @@ struct ContentView: View {
             selectFocusedWorker()
             syncRequests()
             if case .loaded(let loaded) = workers.result { workflow.setRows(loaded.rows) }
-            syncOverride()
         }
-        .onChange(of: workflow.endedLabels) { syncOverride() }
-        .onAppear { overrideStore.onGranted = { overrideGranted($0) } }
-        .onChange(of: requests.entries) {
-            workflow.setPendingQuestions(requests.pendingQuestionLabels)
-        }
-        .onChange(of: store.snapshot.windows) { syncRequests(); workflow.recheckLive(); workflow.recomputeOverlays() }
+        .onChange(of: store.snapshot.windows) { syncRequests(); workflow.recheckLive(); workflow.recheckWorkers() }
         .onChange(of: openProjects.records) { openLogs.follow(openProjects.records.map(\.folder)) }
         .onChange(of: openLogs.paths) { followLogs() }
         .onChange(of: openLogs.states) { syncRequests() }
@@ -166,14 +149,10 @@ struct ContentView: View {
     private func startMerge(_ row: WorkerRow, base: String, unknownPullRequestAllowed: Bool = false) {
         guard let folder = projectFolder else { return }
         let label = row.agentId, worktree = row.worktreePath
-        var gate: (@Sendable () -> UATGate.Verdict)?
-        if UATGate.phase(ofLabel: label) != nil, !overrideStore.granted.contains(label) {
-            gate = { UATGateCheck().run(project: folder, row: row) }
-        }
         mergeModel = MergeModel(
             label: label, title: row.taskTitle, folder: folder, base: base, willRun: { nav = nav.showingTree() },
             pullRequestCheck: { PullRequestLookup.find(folder: folder, label: label, worktree: worktree) },
-            unknownPullRequestAllowed: unknownPullRequestAllowed, uatGate: gate)
+            unknownPullRequestAllowed: unknownPullRequestAllowed)
     }
 
     private func markScreenSwitch() {
@@ -186,7 +165,6 @@ struct ContentView: View {
     private func syncPullRequest() {
         prRequest.reset()
         markDoneText = nil
-        syncUATGate()
         guard let folder = projectFolder, let label = selectedWorker else {
             pullRequests.clear()
             return
@@ -195,30 +173,7 @@ struct ContentView: View {
         pullRequests.select(lookup: { PullRequestLookup.find(folder: folder, label: label, worktree: worktree) })
     }
 
-    /// Points the G3 store at the selected worker's row, or clears it.
-    private func syncUATGate() {
-        uatGate.point(project: selectedWorker == nil ? nil : projectFolder, row: selectedRow)
-    }
-
-    /// Every merge route goes through the G3 press decision: stop shows the reason, confirm asks about the skipped items.
-    private func gatedPress(_ proceed: @escaping () -> Void) {
-        switch UATGate.press(uatGate.effective(granted: overrideStore.granted)) {
-        case .proceed: proceed()
-        case .confirm(let count): skippedConfirm = SkippedConfirm(count: count, proceed: proceed)
-        case .stop(let reason): markDoneText = "Merge is off: \(reason)"
-        }
-    }
-
-    /// Checks G3 once more right before the request line is typed, so a UAT that turned partial since the press sends nothing.
     private func sendRequest(_ row: WorkerRow, held: PullRequest, base: String) async {
-        if UATGate.phase(ofLabel: row.agentId) != nil, !overrideStore.granted.contains(row.agentId) {
-            guard let folder = projectFolder else { return }
-            let verdict = await Task.detached { UATGateCheck().run(project: folder, row: row) }.value
-            if case .stop(let reason) = UATGate.press(verdict) {
-                markDoneText = "Merge is off: \(reason)"
-                return
-            }
-        }
         await prRequest.send(number: held.number, label: row.agentId, title: row.taskTitle, base: base)
     }
 
@@ -226,10 +181,10 @@ struct ContentView: View {
     private func pressMerge(_ row: WorkerRow, base: String, kind: WorkerActions.MergeKind) {
         switch kind {
         case .local:
-            gatedPress { startMerge(row, base: base) }
+            startMerge(row, base: base)
         case .askOrchestrator(let number):
             guard case .loaded(let held?) = pullRequests.state, held.isOpen, held.number == number else { return }
-            gatedPress { Task { await sendRequest(row, held: held, base: base) } }
+            Task { await sendRequest(row, held: held, base: base) }
         }
     }
 
@@ -283,70 +238,12 @@ struct ContentView: View {
         teardownModel = TeardownModel(label: row.agentId, folder: folder, willRun: { nav = nav.showingTree() })
     }
 
-    /// D-13: the `dashboard` window's path in the selected base session. No git lookup, no walk-up.
-    /// The worktree of the phase's `cad-context-p<N>` worker row. The loader reads it only while it exists.
-    private func contextWorktree(_ phase: String) -> String? {
-        guard case .loaded(let state) = workers.result else { return nil }
-        let label = WorkflowDispatch.label(stage: .context, phase: phase)
-        return state.rows.last { $0.agentId == label && $0.worktreePath != nil }?.worktreePath
-    }
-
-    /// The worktree of the phase's `cad-verify-p<N>` worker row. The loader reads it only while it exists.
-    private func uatWorktree(_ phase: String) -> String? {
-        guard case .loaded(let state) = workers.result else { return nil }
-        let label = WorkflowDispatch.label(stage: .verify, phase: phase)
-        return state.rows.last { $0.agentId == label && $0.worktreePath != nil }?.worktreePath
-    }
-
-    /// The worktree of the last phase's `cad-milestone-p<N>` worker row.
-    private func milestoneWorktree() -> String? {
-        guard case .loaded(let state) = workers.result, let last = workflow.board?.status?.phases.last else { return nil }
-        let label = WorkflowDispatch.label(stage: .milestone, phase: last.n)
-        return state.rows.last { $0.agentId == label && $0.worktreePath != nil }?.worktreePath
-    }
-
-    private func executeWorktree(_ phase: String) -> String? {
-        guard case .loaded(let state) = workers.result else { return nil }
-        let label = WorkflowDispatch.label(stage: .execute, phase: phase)
-        return state.rows.last { $0.agentId == label && $0.worktreePath != nil }?.worktreePath
-    }
-
-    /// The inbox path of the phase's `cad-verify-p<N>` worker row, nil when it has none.
-    private func uatInbox(_ phase: String) -> String? {
-        guard case .loaded(let state) = workers.result else { return nil }
-        let label = WorkflowDispatch.label(stage: .verify, phase: phase)
-        return state.rows.last { $0.agentId == label }?.inboxPath
-    }
-
-    /// Current value of `review.triggers.plan.gate` from the board's config check, nil when unreadable.
-    private var planGate: String? {
-        guard case .success(let check)? = workflow.board?.configCheck else { return nil }
-        return check.rows.first { $0.key == PlanReviewActions.gateKey }?.current?.text
-    }
-
-    private var loadedRows: [WorkerRow] {
-        guard case .loaded(let state) = workers.result else { return [] }
-        return state.rows
-    }
-
-    /// Approve on the plan screen: the same merge sheet as the worker strip, with its own preview and Confirm.
-    private func approvePlan(_ label: String) {
-        guard let id = selection, case .loaded(let state) = workers.result,
-              let row = state.rows.last(where: { $0.agentId == label }) else { return }
-        startMerge(row, base: id)
-    }
-
     private var editorRows: [WorkerRow] {
         if case .loaded(let state) = workers.result { return state.rows }
         return []
     }
 
-    private func planWorktree(_ phase: String) -> String? {
-        guard case .loaded(let state) = workers.result else { return nil }
-        let label = WorkflowDispatch.label(stage: .plan, phase: phase)
-        return state.rows.last { $0.agentId == label && $0.worktreePath != nil }?.worktreePath
-    }
-
+    /// D-13: the `dashboard` window's path in the selected base session. No git lookup, no walk-up.
     private var projectFolder: String? {
         guard let id = selection else { return nil }
         return store.snapshot.windows.first { $0.session == id && $0.name == "dashboard" }?.path
@@ -493,17 +390,6 @@ struct ContentView: View {
             Button("Remove", role: .destructive) { openProjects.remove(openProjects.dormant(excluding: store.rows).map(\.id)) }
             Button("Cancel", role: .cancel) {}
         }
-        .alert(
-            skippedConfirm.map { UATGateStore.skippedConfirmation($0.count) } ?? "",
-            isPresented: Binding(get: { skippedConfirm != nil }, set: { if !$0 { skippedConfirm = nil } })
-        ) {
-            Button("Cancel", role: .cancel) {}
-            Button("Merge Anyway") {
-                let go = skippedConfirm?.proceed
-                skippedConfirm = nil
-                go?()
-            }
-        }
     }
 
     @ViewBuilder private var main: some View {
@@ -532,78 +418,25 @@ struct ContentView: View {
                                    questionBinding: QuestionBinding(requests), requestStamp: requests.stamp,
                                    dismissedReports: dismissedReports, onDismissReport: { dismissedReports.insert($0) })
                 // An editor opened from a workflow tab shares this branch, so the shell keeps its identity and the tab stays mounted (D-02).
-                case .workflow(let phase, let tab), .editor(_, _, .workflow(let phase, let tab)):
-                    WorkflowShellView(rows: workflow.board?.rows ?? [], phase: phase, tab: tab,
-                                      onPickPhase: { nav = nav.pickingPhase($0) }, onSelectTab: { nav = nav.pickingTab($0) },
-                                      editor: nav.openEditor.map { AnyView(EditorView(path: $0.path, line: $0.line, project: projectFolder, rows: editorRows)) },
-                                      holdBar: holdBar(root: false).map { AnyView($0) }) { tab in
+                case .workflow(let tab), .editor(_, _, .workflow(let tab)):
+                    WorkflowShellFrame(tab: tab, onSelectTab: { nav = nav.pickingTab($0) },
+                                       editor: nav.openEditor.map { AnyView(EditorView(path: $0.path, line: $0.line, project: projectFolder, rows: editorRows)) },
+                                       holdBar: holdBar(root: false).map { AnyView($0) }) {
                         switch tab {
-                        case "context" where !workflow.contextOpen.contains(phase):
-                            KitNotice(text: "Phase \(phase) has no context screen yet. It opens when the phase has context to show.").padding(Space.xxxl)
-                        case "plan" where !workflow.planOpen.contains(phase):
-                            KitNotice(text: "Phase \(phase) has no plan to review yet. It opens when the phase is planned.").padding(Space.xxxl)
-                        case "verify" where !workflow.uatOpen.contains(phase):
-                            KitNotice(text: "Phase \(phase) has no UAT to run yet. It opens when the phase reaches verify.").padding(Space.xxxl)
-                        case "execute" where !workflow.executeOpen.contains(phase):
-                            KitNotice(text: "Phase \(phase) has no run to follow yet. It opens when the phase starts to execute.").padding(Space.xxxl)
                         case "run" where projectFolder == nil:
                             KitNotice(text: "No project is open, so there is no run record. It opens when a project folder is set.").padding(Space.xxxl)
-                        case "milestone" where (workflow.board?.status?.phases ?? []).isEmpty:
-                            KitNotice(text: "This project has no phases to close yet. It opens when the roadmap has phases.").padding(Space.xxxl)
-                        case "execute":
-                            ExecuteScreenView(phase: phase, project: projectFolder, worktree: executeWorktree(phase),
-                                              overlay: workflow.overlays[phase]?.stage == .execute ? workflow.overlays[phase] : nil,
-                                              live: workflow.overlays[phase]?.stage == .execute
-                                                  && workflow.overlays[phase]?.state == .running
-                                                  && !workflow.endedLabels.contains(WorkflowDispatch.label(stage: .execute, phase: phase)),
-                                              requests: requests, onClear: { label in Task { await workflow.clear(label) } },
-                                              panel: workflow.panel, onPress: { Task { await workflow.press() } })
                         case "run":
-                            RunRecordView(project: projectFolder, rows: workflow.board?.rows ?? [], message: workflow.message)
-                        case "milestone":
-                            MilestoneScreenView(project: projectFolder, milestone: workflow.board?.milestone ?? "",
-                                                lastPhase: workflow.board?.status?.phases.last.flatMap { Int($0.n) }, worktree: milestoneWorktree(),
-                                                workerState: workflow.milestoneState, chipsOff: workflow.panel?.chipsOff,
-                                                onClose: { await workflow.closeMilestone() },
-                                                onOverride: { await workflow.overrideMilestone(reason: $0) },
-                                                onLand: { await workflow.landMilestone() },
-                                                requests: requests,
-                                                live: workflow.board?.status?.phases.last.map {
-                                                    !workflow.endedLabels.contains(WorkflowDispatch.label(stage: .milestone, phase: $0.n))
-                                                } ?? false,
-                                                onClear: { label in Task { await workflow.clear(label) } })
-                        case "context":
-                            ContextScreenView(phase: phase, project: projectFolder, worktree: contextWorktree(phase),
-                                              overlay: workflow.overlays[phase], requests: requests,
-                                              onClear: { label in Task { await workflow.clear(label) } },
-                                              panel: workflow.panel, onPress: { Task { await workflow.press() } })
-                        case "plan":
-                            PlanReviewView(phase: phase, project: projectFolder, worktree: planWorktree(phase),
-                                           overlay: workflow.overlays[phase], planned: workflow.planOpen.contains(phase),
-                                           requests: requests, onClear: { label in Task { await workflow.clear(label) } },
-                                           gate: planGate, onApprove: approvePlan, rows: loadedRows,
-                                           endedLabels: workflow.endedLabels)
-                        case "verify":
-                            UATScreenView(phase: phase, project: projectFolder, worktree: uatWorktree(phase),
-                                          overlay: workflow.overlays[phase]?.stage == .verify ? workflow.overlays[phase] : nil,
-                                          inbox: uatInbox(phase),
-                                          live: !workflow.endedLabels.contains(WorkflowDispatch.label(stage: .verify, phase: phase)),
-                                          requests: requests, onClear: { label in Task { await workflow.clear(label) } })
+                            RunRecordView(project: projectFolder, message: workflow.message)
                         default:
                             WorkflowBoardView(board: workflow.board, failure: workflow.failure, panel: workflow.panel,
-                                              message: workflow.message, overlays: workflow.overlays, held: workflow.held,
+                                              message: workflow.message, held: workflow.held,
                                               onClear: { label in Task { await workflow.clear(label) } },
-                                              phase: phase,
-                                              executePhases: workflow.executeOpen, onOpenExecute: { nav = nav.openingWorkflow(phase: $0, tab: "execute") },
-                                              holds: holds.holds,
                                               onPress: { Task { await workflow.press() } },
                                               onChip: { chip in Task { await workflow.pressChip(chip) } },
-                                              onOverride: { await workflow.sendOverride(reason: $0) },
                                               agileState: workflow.agileState,
                                               onAgile: { brief in Task { await workflow.pressAgile(brief: brief) } })
                         }
                     }
-                    .id("workflow-\(phase)")
                 case .terminal, .root:
                     panel(id).frame(maxWidth: .infinity, maxHeight: .infinity)
                 case .editor(let path, let line, _):
@@ -643,10 +476,7 @@ struct ContentView: View {
             showsTerminal: nav.screen == .tree && projectFolder != nil,
             onTerminal: { if let folder = projectFolder { nav = nav.openingShell(folder: folder) } },
             showsWorkflow: nav.showsWorkflowButton(hasFolder: projectFolder != nil, cadencePresent: integrations.status.showsWorkflow),
-            onWorkflow: {
-                let rows = workflow.board?.rows ?? []
-                nav = nav.openingWorkflow(phase: WorkflowTabs.defaultPhase(status: workflow.board?.status, rows: rows) ?? "", tab: "board")
-            },
+            onWorkflow: { nav = nav.openingWorkflow(tab: "board") },
             showsClear: { if case .shell = nav.screen { true } else { false } }(),
             onClear: { if let folder = projectFolder { ShellStore.shared.close(folder); shellEpoch += 1 } },
             projectCapUsd: { if case .loaded(let state) = workers.result { state.projectCapUsd } else { nil } }(),
@@ -746,41 +576,13 @@ struct ContentView: View {
     }
 
     private func actionsStrip(_ row: WorkerRow, base id: String) -> WorkerActionsView {
-        let verdict = uatGate.effective(granted: overrideStore.granted)
-        let eligibility = UATOverride.eligibility(verdict: verdict, row: row, liveness: overrideLiveness(row))
-        let actions = WorkerActions(row: row, pullRequest: pullRequests.state, uat: verdict, override: eligibility,
-                                    ended: workflow.deadLabels.contains(row.agentId))
-        var strip = WorkerActionsView(
+        let actions = WorkerActions(row: row, pullRequest: pullRequests.state, ended: workflow.deadLabels.contains(row.agentId))
+        return WorkerActionsView(
             actions: actions, onMerge: { pressMerge(row, base: id, kind: actions.mergeKind) },
             onTeardown: { startTeardown(row) }, onMarkDone: { pressMarkDone(row) },
             onClear: { Task { await workflow.clear(row.agentId) } },
             pullRequest: heldPullRequest, requestText: requestText,
-            onMergeAnyway: { gatedPress { startMerge(row, base: id, unknownPullRequestAllowed: true) } },
+            onMergeAnyway: { startMerge(row, base: id, unknownPullRequestAllowed: true) },
             onRefresh: { pullRequests.refresh() })
-        strip.overrideState = overrideStore.label == row.agentId ? overrideStore.state : .idle
-        strip.onOverride = { reason in
-            guard let phase = UATGate.phase(ofLabel: row.agentId) else { return }
-            overrideStore.send(reason: reason, row: row, eligibility: eligibility, phase: phase)
-        }
-        strip.onOverrideCancel = { overrideStore.cancel() }
-        return strip
-    }
-
-    /// A worker whose window tmux reports gone is not live. Until tmux answers, `endedLabels` is empty and the worker counts as live.
-    private func overrideLiveness(_ row: WorkerRow) -> UATOverride.Liveness {
-        .live(workflow.endedLabels.contains(row.agentId) ? [] : [row.agentId])
-    }
-
-    /// Feeds the override store the rows and the live set, and opens merge-review on a grant for the local route only.
-    private func syncOverride() {
-        guard case .loaded(let state) = workers.result else { return }
-        overrideStore.rowsChanged(state.rows, live: Set(state.rows.map(\.agentId)).subtracting(workflow.endedLabels))
-    }
-
-    private func overrideGranted(_ label: String) {
-        guard let row = selectedRow, row.agentId == label, let id = selection else { return }
-        if case .loaded(let held?) = pullRequests.state, held.isOpen { return }
-        startMerge(row, base: id)
     }
 }
-

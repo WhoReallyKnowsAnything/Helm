@@ -4,51 +4,48 @@ import Testing
 
 private final class Calls: @unchecked Sendable {
     private let lock = NSLock()
-    private var list: [String?] = []
-    func add(_ p: String?) { lock.lock(); list.append(p); lock.unlock() }
-    var all: [String?] { lock.lock(); defer { lock.unlock() }; return list }
+    private var list: [String] = []
+    func add(_ p: String) { lock.lock(); list.append(p); lock.unlock() }
+    var all: [String] { lock.lock(); defer { lock.unlock() }; return list }
 }
 
-private func okResult(_ phase: String?) -> RunRecordResult {
-    RunRecordResult(
-        render: RunRecordRender(file: phase ?? "all", roles: [], brackets: []))
+private func okResult(_ file: String) -> RunRecordResult {
+    RunRecordResult(render: RunRecordRender(file: file))
 }
 
 @MainActor @Suite(.serialized) struct RunRecordStoreTests {
-    @Test func opensOnceThenRunsOnlyOnScopeChangeAndRefresh() async {
+    @Test func opensOnceThenRunsOnlyOnRefresh() async {
         let calls = Calls()
-        let store = RunRecordStore(load: { _, phase in calls.add(phase); return okResult(phase) })
+        let store = RunRecordStore(load: { calls.add($0); return okResult($0) })
         await store.open(project: "/p")?.value
-        #expect(calls.all == [nil])
-        await store.select(phase: "1")?.value
-        #expect(calls.all == [nil, "1"])
+        #expect(calls.all == ["/p"])
         await store.refresh()?.value
-        #expect(calls.all == [nil, "1", "1"])
-        #expect(store.result?.render?.file == "1" && store.phase == "1")
+        #expect(calls.all == ["/p", "/p"])
+        #expect(store.result?.render?.file == "/p")
     }
 
     @Test func aFailureCarriesReasonsAndNoFigures() async {
-        let store = RunRecordStore(load: { _, _ in RunRecordResult(reasons: ["render broke"]) })
+        let store = RunRecordStore(load: { _ in RunRecordResult(reasons: ["render broke"]) })
         await store.open(project: "/p")?.value
         #expect(store.result?.reasons == ["render broke"] && store.result?.render == nil)
     }
 
     @Test func aSlowFirstLoadNeverReplacesTheSecond() async {
         let gate = DispatchSemaphore(value: 0)
-        let store = RunRecordStore(load: { _, phase in
-            if phase == nil { gate.wait() }
-            return okResult(phase)
+        let store = RunRecordStore(load: { project in
+            if project == "/slow" { gate.wait() }
+            return okResult(project)
         })
-        let first = store.open(project: "/p")
-        await store.select(phase: "2")?.value
+        let first = store.open(project: "/slow")
+        await store.open(project: "/p")?.value
         gate.signal()
         await first?.value
-        #expect(store.result?.render?.file == "2")
+        #expect(store.result?.render?.file == "/p")
     }
 
     @Test func noProjectRunsNothing() {
         let calls = Calls()
-        let store = RunRecordStore(load: { _, p in calls.add(p); return okResult(p) })
+        let store = RunRecordStore(load: { calls.add($0); return okResult($0) })
         #expect(store.open(project: nil) == nil)
         #expect(calls.all.isEmpty)
     }
@@ -68,9 +65,8 @@ private func okResult(_ phase: String?) -> RunRecordResult {
             return out
         }
         let before = try snapshot()
-        let store = RunRecordStore(load: { _, p in okResult(p) })
+        let store = RunRecordStore(load: { okResult($0) })
         await store.open(project: root.path)?.value
-        await store.select(phase: "1")?.value
         await store.refresh()?.value
         #expect(try snapshot() == before)
     }

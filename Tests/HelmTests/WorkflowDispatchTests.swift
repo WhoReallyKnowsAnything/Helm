@@ -2,232 +2,123 @@ import XCTest
 @testable import Helm
 
 final class WorkflowDispatchTests: XCTestCase {
-    private let opus = StageRouting.Entry(model: "opus", effort: "high")
+    private let sonnet = StageRouting.Entry(model: "sonnet", effort: nil)
     private let none = StageRouting.Entry(model: nil, effort: nil)
 
-    private func line(_ stage: WorkflowGates.Stage = .execute, _ phase: String = "1", _ entry: StageRouting.Entry? = nil,
-                      reason: String? = nil) -> Result<String, WorkflowDispatch.Refusal> {
-        WorkflowDispatch.line(stage: stage, phase: phase, routing: entry ?? none, reason: reason)
+    private func line(_ skill: String, _ argument: String? = nil, _ entry: StageRouting.Entry? = nil) -> Result<String, WorkflowDispatch.Refusal> {
+        WorkflowDispatch.line(skill: skill, argument: argument, routing: entry ?? sonnet)
     }
 
-    func testContextLine() throws {
-        XCTAssertEqual(try line(.context, "1", opus).get(),
-                       "Cadence stage: skill=/cadence:cad-context phase=1 model=opus effort=high")
+    private func refused(_ skill: String, _ argument: String?, file: StaticString = #filePath, at: UInt = #line) {
+        guard case .failure = line(skill, argument) else {
+            return XCTFail("accepted: \(skill) \(argument?.prefix(40) ?? "nil")", file: file, line: at)
+        }
     }
 
-    func testLandLineHasNoReasonAndNoArg() throws {
-        let entry = StageRouting.Entry(model: "sonnet", effort: "high")
-        let text = try WorkflowDispatch.line(skill: "/cadence:cad-land", phase: "3", routing: entry).get()
-        XCTAssertEqual(text, "Cadence stage: skill=/cadence:cad-land phase=3 model=sonnet effort=high")
-        XCTAssertFalse(text.contains(" reason:") || text.contains("arg="))
-        XCTAssertEqual(WorkflowDispatch.label(skill: "/cadence:cad-land", phase: "3"), "cad-land-p3")
+    private static let kept: [(skill: String, argument: String?, label: String)] = [
+        ("/cadence:cad-next", nil, "cad-next"), ("/cadence:cad-release", nil, "cad-release"),
+        ("/cadence:cad-land", nil, "cad-land"), ("/cadence:cad-docs-verify", nil, "cad-docs-verify"),
+        ("/cadence:cad-task", "add the export", "cad-task"), ("/cadence:cad-debug", "the list is empty", "cad-debug"),
+        ("/cadence:cad-capture", "todo: fix it", "cad-capture"), ("/cadence:cad-spike", "Can SwiftUI host a PTY view?", "cad-spike"),
+        ("/cadence:cad-backlog", "list", "cad-backlog"), ("/seldon:seldon", "a habit tracker", "seldon"),
+        ("/cadence:cad-why", "Sources/a.swift:12", "cad-why"), ("/cadence:cad-plan-review", ".planning/x/PLAN.md", "cad-plan-review"),
+        ("/cadence:cad-minimalism-review", "Sources", "cad-minimalism-review"),
+        ("/cadence:cad-decision-review", ".planning/PROJECT.md", "cad-decision-review"),
+        ("/cadence:cad-config", "workflow.plan_check=true", "cad-config"),
+        ("/cadence:cad-agile", "--brief .planning/seldon/my-design", "cad-agile"),
+    ]
+
+    func testEveryKeptSkillBuildsItsExactLine() throws {
+        XCTAssertEqual(Set(Self.kept.map(\.skill)), Set(WorkflowDispatch.skills.map(\.skill)))
+        XCTAssertEqual(WorkflowDispatch.skills.count, 16)
+        for entry in Self.kept {
+            let arg = entry.argument.map { " arg=\($0)" } ?? ""
+            XCTAssertEqual(try line(entry.skill, entry.argument).get(),
+                           "Cadence stage: skill=\(entry.skill)\(arg) model=sonnet effort=none")
+            XCTAssertEqual(WorkflowDispatch.label(skill: entry.skill), entry.label)
+        }
     }
 
     func testUnsetRoutingIsNone() throws {
-        XCTAssertEqual(try line().get(), "Cadence stage: skill=/cadence:cad-execute phase=1 model=none effort=none")
+        XCTAssertEqual(try line("/cadence:cad-next", nil, none).get(), "Cadence stage: skill=/cadence:cad-next model=none effort=none")
     }
 
-    func testLabels() {
-        XCTAssertEqual(WorkflowDispatch.label(stage: .execute, phase: "1.1"), "cad-execute-p1-1")
-        XCTAssertEqual(WorkflowDispatch.label(stage: .execute, phase: "3"), "cad-execute-p3")
+    func testRemovedAndUnlistedSkillsAreRefused() {
+        let removed = ["/cadence:cad-context", "/cadence:cad-plan", "/cadence:cad-execute", "/cadence:cad-verify",
+                       "/cadence:cad-milestone", "/cadence:cad-audit", "/cadence:cad-health", "/cadence:cad-map",
+                       "/cadence:cad-coverage", "/cadence:cad-phase", "/cadence:cad-progress", "/cadence:cad-x"]
+        for skill in removed {
+            for argument in [nil, "x"] as [String?] {
+                guard case .failure(.badChip) = line(skill, argument) else { return XCTFail("accepted: \(skill)") }
+            }
+        }
     }
 
-    func testNoPhaseNoArgumentLine() throws {
-        let sonnet = StageRouting.Entry(model: "sonnet", effort: nil)
-        XCTAssertEqual(try WorkflowDispatch.line(skill: "/cadence:cad-audit", phase: nil, routing: sonnet).get(),
-                       "Cadence stage: skill=/cadence:cad-audit model=sonnet effort=none")
-        XCTAssertEqual(WorkflowDispatch.label(skill: "/cadence:cad-audit", phase: nil), "cad-audit")
-        XCTAssertEqual(WorkflowDispatch.label(skill: "/cadence:cad-coverage", phase: "3"), "cad-coverage-p3")
+    func testShapesDecideWhetherAnArgumentIsNeeded() throws {
+        for entry in WorkflowDispatch.skills {
+            switch entry.shape {
+            case .bare: refused(entry.skill, "x")
+            case .text, .path, .config: refused(entry.skill, nil); refused(entry.skill, "")
+            case .optionalText:
+                refused(entry.skill, "")
+                XCTAssertEqual(try line(entry.skill).get(), "Cadence stage: skill=\(entry.skill) model=sonnet effort=none")
+            case .brief:
+                XCTAssertEqual(try line(entry.skill).get(), "Cadence stage: skill=\(entry.skill) model=sonnet effort=none")
+            }
+        }
     }
 
-    func testArgumentSitsBetweenPhaseAndModelAndReasonComesLast() throws {
-        let sonnet = StageRouting.Entry(model: "sonnet", effort: nil)
-        let path = ".planning/phases/1.1/CONTEXT.md"
-        let text = try WorkflowDispatch.line(skill: "/cadence:cad-decision-review", phase: "1.1", argument: path,
-                                             routing: sonnet, reason: "why").get()
-        XCTAssertEqual(text, "Cadence stage: skill=/cadence:cad-decision-review phase=1.1 arg=\(path) model=sonnet effort=none reason: why")
-        XCTAssertEqual(WorkflowDispatch.label(skill: "/cadence:cad-decision-review", phase: "1.1"), "cad-decision-review-p1-1")
+    func testTextRefusalsAndCap() {
+        let skills = ["/cadence:cad-task", "/cadence:cad-debug", "/cadence:cad-capture", "/cadence:cad-spike",
+                      "/cadence:cad-backlog", "/seldon:seldon"]
+        let bad = ["line\nbreak", "tab\there", "a\u{2028}b", "--global", "do --force now", "ok --",
+                   String(repeating: "q", count: 2001)]
+        for skill in skills {
+            for argument in bad { refused(skill, argument) }
+        }
+        XCTAssertNotNil(try? line("/cadence:cad-task", "a-b -c x--y").get())
+        let longest = String(repeating: "q", count: 2000)
+        guard case .failure(.tooLong) = line("/cadence:cad-task", longest) else { return XCTFail("the line cap still applies") }
     }
 
-    private func chip(_ skill: String, _ phase: String? = nil, _ arg: String? = nil) -> Result<String, WorkflowDispatch.Refusal> {
-        WorkflowDispatch.chipLine(skill: skill, phase: phase, argument: arg, routing: .init(model: "sonnet", effort: nil))
+    func testPaths() {
+        let path = ["/cadence:cad-why", "/cadence:cad-plan-review", "/cadence:cad-minimalism-review", "/cadence:cad-decision-review"]
+        let bad = ["/etc/x", "../x", "a/../b", "..", "-x", "--global", "a b", "", "a\n", "é", "~/x", "a;b", "a:", "a:x",
+                   "a:12:3", ":12", "../x:12", "/x:12"]
+        for skill in path {
+            for argument in bad { refused(skill, argument) }
+            XCTAssertNotNil(try? line(skill, "Sources/Helm/a_b-c.swift").get(), skill)
+        }
+        XCTAssertNotNil(try? line("/cadence:cad-why", "a/b.swift:12").get())
+        for skill in path.dropFirst() { refused(skill, "a/b.swift:12") }
     }
 
     func testConfigLineKeepsTableOrder() throws {
-        XCTAssertEqual(try chip("/cadence:cad-config", nil, "planning.code_map=true workflow.plan_check=true").get(),
-                       "Cadence stage: skill=/cadence:cad-config arg=workflow.plan_check=true planning.code_map=true model=sonnet effort=none")
-        XCTAssertEqual(WorkflowDispatch.label(skill: "/cadence:cad-config", phase: nil), "cad-config")
+        XCTAssertEqual(try line("/cadence:cad-config", "review.triggers.diff.gate=off workflow.plan_check=true").get(),
+                       "Cadence stage: skill=/cadence:cad-config arg=workflow.plan_check=true review.triggers.diff.gate=off model=sonnet effort=none")
     }
 
     func testConfigRefusesAnythingOffTheTable() {
-        let bad = ["--global", "workflow.plan_check=true --global", "workflow.foo=true", "workflow.verifier=false",
-                   "workflow.verifier=maybe", "workflow.plan_check=true workflow.verifier=false", "",
-                   "workflow.plan_check=true  planning.code_map=true"]
-        for arg in bad {
-            guard case .failure(.badChip) = chip("/cadence:cad-config", nil, arg) else { return XCTFail("accepted: \(arg)") }
-        }
-        guard case .failure = chip("/cadence:cad-config") else { return XCTFail("no argument accepted") }
+        let bad = ["--global", "workflow.plan_check=true --global", "workflow.foo=true", "review.triggers.diff.gate=blocking",
+                   "workflow.plan_check=maybe", "workflow.plan_check=true review.triggers.diff.gate=blocking", "",
+                   "workflow.plan_check=true  review.triggers.diff.gate=off", "planning.code_map=true"]
+        for argument in bad { refused("/cadence:cad-config", argument) }
     }
 
-    func testDecisionReviewArgumentIsFixedList() throws {
-        XCTAssertNotNil(try? chip("/cadence:cad-decision-review", "2", ".planning/PROJECT.md").get())
-        XCTAssertNotNil(try? chip("/cadence:cad-decision-review", "2", ".planning/phases/2/CONTEXT.md").get())
-        for (phase, arg) in [("2", "../x.md"), ("1.1x", ".planning/phases/1.1x/CONTEXT.md"), ("2", ".planning/STATE.md"),
-                             ("2", ".planning/phases/3/CONTEXT.md")] {
-            guard case .failure = chip("/cadence:cad-decision-review", phase, arg) else { return XCTFail(arg) }
+    func testBriefIsOnlyASeldonFolder() {
+        for argument in ["--brief .planning/seldon", "--brief .planning/seldon/a-1"] {
+            XCTAssertNotNil(try? line("/cadence:cad-agile", argument).get(), argument)
         }
-    }
-
-    func testMapChipIsBareWithLabelAndSentLine() throws {
-        XCTAssertEqual(try chip("/cadence:cad-map").get(), "Cadence stage: skill=/cadence:cad-map model=sonnet effort=none")
-        XCTAssertEqual(WorkflowDispatch.label(skill: "/cadence:cad-map", phase: nil), "cad-map")
-        for (phase, arg) in [("2", nil), (nil, "x")] as [(String?, String?)] {
-            guard case .failure(.badChip) = chip("/cadence:cad-map", phase, arg) else { return XCTFail("accepted \(String(describing: phase)) \(String(describing: arg))") }
+        let slugs = ["", "My", "a b", "a/b", "../x", "a.b", "é", "a\n", " a"]
+        for argument in slugs.map({ "--brief .planning/seldon/\($0)" })
+            + ["", "--brief", "--brief .planning/other", "add --brief .planning/seldon", "--brief .planning/seldon --global"] {
+            refused("/cadence:cad-agile", argument)
         }
     }
 
-    func testDocsVerifyChipIsBareWithLabelAndSentLine() throws {
-        XCTAssertEqual(try chip("/cadence:cad-docs-verify").get(),
-                       "Cadence stage: skill=/cadence:cad-docs-verify model=sonnet effort=none")
-        XCTAssertEqual(WorkflowDispatch.label(skill: "/cadence:cad-docs-verify", phase: nil), "cad-docs-verify")
-        for (phase, arg) in [("2", nil), (nil, "x")] as [(String?, String?)] {
-            guard case .failure(.badChip) = chip("/cadence:cad-docs-verify", phase, arg) else { return XCTFail("accepted \(String(describing: phase)) \(String(describing: arg))") }
-        }
-    }
-
-    func testSpikeChipTakesOneQuestionAndNoPhase() throws {
-        XCTAssertEqual(try chip("/cadence:cad-spike", nil, "Can SwiftUI host a PTY view?").get(),
-                       "Cadence stage: skill=/cadence:cad-spike arg=Can SwiftUI host a PTY view? model=sonnet effort=none")
-        XCTAssertEqual(WorkflowDispatch.label(skill: "/cadence:cad-spike", phase: nil), "cad-spike")
-        guard case .failure(.badChip) = chip("/cadence:cad-spike") else { return XCTFail("no question accepted") }
-        guard case .failure(.badChip) = chip("/cadence:cad-spike", "2", "q") else { return XCTFail("phase accepted") }
-    }
-
-    func testSpikeQuestionRefusals() throws {
-        let bad = ["", "line one\nline two", "tab\there", "--global", "does --force work", "ok --", String(repeating: "q", count: 301)]
-        for arg in bad {
-            guard case .failure = chip("/cadence:cad-spike", nil, arg) else { return XCTFail("accepted: \(arg)") }
-        }
-        XCTAssertNotNil(try? chip("/cadence:cad-spike", nil, String(repeating: "q", count: 300)).get())
-        XCTAssertNotNil(try? chip("/cadence:cad-spike", nil, "a-b -c x--y").get())
-    }
-
-    func testChipShapesAndUnlistedSkills() throws {
-        XCTAssertEqual(try chip("/cadence:cad-coverage", "3").get(),
-                       "Cadence stage: skill=/cadence:cad-coverage phase=3 model=sonnet effort=none")
-        XCTAssertEqual(chip("/cadence:cad-coverage", "1."), .failure(.badPhase("1.")))
-        for skill in ["/cadence:cad-map", "/cadence:cad-capture", "/cadence:cad-context"] {
-            guard case .failure(.badChip) = chip(skill, "1") else { return XCTFail(skill) }
-        }
-        guard case .failure(.badChip) = chip("/cadence:cad-audit", "1") else { return XCTFail("audit took a phase") }
-    }
-
-    func testBadArgumentIsRefusedNotCleaned() {
-        for arg in ["a\nb", ""] {
-            XCTAssertEqual(WorkflowDispatch.line(skill: "/cadence:cad-x", phase: nil, argument: arg, routing: none),
-                           .failure(.badArgument(arg)))
-        }
-    }
-
-    func testBadPhasesAreRefused() {
-        for phase in ["1.1x", "1.", "", "1 2", "1\n", "x"] {
-            XCTAssertEqual(line(.execute, phase), .failure(.badPhase(phase)), phase)
-        }
-    }
-
-    func testReasonIsFlattenedToOneLine() throws {
-        let text = try line(.plan, "1", reason: "a\n$(touch /tmp/ac5)").get()
-        XCTAssertFalse(text.contains("\n"))
-        XCTAssertTrue(text.hasSuffix(" reason: a $(touch /tmp/ac5)"))
-    }
-
-    func testReasonCannotChangeFixedFields() throws {
-        let text = try line(.plan, "1", reason: "phase=2 skill=/cadence:cad-milestone").get()
-        XCTAssertTrue(text.hasPrefix("Cadence stage: skill=/cadence:cad-plan phase=1 model=none effort=none reason: "))
-        XCTAssertTrue(text.hasSuffix(" reason: phase=2 skill=/cadence:cad-milestone"))
-    }
-
-    func testLongReasonPassesWhole() throws {
-        let reason = String(repeating: "r", count: 1500)
-        XCTAssertTrue(try line(.plan, "1", reason: reason).get().hasSuffix(reason))
-    }
-
-    func testOverLimitLineIsRefusedNotCut() {
-        let head = try! line(.plan, "1", reason: "x").get().unicodeScalars.count - 1
-        XCTAssertNotNil(try? line(.plan, "1", reason: String(repeating: "r", count: 2000 - head)).get())
-        guard case .failure(.tooLong(let count)) = line(.plan, "1", reason: String(repeating: "r", count: 2001 - head)) else {
+    func testOpusMaxIsRefused() {
+        guard case .failure(.badRouting) = line("/cadence:cad-next", nil, .init(model: "opus", effort: "max")) else {
             return XCTFail("expected a refusal")
-        }
-        XCTAssertEqual(count, 2001)
-    }
-
-    func testEmptyReasonAndOpusMaxAreRefused() {
-        XCTAssertEqual(line(.plan, "1", reason: " \n"), .failure(.emptyReason))
-        guard case .failure(.badRouting) = line(.context, "1", .init(model: "opus", effort: "max")) else {
-            return XCTFail("expected a refusal")
-        }
-    }
-
-    func testAgileLineWithAndWithoutBrief() throws {
-        XCTAssertEqual(try WorkflowDispatch.agileLine(brief: nil, routing: .init(model: "sonnet", effort: nil)).get(),
-                       "Cadence stage: skill=/cadence:cad-agile model=sonnet effort=none")
-        XCTAssertEqual(try WorkflowDispatch.agileLine(brief: "my-design", routing: none).get(),
-                       "Cadence stage: skill=/cadence:cad-agile arg=--brief .planning/seldon/my-design model=none effort=none")
-        XCTAssertEqual(WorkflowDispatch.label(skill: WorkflowDispatch.agileSkill, phase: nil), "cad-agile")
-    }
-
-    func testAgileBadBriefAndRoutingAreRefused() {
-        for slug in ["", "My", "a b", "a/b", "../x", "a.b", "é", "a\n"] {
-            XCTAssertEqual(WorkflowDispatch.agileLine(brief: slug, routing: none), .failure(.badBrief(slug)), slug)
-        }
-        guard case .failure(.badRouting) = WorkflowDispatch.agileLine(brief: nil, routing: .init(model: "opus", effort: "xhigh")) else {
-            return XCTFail("expected a refusal")
-        }
-    }
-
-    func testSeldonChipLabelLineAndBareForm() throws {
-        XCTAssertEqual(WorkflowDispatch.label(skill: "/seldon:seldon", phase: nil), "seldon")
-        XCTAssertEqual(try chip("/seldon:seldon", nil, "a habit tracker for climbers").get(),
-                       "Cadence stage: skill=/seldon:seldon arg=a habit tracker for climbers model=sonnet effort=none")
-        XCTAssertEqual(try chip("/seldon:seldon").get(), "Cadence stage: skill=/seldon:seldon model=sonnet effort=none")
-        guard case .failure(.badChip) = chip("/seldon:seldon", "2", "x") else { return XCTFail("phase accepted") }
-    }
-
-    func testSeldonTextRefusals() throws {
-        let bad = ["line\nbreak", "tab\there", "--global", "do --force now", String(repeating: "q", count: 2001)]
-        for arg in bad {
-            guard case .failure = chip("/seldon:seldon", nil, arg) else { return XCTFail("accepted: \(arg.prefix(20))") }
-        }
-        XCTAssertNotNil(try? chip("/seldon:seldon", nil, "a-b -c x--y").get())
-    }
-
-    func testHandoffLinesOldPathAndAgile() throws {
-        for folder in [".planning/seldon", ".planning/seldon/my-design"] {
-            XCTAssertEqual(try chip("/cadence:cad-phase", nil, "add --brief \(folder)").get(),
-                           "Cadence stage: skill=/cadence:cad-phase arg=add --brief \(folder) model=sonnet effort=none")
-            XCTAssertEqual(try chip("/cadence:cad-agile", nil, "--brief \(folder)").get(),
-                           "Cadence stage: skill=/cadence:cad-agile arg=--brief \(folder) model=sonnet effort=none")
-        }
-        XCTAssertEqual(WorkflowDispatch.label(skill: "/cadence:cad-phase", phase: nil), "cad-phase")
-    }
-
-    func testHandoffRefusesEveryOtherShape() {
-        let phaseBad = ["", "add", "add --brief", "add --brief .planning/seldon/", "add --brief .planning/seldon/My", "add --brief .planning/seldon/a/b",
-                        "add --brief .planning/other", "add --brief ../x", "remove --brief .planning/seldon", "insert --brief .planning/seldon",
-                        "add --brief .planning/seldon --global", "--brief .planning/seldon", "add  --brief .planning/seldon"]
-        for arg in phaseBad {
-            guard case .failure = chip("/cadence:cad-phase", nil, arg.isEmpty ? nil : arg) else { return XCTFail("phase accepted: \(arg)") }
-        }
-        let agileBad = ["--brief .planning/seldon/", "--brief .planning/seldon/a.b", "--brief .planning/other", "add --brief .planning/seldon", "--brief"]
-        for arg in agileBad {
-            guard case .failure = chip("/cadence:cad-agile", nil, arg) else { return XCTFail("agile accepted: \(arg)") }
-        }
-        guard case .failure = chip("/cadence:cad-phase", "1", "add --brief .planning/seldon") else { return XCTFail("phase arg") }
-    }
-
-    func testChipLineStillRefusesAgile() {
-        guard case .failure(.badChip) = WorkflowDispatch.chipLine(skill: "/cadence:cad-agile", phase: nil, routing: none) else {
-            return XCTFail("agile is not a chip")
         }
     }
 }

@@ -5,13 +5,13 @@ enum RunRecordSeam {
     private static let timeoutSeconds: TimeInterval = 20
 
     static func run<T>(
-        _ subcommand: String, _ scripts: CadenceLocator.Scripts, project: String, phase: String?,
+        _ subcommand: String, _ scripts: CadenceLocator.Scripts, project: String,
         parse: (String) -> Result<T, CadenceLocator.Failure>
     ) -> Result<T, CadenceLocator.Failure> {
-        let args = [scripts.planning, "trace", subcommand] + (phase.map { ["--phase", $0] } ?? [])
+        let args = [scripts.planning, "trace", subcommand]
         let result = ProcessRunner.run(
             scripts.node, args,
-            environment: ["PATH": OrchestratorPaths.searchPath, "HOME": NSHomeDirectory()],
+            environment: CadenceLocator.environment,
             workingFolder: project, timeout: timeoutSeconds)
         if let startError = result.startError { return .failure(.init(reason: "Cannot run node: \(startError).")) }
         if result.timedOut { return .failure(.init(reason: "Cadence trace \(subcommand) timed out after \(Int(timeoutSeconds)) seconds.")) }
@@ -48,73 +48,34 @@ enum RunRecordSeam {
     }
 }
 
-/// `planning.mjs trace render [--phase N]`: per-role figures and one row per dispatch (D-01, D-04).
+/// `planning.mjs trace render`: the event counts and the outcome events (D-01, D-04).
 struct RunRecordRender: Equatable {
-    struct Role: Equatable {
-        var name: String
-        var dispatches: String?
-        var tokens: String?
-        var turns: String?
-        var unrecorded: String?
-        var turnsUnrecorded: String?
-        /// D-04: the sum of this role's `brackets[].ms`, and the count of rows summed. The only arithmetic.
-        var wallMs: Int64
-        var wallCount: Int
-    }
-
-    struct Dispatch: Equatable {
-        var role: String
-        var plan: String
-        var event: String
-        var ms: String?
-        var tokens: String?
-        var turns: String?
+    struct Reviews: Equatable {
+        var adjudications = 0, raised = 0, survivors = 0, downgraded = 0, refuted = 0
+        var gatePasses = 0, riskChecks = 0
     }
 
     var file: String
     var capped: String?
     var rotated: String?
     var malformed: String?
-    var warnings: String?
-    var roles: [Role]
-    var brackets: [Dispatch]
-    /// F10: counts of Cadence's own `adjudication`, `gate_pass` and `risk_check` outcome events. nil when there are none.
+    var lifecycle: String?
+    var outcome: String?
     var reviews: Reviews?
 
-    struct Reviews: Equatable {
-        var adjudications = 0, raised = 0, survivors = 0, downgraded = 0, refuted = 0
-        var gatePasses = 0, riskChecks = 0
-    }
-
-    func dispatches(of role: String) -> [Dispatch] { brackets.filter { $0.role == role } }
-
-    static func run(_ scripts: CadenceLocator.Scripts, project: String, phase: String?) -> Result<RunRecordRender, CadenceLocator.Failure> {
-        RunRecordSeam.run("render", scripts, project: project, phase: phase, parse: parse)
+    static func run(_ scripts: CadenceLocator.Scripts, project: String) -> Result<RunRecordRender, CadenceLocator.Failure> {
+        RunRecordSeam.run("render", scripts, project: project, parse: parse)
     }
 
     static func parse(_ text: String) -> Result<RunRecordRender, CadenceLocator.Failure> {
         switch RunRecordSeam.object(text, name: "render") {
         case .failure(let failure): return .failure(failure)
         case .success(let root):
-            let rows = (root["brackets"] as? [[String: Any]] ?? []).map { row in
-                Dispatch(role: RunRecordSeam.text(row["role"]) ?? "", plan: RunRecordSeam.text(row["plan"]) ?? "",
-                         event: RunRecordSeam.text(row["event"]) ?? "", ms: RunRecordSeam.text(row["ms"]),
-                         tokens: RunRecordSeam.text(row["tokens"]), turns: RunRecordSeam.text(row["turns"]))
-            }
-            let rawRoles = root["roles"] as? [String: [String: Any]] ?? [:]
-            let roles = rawRoles.keys.sorted().map { name -> Role in
-                let figures = rawRoles[name] ?? [:]
-                let sums = rows.filter { $0.role == name }.compactMap { $0.ms.flatMap(Int64.init) }
-                return Role(name: name, dispatches: RunRecordSeam.text(figures["dispatches"]),
-                            tokens: RunRecordSeam.text(figures["tokens"]), turns: RunRecordSeam.text(figures["turns"]),
-                            unrecorded: RunRecordSeam.text(figures["unrecorded"]),
-                            turnsUnrecorded: RunRecordSeam.text(figures["turns_unrecorded"]),
-                            wallMs: sums.reduce(0, +), wallCount: sums.count)
-            }
+            let counts = root["counts"] as? [String: Any]
             return .success(RunRecordRender(
                 file: RunRecordSeam.text(root["file"]) ?? "", capped: RunRecordSeam.text(root["capped"]),
                 rotated: RunRecordSeam.text(root["rotated"]), malformed: RunRecordSeam.text(root["malformed"]),
-                warnings: RunRecordSeam.text(root["warnings"]), roles: roles, brackets: rows,
+                lifecycle: RunRecordSeam.text(counts?["lifecycle"]), outcome: RunRecordSeam.text(counts?["outcome"]),
                 reviews: reviews(root["outcomes"] as? [[String: Any]] ?? [])))
         }
     }

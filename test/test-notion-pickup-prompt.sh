@@ -60,7 +60,7 @@ fi
 has "$IMMEDIATE" 'Task-List File' "Immediate Write refreshes the file"
 has "$STEP4" 'Task-List File' "Dispatch step 4 refreshes the file"
 has "$STEP8" 'Task-List File' "Dispatch step 8 refreshes the file"
-has "$CHECKIN4" 'Task-List File' "Worker Check-In step 4 refreshes the file"
+if printf '%s' "$CHECKIN4" | grep -qF cad-notion-push; then fail "Worker Check-In step 4 names no /cad-notion-push"; else pass "Worker Check-In step 4 names no /cad-notion-push"; fi
 
 echo ""
 echo "Results: $PASS_COUNT passed, $FAIL_COUNT failed"

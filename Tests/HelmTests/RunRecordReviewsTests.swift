@@ -37,9 +37,9 @@ import Testing
     }
 
     @Test func theTextShowsOneQuietLineOnlyWhenThereAreEvents() throws {
-        let with = RunRecordText.make(phase: nil, result: RunRecordResult(render: try parsed(withEvents)))
+        let with = RunRecordText.make(result: RunRecordResult(render: try parsed(withEvents)))
         #expect(with.reviewsLine == "reviews: 2 adjudications (raised 4, survivors 3, downgraded 1, refuted 1)  |  1 gate passed  |  2 risk checks")
-        let without = RunRecordText.make(phase: nil, result: RunRecordResult(render: try parsed(noEvents)))
+        let without = RunRecordText.make(result: RunRecordResult(render: try parsed(noEvents)))
         #expect(without.reviewsLine == nil)
     }
 }

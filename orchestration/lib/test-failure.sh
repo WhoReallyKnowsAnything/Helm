@@ -1,6 +1,6 @@
 #!/bin/bash
 # orchestration/lib/test-failure.sh
-# Sourced library: classifies a worker's ctx_shell call as a failed test run
+# Sourced library: classifies a worker's shell call as a failed test run
 # (Phase 7, D-12). Pure: reads no file, writes none. No `set -e`, no output on
 # source.
 #
@@ -17,12 +17,12 @@ _TEST_FAILURE_RUNNERS=("swift test" "npm test" "npm run test" "pnpm test" "yarn 
     "go test" "jest" "vitest" "make test" "bats")
 
 # One ERE per signature, joined with |.
-_TEST_FAILURE_SIGNATURE='^(FAIL|FAILED)[: ]|(^|[^0-9])[1-9][0-9]* (failed|failing|failures?)|(Failed|Failures|failures): *[1-9]|^# fail [1-9]|--- FAIL:|✘|Test Suite '"'"'.*'"'"' failed|Test Case '"'"'.*'"'"' failed'
+_TEST_FAILURE_SIGNATURE='^(FAIL|FAILED)[: ]|(^|[^0-9])[1-9][0-9]* (failed|failing|failures?)|(Failed|Failures|failures): *[1-9]|^# fail [1-9]|--- FAIL:|✘|Test Suite '"'"'.*'"'"' failed|Test Case '"'"'.*'"'"' failed|FAIL \([1-9][0-9]*\)'
 
 # test_failure_runner command: 0 when the command's first simple command (up to
 # the first && || ; | or newline, leading whitespace dropped) is a known runner
 # alone or followed by a space, or starts `bash test/`. Pattern matching only:
-# the hook calls it on every ctx_shell call, so no subshell and no process.
+# the hook calls it on every shell call, so no subshell and no process.
 test_failure_runner() {
     local c="${1-}" r
     test_failure_first_command "$c"
@@ -36,10 +36,14 @@ test_failure_runner() {
 # test_failure_first_command command: sets TEST_FAILURE_FIRST to the command up
 # to the first && || ; | or newline, leading whitespace dropped. A variable, not
 # output, so callers pay no subshell.
+# A rewriting hook may hand over `rtk <command>` or `<program> -c '<command>'`:
+# both are looked through.
 test_failure_first_command() {
-    local c="${1-}"
+    local c="${1-}" wrapped="^[^[:space:]]+ -c '(.*)'\$"
+    [[ "$c" =~ $wrapped ]] && c="${BASH_REMATCH[1]}"
     c="${c%%$'\n'*}"; c="${c%%;*}"; c="${c%%|*}"; c="${c%%&&*}"
-    TEST_FAILURE_FIRST="${c#"${c%%[![:space:]]*}"}"
+    c="${c#"${c%%[![:space:]]*}"}"
+    TEST_FAILURE_FIRST="${c#rtk }"
 }
 
 # test_failure_match command text: 0 and prints `exit <N>: <first signature

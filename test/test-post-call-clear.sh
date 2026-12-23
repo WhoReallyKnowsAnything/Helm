@@ -47,6 +47,19 @@ q "UPDATE sessions SET status='blocked' WHERE agent_id='w1'"
 hook "$RELAY" PostToolUse WebFetch "https://example.com"
 [ "$(row)" = "running" ] && pass "PostToolUse puts a blocked row back to running" || fail "blocked row after PostToolUse: $(row)"
 
+# 1b. A failed native Bash call ran too. An interrupted one, or an error with no
+# exit code, is no proof the call ran.
+fail_hook() { # error is_interrupt
+    (cd "$WT" && node -e 'process.stdout.write(JSON.stringify({session_id:"s",cwd:process.argv[1],hook_event_name:"PostToolUseFailure",tool_name:"Bash",tool_input:{command:"false"},error:process.argv[2],is_interrupt:process.argv[3]==="true"}))' "$WT" "$1" "$2" | bash "$RELAY" >/dev/null 2>&1)
+}
+q "UPDATE sessions SET status='blocked' WHERE agent_id='w1'"
+fail_hook "Exit code 1" true
+[ "$(row)" = "blocked" ] && pass "an interrupted call keeps the row blocked" || fail "row after interrupt: $(row)"
+fail_hook "Permission denied" false
+[ "$(row)" = "blocked" ] && pass "an error with no exit code keeps the row blocked" || fail "row after non-exit error: $(row)"
+fail_hook "Exit code 1" false
+[ "$(row)" = "running" ] && pass "PostToolUseFailure puts a blocked row back to running" || fail "blocked row after PostToolUseFailure: $(row)"
+
 # 2. A Stop event does not clear a blocked row.
 q "UPDATE sessions SET status='blocked' WHERE agent_id='w1'"
 hook "$RELAY" Stop Stop

@@ -17,7 +17,8 @@ struct WorkflowAgileButtonTests {
 
     private func started(_ probe: Probe, defaults: UserDefaults) async -> WorkflowStore {
         let store = WorkflowStore(
-            source: { _ in .success(WorkflowBoard(milestone: "Agile project", rows: [])) },
+            source: { _ in .success(WorkflowBoard(
+                title: "Agile project", agile: .success(CadenceAgile(release: nil, step: "build", sprint: 1)))) },
             liveness: { _ in probe.off },
             routing: StageRouting(defaults: defaults),
             makeDeliver: { _ in { probe.add($0); return .sent } },
@@ -75,7 +76,7 @@ struct WorkflowAgileButtonTests {
     @Test func aHeldSeldonWorkerRefusesASecondSeldonPress() async {
         let probe = Probe()
         let store = await started(probe, defaults: defaults())
-        let chip = CadenceChip(skill: "/seldon:seldon", phase: nil, argument: "an idea", rule: "r")
+        let chip = CadenceChip(skill: "/seldon:seldon", argument: "an idea", rule: "r")
         store.setRows([WorkerRow(agentId: "seldon", status: "running", taskTitle: nil, lastEvent: nil,
                                  createdAt: "2026-11-11 08:00:00")])
         await store.pressChip(chip)
@@ -89,19 +90,11 @@ struct WorkflowAgileButtonTests {
         let store = await started(probe, defaults: defaults())
         await store.pressAgile(brief: "../x")
         #expect(probe.lines.isEmpty)
-        #expect(store.message == WorkflowDispatch.Refusal.badBrief("../x").message)
-    }
-
-    private func agileBoard() throws -> WorkflowBoard {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let path = dir.appendingPathComponent("a.sh").path
-        try #"case "$1" in step) echo '{"ok":true,"step":"build","sprint":1}';; get) echo '{"ok":true,"values":{"git.release_branch_name":"release/v1"}}';; esac"#.write(toFile: path, atomically: true, encoding: .utf8)
-        return WorkflowStore.agileBoard(CadenceLocator.Scripts(node: "/bin/sh", planning: path, config: path, agile: path), project: "/tmp")
+        #expect(store.message?.contains("The brief must be") == true)
     }
 
     @Test func theAgileBoardWithTheButtonDraws() throws {
-        let board = try agileBoard()
+        let board = WorkflowBoardFixture.board
         let size = ScreenRenderTests.windowSize
         for dark in [false, true] {
             for state in [nil, WorkflowOverlay.State.running] {

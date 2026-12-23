@@ -3,7 +3,7 @@
 # Regression test: the worker system prompt must pre-approve the dispatched
 # task (so the user's global Scope/File Operation Confirmation waits do not
 # stall a worker at its first edit), keep every native approval gate in force,
-# and leave the DEPENDENCY-SATISFIED / CADENCE-REQUIRED contracts untouched.
+# and leave the DEPENDENCY-SATISFIED contract untouched.
 
 set -u
 
@@ -50,7 +50,7 @@ else
     fail "section does not pre-approve the commits the task asks for"
 fi
 
-if grep -qF 'CADENCE-REQUIRED' "$PROMPT"; then pass "CADENCE-REQUIRED literal present"; else fail "CADENCE-REQUIRED literal missing"; fi
+if grep -qE 'CADENCE-REQUIRED|## Verify Stage Workers' "$PROMPT"; then fail "removed Cadence phase sections still in the prompt"; else pass "no CADENCE-REQUIRED or verify-stage section"; fi
 
 if tr '\n' '|' < "$PROMPT" | grep -qF 'DEPENDENCY-SATISFIED|From: auth-service-refactor|Artifact: session/auth-service-refactor|```'; then
     pass "DEPENDENCY-SATISFIED 3-line example block unchanged"
@@ -107,17 +107,6 @@ printf '%s' "$QUESTIONS" | grep -qF 'ExitPlanMode` is denied' && pass "questions
 REPORT_LINES=$(printf '%s\n' "$QUESTIONS" | grep -F 'mcp__helm-report__report_problem')
 [ -n "$REPORT_LINES" ] && [ "$(printf '%s\n' "$REPORT_LINES" | wc -l | tr -d ' ')" = 1 ] && pass "questions section names the report tool on exactly one line" || fail "questions section does not name the report tool on exactly one line"
 [ -n "$REPORT_LINES" ] && [ "$(printf '%s' "$REPORT_LINES" | wc -c | tr -d ' ')" -lt 400 ] && pass "the report tool line is under 400 bytes" || fail "the report tool line is missing or 400 bytes or more"
-
-VERIFY=$(awk '/^## /{p=(index($0,"cad-verify-p")>0)} p' "$PROMPT")
-[ -n "$VERIFY" ] && pass "has a section keyed on cad-verify-p" || fail "missing a section keyed on cad-verify-p"
-for LINE in 'UAT item <k>: pass' 'UAT item <k>: fail - <note>' 'UAT item <k>: skip - <reason>' 'UAT item <k>: blocked - <reason>'; do
-    printf '%s' "$VERIFY" | grep -qF "$LINE" && pass "verify section has '$LINE'" || fail "verify section lacks '$LINE'"
-done
-printf '%s' "$VERIFY" | grep -qF 'exactly' && pass "verify section says exactly" || fail "verify section lacks 'exactly'"
-printf '%s' "$VERIFY" | grep -qF 'stay open' && pass "verify section says stay open" || fail "verify section lacks 'stay open'"
-printf '%s' "$VERIFY" | grep -qF 'UAT is complete or the user tells you to stop' && pass "verify section waits for complete or stop before mark done" || fail "verify section lacks the mark-done wait rule"
-printf '%s' "$VERIFY" | grep -qF '/cadence:cad-capture' && printf '%s' "$VERIFY" | grep -qF 'only as the skill argument' && pass "verify section runs capture with the reason only as the skill argument" || fail "verify section lacks the capture rule"
-printf '%s' "$VERIFY" | grep -qF 'then run the `--mark-done`' && pass "verify section marks done again after the capture commit" || fail "verify section lacks mark done after capture"
 
 FINISH=$(awk '/^## /{p=($0=="## Finishing the Task")} p' "$PROMPT")
 printf '%s' "$FINISH" | grep -qF 'is an unfinished task' && printf '%s' "$FINISH" | grep -qF 'with no `SendMessage` to the orchestrator' && pass "finish section requires the completion report after mark-done" || fail "finish section lacks the completion report rule"

@@ -115,16 +115,14 @@ import Testing
 
     @Test func aHoldBannerOfTheSameProjectKeepsAnOpenStageScreen() {
         let base = NavigationState.none.selecting("base")
-        let stages = [base.openingWorkflow(phase: "2", tab: "context"), base.openingWorkflow(phase: "2", tab: "plan"),
-                      base.openingWorkflow(phase: "2", tab: "verify"), base.openingWorkflow(phase: "2", tab: "execute"),
-                      base.openingWorkflow(phase: "2", tab: "run"), base.openingWorkflow(phase: "2", tab: "milestone")]
+        let stages = [base.openingWorkflow(tab: "board"), base.openingWorkflow(tab: "run")]
         for stage in stages {
-            #expect(stage.openingFromHoldBanner(project: "base", label: "cad-execute-p2") == stage)
+            #expect(stage.openingFromHoldBanner(project: "base", label: "cad-agile") == stage)
         }
     }
 
     @Test func aHoldBannerOfAnotherProjectLeavesAStageScreen() {
-        let nav = NavigationState.none.selecting("base").openingWorkflow(phase: "2", tab: "execute")
+        let nav = NavigationState.none.selecting("base").openingWorkflow(tab: "board")
             .openingFromHoldBanner(project: "other", label: "alpha")
         #expect(nav.project == "other")
         #expect(nav.screen == .terminal(label: "alpha", waitingCue: true))
@@ -167,9 +165,9 @@ import Testing
 @Suite struct NavigationWorkflowScreenTests {
     private let base = NavigationState.none.selecting("base")
 
-    @Test func openingKeepsThePhaseTextExactlyAndBackReturnsToTheTree() {
-        let nav = base.openingWorkflow(phase: "1.1", tab: "plan")
-        #expect(nav.screen == .workflow(phase: "1.1", tab: "plan"))
+    @Test func openingKeepsTheTabAndBackReturnsToTheTree() {
+        let nav = base.openingWorkflow(tab: "run")
+        #expect(nav.screen == .workflow(tab: "run"))
         #expect(nav.canGoBack)
         #expect(nav.terminalLabel == nil)
         #expect(!nav.showsDispatchBar(hasFolder: true))
@@ -177,31 +175,23 @@ import Testing
         #expect(nav.showingTree().screen == .tree)
     }
 
-    @Test func pickingAPhaseKeepsTheTabAndPickingATabKeepsThePhase() {
-        let nav = base.openingWorkflow(phase: "3", tab: "context")
-        #expect(nav.pickingPhase("1.1").screen == .workflow(phase: "1.1", tab: "context"))
-        #expect(nav.pickingTab("verify").screen == .workflow(phase: "3", tab: "verify"))
+    @Test func pickingATabChangesTheTab() {
+        let nav = base.openingWorkflow(tab: "board")
+        #expect(nav.pickingTab("run").screen == .workflow(tab: "run"))
     }
 
     @Test func pickingOutsideTheWorkflowAreaChangesNothing() {
-        #expect(base.pickingPhase("2") == base)
-        #expect(base.pickingTab("plan") == base)
-    }
-
-    @Test func pickingRunOrMilestoneKeepsThePhase() {
-        let nav = base.openingWorkflow(phase: "3", tab: "board")
-        #expect(nav.pickingTab("run").screen == .workflow(phase: "3", tab: "run"))
-        #expect(nav.pickingTab("milestone").screen == .workflow(phase: "3", tab: "milestone"))
+        #expect(base.pickingTab("run") == base)
     }
 
     @Test func anotherProjectDropsTheScreen() {
-        #expect(base.openingWorkflow(phase: "4", tab: "board").selecting("other").screen == .tree)
+        #expect(base.openingWorkflow(tab: "board").selecting("other").screen == .tree)
     }
 
     @Test func aRootAndNoProjectCannotOpenIt() {
         let root = NavigationState.none.selecting("r", root: true)
-        #expect(root.openingWorkflow(phase: "1", tab: "board") == root)
-        #expect(NavigationState.none.openingWorkflow(phase: "1", tab: "board") == .none)
+        #expect(root.openingWorkflow(tab: "board") == root)
+        #expect(NavigationState.none.openingWorkflow(tab: "board") == .none)
     }
 }
 
@@ -209,8 +199,7 @@ import Testing
     private let base = NavigationState.none.selecting("base")
 
     @Test func backReturnsTheScreenTheLinkWasOn() {
-        for origin in [NavigationState.Screen.workflow(phase: "4", tab: "context"), .workflow(phase: "4", tab: "plan"),
-                       .workflow(phase: "4", tab: "verify")] {
+        for origin in [NavigationState.Screen.workflow(tab: "board"), .workflow(tab: "run")] {
             let from = NavigationState(project: "base", screen: origin)
             let nav = from.openingEditor(path: "/p/a.swift", line: 12)
             #expect(nav.screen == .editor(path: "/p/a.swift", line: 12, origin: origin))
@@ -230,7 +219,7 @@ import Testing
     @Test func backFromOtherScreensStillReturnsTheTree() {
         let term = base.openingTerminal(of: WorkerTreeNode(key: "dashboard", kind: .orchestrator, title: "base", taskTitle: nil, status: nil))
         #expect(term.goingBack().screen == .tree)
-        #expect(base.openingWorkflow(phase: "1", tab: "verify").goingBack().screen == .tree)
+        #expect(base.openingWorkflow(tab: "run").goingBack().screen == .tree)
         #expect(base.goingBack() == base)
     }
 
@@ -238,27 +227,27 @@ import Testing
         #expect(base.openingEditor(path: "/p/a.swift", line: nil).showingTree().screen == .tree)
     }
 
-    @Test func workflowPickSurvivesAnEditorOpenedFromAWorkflowTab() {
-        let from = base.openingWorkflow(phase: "3", tab: "run")
+    @Test func workflowTabSurvivesAnEditorOpenedFromAWorkflowTab() {
+        let from = base.openingWorkflow(tab: "run")
         let nav = from.openingEditor(path: "/p/a.swift", line: 7)
-        #expect(from.workflowPick?.phase == "3" && from.workflowPick?.tab == "run")
-        #expect(nav.workflowPick?.phase == "3" && nav.workflowPick?.tab == "run")
+        #expect(from.workflowTab == "run")
+        #expect(nav.workflowTab == "run")
         #expect(nav.openEditor?.path == "/p/a.swift" && nav.openEditor?.line == 7)
         #expect(nav.goingBack() == from)
         #expect(from.openEditor == nil)
     }
 
-    @Test func workflowPickIsNilForAnEditorOpenedFromTheTree() {
+    @Test func workflowTabIsNilForAnEditorOpenedFromTheTree() {
         let nav = base.openingEditor(path: "/p/a.swift", line: nil)
-        #expect(nav.workflowPick == nil)
+        #expect(nav.workflowTab == nil)
         #expect(nav.openEditor?.path == "/p/a.swift")
     }
 
-    @Test func rootTerminalAndTreeHaveNoWorkflowPickAndNoEditor() {
+    @Test func rootTerminalAndTreeHaveNoWorkflowTabAndNoEditor() {
         let root = NavigationState.none.selecting("r", root: true)
         let term = base.openingTerminal(of: WorkerTreeNode(key: "dashboard", kind: .orchestrator, title: "base", taskTitle: nil, status: nil))
         for nav in [root, term, base] {
-            #expect(nav.workflowPick == nil)
+            #expect(nav.workflowTab == nil)
             #expect(nav.openEditor == nil)
         }
     }

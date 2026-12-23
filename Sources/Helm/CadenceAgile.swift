@@ -1,7 +1,8 @@
 import Foundation
 
-/// The answer of `agile.mjs step` (Cadence 5.x: `{step, sprint?}`) plus the open release, and the one home of
-/// agile reading. The open release is `git.release_branch_name` from `config.mjs get`, nil when none is open.
+/// The answer of `agile.mjs step` (`{step, sprint?}`) plus the open release, and the one home of
+/// agile reading. The open release is `cadence.releaseBranch` in local git config, else `git.release_branch_name` from
+/// `config.mjs get`, nil when none is open.
 /// A project is agile when `.planning/records/state.json` holds `"path":"agile"` (D-01).
 struct CadenceAgile: Equatable {
     var release: String?
@@ -21,13 +22,17 @@ struct CadenceAgile: Equatable {
     static let releaseKey = "git.release_branch_name"
 
     static func run(_ scripts: CadenceLocator.Scripts, project: String) -> Result<CadenceAgile, CadenceLocator.Failure> {
-        guard CadenceLocator.isFile(scripts.agile) else {
-            return .failure(.init(reason: "This Cadence install has no agile.mjs: \(scripts.agile)."))
-        }
         let planning = project + "/.planning"
         let step = call(scripts, scripts.agile, ["step", "--dir", planning], project: project, what: "agile")
-        let release = call(scripts, scripts.config, ["get", "--file", planning + "/config.json", releaseKey], project: project, what: "config")
-        switch (step.flatMap(parse), release.flatMap(parseRelease)) {
+        let git = ProcessRunner.run(
+            "/usr/bin/git", ["config", "--local", "--get", "cadence.releaseBranch"],
+            environment: CadenceLocator.environment, workingFolder: project, timeout: timeoutSeconds)
+        let branch = git.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        // No --file: conversion removes .planning/config.json.
+        let release: Result<String?, CadenceLocator.Failure> = branch.isEmpty
+            ? call(scripts, scripts.config, ["get", releaseKey], project: project, what: "config").flatMap(parseRelease)
+            : .success(branch)
+        switch (step.flatMap(parse), release) {
         case (.failure(let problem), _), (_, .failure(let problem)): return .failure(problem)
         case (.success(var found), .success(let name)):
             found.release = name
@@ -40,7 +45,7 @@ struct CadenceAgile: Equatable {
         -> Result<String, CadenceLocator.Failure> {
         let result = ProcessRunner.run(
             scripts.node, [script] + arguments,
-            environment: ["PATH": OrchestratorPaths.searchPath, "HOME": NSHomeDirectory()],
+            environment: CadenceLocator.environment,
             workingFolder: project, timeout: timeoutSeconds)
         if let startError = result.startError { return .failure(.init(reason: "Cannot run node: \(startError).")) }
         if result.timedOut { return .failure(.init(reason: "Cadence \(what) timed out after \(Int(timeoutSeconds)) seconds.")) }

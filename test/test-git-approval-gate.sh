@@ -238,6 +238,7 @@ expect held 'eval "git push"'
 # D-17: git push and gh pr create are held on both tool names, no Cadence version.
 for tool in Bash mcp__lean-ctx__ctx_shell; do
     GATE_TEST_TOOL=$tool expect held 'git push'
+    GATE_TEST_TOOL=$tool expect held 'rtk git push'
     GATE_TEST_TOOL=$tool expect held 'gh pr create --title x'
 done
 

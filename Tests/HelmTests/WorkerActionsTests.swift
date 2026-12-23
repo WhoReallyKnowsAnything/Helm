@@ -143,41 +143,6 @@ struct WorkerActionsTests {
         #expect(with("done", state).teardownEnabled)
     }
 
-    // MARK: G3 (UAT gate)
-
-    private func gated(_ label: String, _ state: PullRequestStore.State, _ uat: UATGate.Verdict) -> WorkerActions {
-        WorkerActions(row: WorkerRow(agentId: label, status: "running", taskTitle: nil, lastEvent: "done"), pullRequest: state, uat: uat)
-    }
-
-    @Test(arguments: [PullRequestStore.State.unselected, .loading, .failed("x"), .loaded(nil), .loaded(PullRequest(
-        number: 1, url: "", state: "OPEN", isDraft: false, reviewDecision: "", title: "t",
-        checks: ChecksSummary(), files: [], changedFiles: 1)), .loaded(PullRequest(
-        number: 2, url: "", state: "MERGED", isDraft: false, reviewDecision: "", title: "t",
-        checks: ChecksSummary(), files: [], changedFiles: 1))])
-    func aCheckingOrBlockedUatTurnsEveryMergeRouteOffForTheVerifyLabel(state: PullRequestStore.State) {
-        for uat in [UATGate.Verdict.checking, .blocked("UAT partial")] {
-            let result = gated("cad-verify-p3", state, uat)
-            #expect(!result.mergeEnabled && !result.mergeAnywayEnabled)
-            #expect(result.mergeHelp.contains("UAT"))
-        }
-    }
-
-    @Test func allowedAndConfirmSkippedChangeNothing() {
-        for state in [PullRequestStore.State.loaded(nil), .failed("x")] {
-            let plain = gated("cad-verify-p3", state, .notGated)
-            #expect(gated("cad-verify-p3", state, .allowed) == plain)
-            #expect(gated("cad-verify-p3", state, .confirmSkipped(2)) == plain)
-        }
-    }
-
-    @Test func otherLabelsIgnoreAVerifyVerdict() {
-        for label in ["cad-execute-p1", "cad-plan-p1", "cad-context-p1", "alpha"] {
-            for uat in [UATGate.Verdict.checking, .blocked("UAT partial")] {
-                #expect(gated(label, .loaded(nil), uat) == gated(label, .loaded(nil), .notGated))
-            }
-        }
-    }
-
     // MARK: Clear
 
     @Test func clearShowsOnlyForAnEndedWorker() {
@@ -185,16 +150,5 @@ struct WorkerActionsTests {
         #expect(WorkerActions(row: row, ended: true).clearShown)
         #expect(!WorkerActions(row: row, ended: false).clearShown)
         #expect(!WorkerActions(row: row).clearShown)
-    }
-
-    // MARK: G3 override
-
-    @Test func theOverrideDisplayIsCarriedAndDefaultsToHidden() {
-        let row = WorkerRow(agentId: "cad-verify-p3", status: "running", taskTitle: nil, lastEvent: "done")
-        #expect(WorkerActions(row: row).overrideDisplay == .hidden)
-        #expect(WorkerActions(row: row, uat: .blocked("x"), override: .on).overrideDisplay == .on)
-        let dead = UATOverride.Display.off(UATOverride.deadText)
-        #expect(WorkerActions(row: row, uat: .blocked("x"), override: dead).overrideDisplay == dead)
-        #expect(!WorkerActions(row: row, uat: .blocked("x"), override: .on).mergeEnabled)
     }
 }

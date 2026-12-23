@@ -6,7 +6,7 @@ import Testing
 @MainActor
 @Suite struct IntegrationHidingTests {
     private let base = NavigationState.none.selecting("base")
-    private var workflow: NavigationState { base.openingWorkflow(phase: "3", tab: "plan") }
+    private var workflow: NavigationState { base.openingWorkflow(tab: "run") }
     private var node: WorkerTreeNode { WorkerTreeNode(key: "alpha", kind: .worker, title: "alpha", taskTitle: nil, status: nil) }
 
     private var terminal: NavigationState { base.openingTerminal(of: node) }

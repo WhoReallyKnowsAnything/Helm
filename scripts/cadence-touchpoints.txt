@@ -1,0 +1,73 @@
+# Every place Helm depends on Cadence, one per line. Checked by scripts/cadence-compat-check.mjs
+# against an installed Cadence; run it after each `claude plugin update cadence@cadence`.
+# Kinds:
+#   major <n>                      .claude-plugin/plugin.json version major
+#   skill <name>                   skills/<name>/SKILL.md exists
+#   agent <name>                   agents/<name>.md exists
+#   bin <file>                     cadence-core/bin/<file> exists
+#   call <script> <sub...> [--f]   cadence-core/bin/lib/arg-contract.mjs CONTRACTS has the row and flags
+#   config <key>                   cadence-core/config.schema.json names the key
+#   text <path> <needle>           the file contains the needle
+# `@ file:line` is for humans (the Helm code that depends on it) and is ignored by the checker.
+# Add a line here whenever Helm starts to send a new skill or call a new subcommand.
+
+major 6 @ Sources/Helm/CadenceLocator.swift:33
+
+# Skills Helm sends (/cadence:cad-*)
+skill cad-next @ Sources/Helm/WorkflowDispatch.swift:25, orchestration/prompts/task-drafting-mode.md:240
+skill cad-release @ Sources/Helm/WorkflowDispatch.swift:26, orchestration/prompts/task-drafting-mode.md:240
+skill cad-land @ Sources/Helm/WorkflowDispatch.swift:27, orchestration/prompts/task-drafting-mode.md:240
+skill cad-docs-verify @ Sources/Helm/WorkflowDispatch.swift:28, orchestration/prompts/task-drafting-mode.md:241
+skill cad-task @ Sources/Helm/WorkflowDispatch.swift:39, orchestration/prompts/task-drafting-mode.md:223, orchestration/prompts/worker-dependency-awareness.md:11
+skill cad-debug @ Sources/Helm/WorkflowDispatch.swift:39, orchestration/prompts/task-drafting-mode.md:242
+skill cad-capture @ Sources/Helm/WorkflowDispatch.swift:39, orchestration/prompts/task-drafting-mode.md:242
+skill cad-spike @ Sources/Helm/WorkflowDispatch.swift:39, orchestration/prompts/task-drafting-mode.md:242
+skill cad-backlog @ Sources/Helm/WorkflowDispatch.swift:40, orchestration/prompts/task-drafting-mode.md:243
+skill cad-why @ Sources/Helm/WorkflowDispatch.swift:29, orchestration/prompts/task-drafting-mode.md:244
+skill cad-plan-review @ Sources/Helm/WorkflowDispatch.swift:41, orchestration/prompts/task-drafting-mode.md:245
+skill cad-minimalism-review @ Sources/Helm/WorkflowDispatch.swift:41, orchestration/prompts/task-drafting-mode.md:245
+skill cad-decision-review @ Sources/Helm/WorkflowDispatch.swift:42, orchestration/prompts/task-drafting-mode.md:245
+skill cad-config @ Sources/Helm/WorkflowDispatch.swift:30, orchestration/prompts/task-drafting-mode.md:246
+skill cad-agile @ Sources/Helm/WorkflowDispatch.swift:31, orchestration/prompts/task-drafting-mode.md:247
+
+# Agents whose model and effort Helm reads and shows
+agent cad-planner @ Sources/Helm/CadenceConfig.swift:11
+agent cad-plan-checker @ Sources/Helm/CadenceConfig.swift:11
+agent cad-executor @ Sources/Helm/CadenceConfig.swift:11
+agent cad-verifier @ Sources/Helm/CadenceConfig.swift:11
+agent cad-reviewer @ Sources/Helm/CadenceConfig.swift:11
+
+# Scripts Helm runs or knows about
+bin planning.mjs @ Sources/Helm/CadenceLocator.swift:33
+bin config.mjs @ Sources/Helm/CadenceLocator.swift:34, orchestration/lib/dispatch-task.sh:244
+bin agile.mjs @ Sources/Helm/CadenceLocator.swift:35
+bin git-guard.mjs @ orchestration/hooks/git-approval-gate.sh:190
+bin lib/arg-contract.mjs @ scripts/cadence-compat-check.mjs:1
+
+# Subcommands and flags Helm passes
+call planning.mjs trace render @ Sources/Helm/RunRecordRender.swift:11
+call config.mjs get @ Sources/Helm/CadenceConfig.swift:16, Sources/Helm/CadenceConfigCheck.swift:43, Sources/Helm/CadenceAgile.swift:33, orchestration/lib/dispatch-task.sh:247
+call agile.mjs step --dir @ Sources/Helm/CadenceAgile.swift:26
+
+# Config keys Helm reads (cadence-core/config.schema.json)
+config workflow.plan_check @ Sources/Helm/CadenceConfigCheck.swift:30
+config review.triggers.plan.gate @ Sources/Helm/CadenceConfigCheck.swift:31
+config review.triggers.diff.gate @ Sources/Helm/CadenceConfigCheck.swift:32
+config git.guard_bypass @ orchestration/hooks/git-approval-gate.sh:191
+config roles.cad-planner.model @ Sources/Helm/CadenceConfig.swift:16
+config roles.cad-planner.effort @ Sources/Helm/CadenceConfig.swift:16
+config roles.cad-plan-checker.model @ Sources/Helm/CadenceConfig.swift:16
+config roles.cad-plan-checker.effort @ Sources/Helm/CadenceConfig.swift:16
+config roles.cad-executor.model @ Sources/Helm/CadenceConfig.swift:16
+config roles.cad-executor.effort @ Sources/Helm/CadenceConfig.swift:16
+config roles.cad-verifier.model @ Sources/Helm/CadenceConfig.swift:16
+config roles.cad-verifier.effort @ Sources/Helm/CadenceConfig.swift:16
+config roles.cad-reviewer.model @ Sources/Helm/CadenceConfig.swift:16
+config roles.cad-reviewer.effort @ Sources/Helm/CadenceConfig.swift:16
+
+# Text in Cadence's own files the app mirrors
+text cadence-core/bin/lib/agile-git.mjs 'cadence.releaseBranch' @ Sources/Helm/CadenceAgile.swift:28, orchestration/lib/dispatch-task.sh:237
+text cadence-core/bin/config.mjs 'git.release_branch_name' @ Sources/Helm/CadenceAgile.swift:22, orchestration/lib/dispatch-task.sh:247
+text cadence-core/bin/lib/config-convert.mjs CADENCE_CONVERT === 'off' @ Sources/Helm/CadenceLocator.swift:16, orchestration/lib/dispatch-task.sh:247
+text cadence-core/bin/lib/project-state.mjs AGILE_PATH = 'agile' @ Sources/Helm/CadenceAgile.swift:18, orchestration/lib/dispatch-task.sh:233
+text cadence-core/bin/lib/project-state.mjs records/state.json @ Sources/Helm/CadenceAgile.swift:15, orchestration/lib/dispatch-task.sh:230

@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "kind": "helm",
+  "createdAt": "2026-12-23T11:34:57Z",
+  "expectedFix": "Moving the board dispatch rules to the 16 skills of Cadence 6.0.2 and removing the CADENCE-REQUIRED and verify stage sections from the worker prompt makes both prompts smaller and is not expected to change the bench score: bench tasks start from bare task text and use none of the removed sections, so Sonnet stays at or above the tree before the change at the same or a lower cost. The board dispatch rules themselves are not covered by bench tasks. The bench for this record is a separate paid run that the user starts.",
+  "promptHash": "e8510e50b27f48516d40a13e4ebc3fdb408ade215c42bed5afa400f0ff3c5daa",
+  "parts": [
+    {
+      "name": "orchestrator-prompt",
+      "files": [
+        "orchestration/prompts/task-drafting-mode.md"
+      ],
+      "sha256": "439fbd2ff1a0a162608b02f32575d159e0aec5775ba2ca44bc67a84a39168f38"
+    },
+    {
+      "name": "worker-prompt",
+      "files": [
+        "orchestration/prompts/worker-addendum-ergo.md",
+        "orchestration/prompts/worker-addendum-haiku.md",
+        "orchestration/prompts/worker-addendum-opus.md",
+        "orchestration/prompts/worker-addendum-sonnet.md",
+        "orchestration/prompts/worker-dependency-awareness.md"
+      ],
+      "sha256": "32155300a455a6cdd4aeadf6a2c0d8402b1a86fb637b5f9ebfcc32e258a57ad6"
+    },
+    {
+      "name": "dispatch-text",
+      "files": [
+        "orchestration/lib/dispatch-task.sh"
+      ],
+      "sha256": "86451c067c72103d487f3e8c9e49988d9a34f78c8f2d72895c8df996bca6a6d6"
+    },
+    {
+      "name": "worker-rules-text",
+      "files": [
+        "orchestration/lib/worker-rules.sh"
+      ],
+      "sha256": "e37659e7cf7caa549f6ba1fc912eaac28af96082f64d7e48c775c09091cae9e2"
+    }
+  ],
+  "outcomes": [],
+  "regressions": []
+}

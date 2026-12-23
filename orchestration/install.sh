@@ -111,9 +111,9 @@ fi
 
 # --- hooks in ~/.claude/settings.json ---
 command -v node >/dev/null || { echo "install.sh: node is required to edit settings.json but was not found on PATH" >&2; exit 1; }
-node - "$HOME/.claude/settings.json" "$ORCH_DIR" "$HOOKS_DIR" <<'JS'
+node - "$HOME/.claude/settings.json" "$ORCH_DIR" "$HOOKS_DIR" "$(command -v lean-ctx || true)" <<'JS'
 const fs = require("fs");
-const [file, orch, hooksDir] = process.argv.slice(2);
+const [file, orch, hooksDir, leanCtx] = process.argv.slice(2);
 const die = (m) => { console.error("install.sh: " + m); process.exit(1); };
 
 let raw = null, s = {};
@@ -127,36 +127,49 @@ if (s.hooks === null || typeof s.hooks !== "object" || Array.isArray(s.hooks)) d
 
 // The command path holds a space (the runtime folder), so every path is quoted.
 const relay = { type: "command", command: `"${orch}/hooks/worker-relay.sh"`, timeout: 15 };
-// The typed-command gate is not fail-closed: it is global, so it must never block a non-Helm session.
-// 90 s covers its worst path (status, audit and criteria-coverage at 20 s each).
-const typed = { type: "command", command: `"${orch}/hooks/typed-command-gate.sh"`, timeout: 90 };
 const wrap = (n) => ({ type: "command", command: `bash "${hooksDir}/${n}-wrapper.sh"`, timeout: 900, onFailure: "block" });
 // The cost-cap hook runs on every tool call and prompt of every session: no onFailure, so one bug in it
 // cannot lock them all out. Its wrapper already denies a worker's call when the script is missing.
 const capWrap = { type: "command", command: `bash "${hooksDir}/worker-cap-wrapper.sh"`, timeout: 900 };
-// Native Bash needs its own git gate (a machine without lean-ctx runs git through it). Skip it when
-// settings.json or settings.local.json already gates a matcher that covers Bash, e.g. "Bash|bash".
+// The git gate goes on native Bash. Skip it when settings.json or settings.local.json already gates a
+// matcher that covers Bash, e.g. "Bash|bash".
+// An mcp__lean-ctx__ctx_shell gate from an earlier install is never touched: while lean-ctx is installed
+// it is that tool's only push gate. Remove it by hand once lean-ctx is uninstalled and every session
+// that loaded it has ended.
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return null; } };
 const localFile = require("path").join(require("path").dirname(file), "settings.local.json");
-const gatesBash = (o) => !!o && !!o.hooks && Array.isArray(o.hooks.PreToolUse) && o.hooks.PreToolUse.some((g) =>
-  g && typeof g.matcher === "string" && g.matcher.split("|").includes("Bash") && Array.isArray(g.hooks) &&
+const gates = (o, tool) => !!o && !!o.hooks && Array.isArray(o.hooks.PreToolUse) && o.hooks.PreToolUse.some((g) =>
+  g && typeof g.matcher === "string" && g.matcher.split("|").includes(tool) && Array.isArray(g.hooks) &&
   g.hooks.some((h) => h && typeof h.command === "string" && /git-gate-wrapper\.sh|git-approval-gate\.sh/.test(h.command)));
-const bashGated = gatesBash(s) || gatesBash(readJson(localFile));
+const local = readJson(localFile);
+const gated = (tool) => gates(s, tool) || gates(local, tool);
+if (leanCtx && !gated("mcp__lean-ctx__ctx_shell"))
+  console.error("install.sh: warning: lean-ctx is installed and no git gate covers mcp__lean-ctx__ctx_shell; a push through it is not held");
 const wanted = [
   ["PermissionRequest", undefined, wrap("permission-hold"), "permission-hold-wrapper.sh"],
-  ["PreToolUse", "mcp__lean-ctx__ctx_shell", wrap("git-gate"), "git-gate-wrapper.sh"],
-  ...(bashGated ? [] : [["PreToolUse", "Bash", wrap("git-gate"), "git-gate-wrapper.sh"]]),
+  ...(gated("Bash") ? [] : [["PreToolUse", "Bash", wrap("git-gate"), "git-gate-wrapper.sh"]]),
   ["PostToolUse", "Bash|WebFetch|mcp__.*|Write|Edit|MultiEdit|NotebookEdit", relay, "worker-relay.sh"],
+  ["PostToolUseFailure", "Bash", relay, "worker-relay.sh"],
   ["PreToolUse", undefined, relay, "worker-relay.sh"],
   ["SessionStart", undefined, relay, "worker-relay.sh"],
   ["Stop", undefined, relay, "worker-relay.sh"],
   ["UserPromptSubmit", undefined, relay, "worker-relay.sh"],
-  ["UserPromptSubmit", undefined, typed, "typed-command-gate.sh"],
-  ["PreToolUse", "Skill", typed, "typed-command-gate.sh"],
   ["PreToolUse", undefined, capWrap, "worker-cap-wrapper.sh"],
   ["UserPromptSubmit", undefined, capWrap, "worker-cap-wrapper.sh"],
 ];
 const isManaged = (h, name) => h && typeof h.command === "string" && h.command.includes(name);
+
+// The typed-command gate is removed: an earlier install's two entries point at a script that is gone.
+for (const [ev, matcher] of [["UserPromptSubmit", undefined], ["PreToolUse", "Skill"]]) {
+  if (!Array.isArray(s.hooks[ev])) continue;
+  s.hooks[ev] = s.hooks[ev].filter((g) => {
+    if (!g || g.matcher !== matcher || !Array.isArray(g.hooks)) return true;
+    const kept = g.hooks.filter((h) => !isManaged(h, "/orchestration/hooks/typed-command-gate.sh"));
+    const emptied = g.hooks.length > 0 && kept.length === 0;
+    g.hooks = kept;
+    return !emptied;
+  });
+}
 
 for (const [ev, matcher, hook, name] of wanted) {
   if (s.hooks[ev] === undefined) s.hooks[ev] = [];

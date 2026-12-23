@@ -497,27 +497,28 @@ if [[ -n "$_tp_id" ]]; then CONV_ARG="--teleport $_tp_id"; SEED_PROMPT=""; fi
 # Root Dir Mode uses the user's configured default model (no --model flag)
 HEADLESS_FLAGS="-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages"
 ORCH_NAME="$(orch_session_name "$TARGET_DIR")"
+# Code Mode default; Remote Control and Chrome do not work in it. Leaving Code Mode is
+# one-way for a conversation, so every launch path must carry this, resumes included.
+CODE_MODE_ENV='"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}'
+[[ "$_gui_rc_set" == true || "$_gui_chrome_set" == true ]] && CODE_MODE_ENV=""
+CODE_MODE_ARG=""
+[[ -n "$CODE_MODE_ENV" ]] && CODE_MODE_ARG=" --settings '{$CODE_MODE_ENV}'"
 if [[ "$ROOT_MODE" == true ]]; then
     CLAUDE_CMD="claude $HEADLESS_FLAGS"
     [[ " $CLAUDE_CMD " == *" -p "* ]] && CLAUDE_CMD="$CLAUDE_CMD --permission-prompt-tool stdio"
+    CLAUDE_CMD="$CLAUDE_CMD$CODE_MODE_ARG"
 elif [[ "$ORCHESTRATION_MODE" == true ]]; then
     CLAUDE_CMD="claude $HEADLESS_FLAGS --name $ORCH_NAME --model opus[1m]"
     # --permission-prompt-tool is only valid with -p (Phase 4 D-01, D-12)
     [[ " $CLAUDE_CMD " == *" -p "* ]] && CLAUDE_CMD="$CLAUDE_CMD --permission-prompt-tool stdio"
     # Phase 12: Append task-drafting-mode system prompt
     CLAUDE_CMD="$CLAUDE_CMD --append-system-prompt-file $(printf '%q' "$SCRIPT_DIR/prompts/task-drafting-mode.md")$NOTION_CFG_ARG"
-    # /clear hook, registered for Session 1 only; a missing script exits 0 (never blocks)
+    # /clear hook, registered for Session 1 only; a missing script exits 0 (never blocks).
+    # Code Mode shares this one --settings argument.
     _clear_hook="$SCRIPT_DIR/hooks/orchestrator-clear.sh"
-    CLAUDE_CMD="$CLAUDE_CMD --settings '{\"hooks\":{\"SessionStart\":[{\"matcher\":\"clear\",\"hooks\":[{\"type\":\"command\",\"command\":\"[ -x \\\"$_clear_hook\\\" ] && \\\"$_clear_hook\\\" || true\",\"timeout\":10}]}]}}'"
+    CLAUDE_CMD="$CLAUDE_CMD --settings '{${CODE_MODE_ENV:+$CODE_MODE_ENV,}\"hooks\":{\"SessionStart\":[{\"matcher\":\"clear\",\"hooks\":[{\"type\":\"command\",\"command\":\"[ -x \\\"$_clear_hook\\\" ] && \\\"$_clear_hook\\\" || true\",\"timeout\":10}]}]}}'"
 else
-    CLAUDE_CMD="claude $HEADLESS_FLAGS --model sonnet[1m]"
-fi
-
-# Headroom proxy
-HEADROOM_ENV_PREFIX=""
-HEADROOM_PROXY_ARGS="--port 8787"
-if command -v headroom &>/dev/null; then
-    HEADROOM_ENV_PREFIX="ANTHROPIC_BASE_URL=http://127.0.0.1:8787"
+    CLAUDE_CMD="claude $HEADLESS_FLAGS --model sonnet[1m]$CODE_MODE_ARG"
 fi
 
 # Build main command
@@ -544,19 +545,13 @@ fi
 _gui_reused=false _gui_restarted=false
 # The dashboard pane's start script (a new base session and a --resume restart)
 _write_tmp_claude() {
-    HEADLESS_PIPE="$(tmux_headless_cmd "$_sf_inbox" "$_sf_out" "env -u TMUX TERM=xterm-256color $env_part $HEADROOM_ENV_PREFIX $main_cmd")"
+    HEADLESS_PIPE="$(tmux_headless_cmd "$_sf_inbox" "$_sf_out" "env -u TMUX TERM=xterm-256color $env_part $main_cmd")"
     TMP_CLAUDE=$(mktemp -t claude-session)
     chmod +x "$TMP_CLAUDE"
 
     cat > "$TMP_CLAUDE" <<SCRIPT
 #!/bin/bash
 printf '\033]0;${CLAUDE_TITLE}\007'
-$(if [[ -n "$HEADROOM_ENV_PREFIX" ]]; then
-    printf '%s\n' "headroom proxy $HEADROOM_PROXY_ARGS &>/dev/null &"
-    printf '%s\n' 'HEADROOM_PID=$!'
-    printf '%s\n' 'trap "kill $HEADROOM_PID 2>/dev/null" EXIT'
-    printf '%s\n' 'sleep 0.5'
-fi)
 claude update >/dev/null 2>&1 || true
 rm -- "\$0"
 cd $(printf '%q' "$TARGET_DIR") && ${HEADLESS_PIPE}

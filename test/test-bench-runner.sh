@@ -24,8 +24,7 @@ export HOME="$SCRATCH/home" TMPDIR="$SCRATCH/tmp" TMUX_TMPDIR="$SCRATCH/tmx"
 unset TMUX
 mkdir -p "$SCRATCH/bin" "$SCRATCH/args"
 cp "$SCRIPT_DIR/fixtures/bench-stub-claude.sh" "$SCRATCH/bin/claude"
-printf '#!/bin/bash\nexit 0\n' > "$SCRATCH/bin/lean-ctx"
-chmod +x "$SCRATCH/bin/claude" "$SCRATCH/bin/lean-ctx"
+chmod +x "$SCRATCH/bin/claude"
 export PATH="$SCRATCH/bin:$PATH"
 export STUB_TASKS_DIR="$REPO_DIR/bench/tasks" STUB_ARGS_DIR="$SCRATCH/args"
 export DISPATCH_READY_TIMEOUT=0 BENCH_LIVE=1

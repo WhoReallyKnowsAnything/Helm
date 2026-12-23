@@ -48,7 +48,7 @@ printf '%s\0' "\$@" >"$CLAUDELOG/.args.\$\$" && mv "$CLAUDELOG/.args.\$\$" "$CLA
 env >"$CLAUDELOG/.env.\$\$" && mv "$CLAUDELOG/.env.\$\$" "$CLAUDELOG/env.\$\$"
 sleep 300
 STUBCLAUDE
-for s in lean-ctx headroom osascript nohup pgrep; do printf '#!/bin/bash\nexit 0\n' >"$STUB/$s"; done
+for s in headroom osascript nohup pgrep; do printf '#!/bin/bash\nexit 0\n' >"$STUB/$s"; done
 chmod +x "$STUB"/*
 export PATH="$STUB:$PATH"
 
@@ -126,6 +126,27 @@ TEXT_A='A says "hi" \ back'$'\n''second line'
 transcript "$HOME" "$A" "$TEXT_A"
 transcript "$HOME" "$B" "B-text"
 
+code_mode_check() { # label on|off: the one stub argv has the Code Mode setting, or names it nowhere
+    local argv got=off
+    argv="$(cat "$CLAUDELOG"/args.* 2>/dev/null | tr '\0' '\n')"
+    [[ -n "$argv" ]] || got="no argv"
+    grep -q CODE_MODE <<<"$argv" && got=bad
+    [[ "$(grep -A1 -x -- '--settings' <<<"$argv")" == $'--settings\n{"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}' ]] && got=on
+    [[ "$got" == "$2" ]] && pass "Code Mode: $1" || fail "Code Mode: $1: want $2, got $got"
+}
+
+orch_code_mode_check() { # label on|off: one --settings, the clear hook intact, the Code Mode setting there or named nowhere
+    local argv json got=bad
+    argv="$(cat "$CLAUDELOG"/args.* 2>/dev/null | tr '\0' '\n')"
+    json="$(grep -A1 -x -- '--settings' <<<"$argv" | tail -n 1)"
+    if [[ "$(grep -cx -- '--settings' <<<"$argv")" == 1 ]] && jq -e '.hooks.SessionStart[0] | .matcher == "clear"
+        and (.hooks[0].command | contains("/hooks/orchestrator-clear.sh"))' <<<"$json" >/dev/null 2>&1; then
+        grep -q CODE_MODE <<<"$argv" || got=off
+        jq -e '.env == {CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: "1"}' <<<"$json" >/dev/null && got=on
+    fi
+    [[ "$got" == "$2" ]] && pass "Code Mode: $1" || fail "Code Mode: $1: want $2, got $got: $json"
+}
+
 # ---- Task 1: bad input exits 1, starts nothing -----------------------------
 check_rejected() { # name args...
     local name="$1"; shift
@@ -154,6 +175,7 @@ run_launcher --gui-root --resume "$A" --env-file "$ENVFILE"
 wait_args "$A"
 if [[ "$RC" -eq 0 && "$(last_line)" == "$ROOT_BASE" ]]; then pass "T2: root --resume exits 0, base name last"; else fail "T2: root rc=$RC last='$(last_line)' stderr: $(head -3 "$ERR")"; fi
 args_file_with "$A" >/dev/null && pass "T2: the stub argv ends with --resume $A" || fail "T2: no stub argv ends with --resume $A"
+code_mode_check "root resume" on
 [[ ! -s "$ROOT_INBOX" ]] && pass "T2: the inbox holds no seed line" || fail "T2: inbox: $(head -2 "$ROOT_INBOX")"
 grep -q stale-out-line "$ROOT_OUT" && fail "T2: the out log kept an old line" || pass "T2: the out log holds none of its old lines"
 if [[ "$(cat "$ROOT_OUT")" == "$(expected_seed "$HOME" "$A")" ]]; then
@@ -209,6 +231,7 @@ wait_args "$A"
 [[ "$(cat "$FIX/.claude/orchestrator-session-id" 2>/dev/null)" == "$A" ]] && pass "T2: orchestrator-session-id holds the id" \
     || fail "T2: orchestrator-session-id: $(cat "$FIX/.claude/orchestrator-session-id" 2>/dev/null)"
 args_file_with "$A" >/dev/null && pass "T2: the folder stub argv has --resume $A" || fail "T2: no folder stub argv with --resume $A"
+orch_code_mode_check "orchestrator resume" on
 T new-window -d -t "=$FIX_BASE" -n w1 'sleep 300'
 run_launcher --gui-folder "$FIX" --resume "$B" --env-file "$ENVFILE"
 wait_args "$B"
@@ -218,6 +241,16 @@ T list-windows -t "=$FIX_BASE" -F '#{window_name}' 2>/dev/null | grep -qx w1 && 
     || fail "T4: window w1 is gone"
 [[ "$(cat "$FIX/.claude/orchestrator-session-id" 2>/dev/null)" == "$B" ]] && pass "T4: orchestrator-session-id holds $B" \
     || fail "T4: orchestrator-session-id not updated"
+
+mkgit "$SCRATCH/proj-code-mode"
+for c in new --remote-control --chrome; do
+    want=off flag="$c"
+    [[ "$c" == new ]] && want=on flag=""
+    reset_all
+    run_launcher --gui-folder "$SCRATCH/proj-code-mode" ${flag:+"$flag"} --env-file "$ENVFILE"
+    for ((i = 0; i < 150; i++)); do [[ "$(stub_count)" -ge 1 ]] && break; sleep 0.1; done
+    orch_code_mode_check "orchestrator $c" "$want"
+done
 
 # ---- Phase 1 plan 8: --resume-session-at (claude flag route) ---------------
 C="cccccccc-cccc-cccc-cccc-cccccccccccc"
@@ -267,6 +300,7 @@ if [[ "$RC" -eq 0 ]] && wait_tail 1 "--remote-control"; then
 else
     fail "T6: --remote-control rc=$RC stderr: $(head -3 "$ERR")"
 fi
+code_mode_check "root --remote-control" off
 reset_all
 run_launcher --gui-root --teleport abc_123 --env-file "$ENVFILE"
 if [[ "$RC" -eq 0 ]] && wait_tail 2 "--teleport abc_123"; then
@@ -303,6 +337,7 @@ if [[ "$RC" -eq 0 ]] && wait_tail 1 "--ide"; then
 else
     fail "T7: --ide rc=$RC stderr: $(head -3 "$ERR")"
 fi
+code_mode_check "root --ide" on
 reset_all
 run_launcher --gui-root --chrome --env-file "$ENVFILE"
 if [[ "$RC" -eq 0 ]] && wait_tail 1 "--chrome"; then
@@ -310,6 +345,7 @@ if [[ "$RC" -eq 0 ]] && wait_tail 1 "--chrome"; then
 else
     fail "T7: --chrome rc=$RC stderr: $(head -3 "$ERR")"
 fi
+code_mode_check "root --chrome" off
 reset_all
 run_launcher --gui-root --resume "$A" --remote-control --ide --chrome --env-file "$ENVFILE"
 if [[ "$RC" -eq 0 ]] && wait_tail 5 "--resume $A --remote-control --ide --chrome"; then

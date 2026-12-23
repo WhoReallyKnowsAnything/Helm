@@ -4,7 +4,7 @@
 # creates a project folder under PROJECTS_DIR (scaffold, one commit, optional GitHub
 # repo and Notion row), then continues as --gui-folder. Runs the REAL launcher against
 # a PRIVATE tmux server (TMUX_TMPDIR in a scratch dir, never the default server) with
-# stub claude/lean-ctx/headroom/osascript/pgrep/nohup/gh first on
+# stub claude/headroom/osascript/pgrep/nohup/gh first on
 # PATH. PROJECTS_DIR, HOME and TMPDIR are scratch directories and NO_NOTION=1 is
 # set by default, so nothing touches the real projects folder,
 # GitHub or Notion. The launcher runs with no controlling terminal (setsid).
@@ -46,7 +46,7 @@ trap cleanup EXIT
 
 # ---- stubs -----------------------------------------------------------------
 printf '#!/bin/bash\nif [[ "${1-}" == update ]]; then exit 0; fi\nsleep 300\n' >"$STUB/claude"
-for s in lean-ctx headroom; do printf '#!/bin/bash\nexit 0\n' >"$STUB/$s"; done
+for s in headroom; do printf '#!/bin/bash\nexit 0\n' >"$STUB/$s"; done
 for s in osascript nohup; do
     printf '#!/bin/bash\necho "%s $*" >>"%s"\nexit 0\n' "$s" "$CALLS" >"$STUB/$s"
 done

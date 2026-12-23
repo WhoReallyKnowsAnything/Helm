@@ -85,34 +85,6 @@ struct KitStageTabBar: View {
     }
 }
 
-/// One phase in the picker.
-struct KitPhaseOption: Identifiable, Equatable {
-    let id: String
-    let name: String
-}
-
-/// The phase picker: a standard button that opens a menu of the phases. It shows the picked phase number and name.
-struct KitPhasePicker: View {
-    let phases: [KitPhaseOption]
-    let picked: String
-    var forced: KitState?
-    let onPick: (String) -> Void
-
-    var body: some View {
-        let name = phases.first { $0.id == picked }?.name ?? ""
-        Menu {
-            ForEach(phases) { phase in
-                Button("\(phase.id)  \(phase.name)") { onPick(phase.id) }
-            }
-        } label: { Text("Phase \(picked)  \(name)  ▾") }
-            .menuStyle(.button)
-            .menuIndicator(.hidden)
-            .buttonStyle(KitButtonStyle(forced: forced))
-            .fixedSize()
-            .accessibilityLabel("Phase \(picked) \(name)")
-    }
-}
-
 /// The stage action row: one primary button (off with a reason line when `primaryReason` is set), the secondary standard
 /// buttons, and at the right end one menu whose title the caller sets ("Suggested", or an overflow title). No menu when `menuTitle` is nil.
 struct KitStageActionRow<Secondary: View, MenuItems: View>: View {

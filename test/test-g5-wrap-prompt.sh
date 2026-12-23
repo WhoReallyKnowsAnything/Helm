@@ -15,7 +15,6 @@ SEC=$(awk '/^### Off-Roadmap Wrap \(G5\)/{p=1} /^### Board Stage Dispatch/{p=0} 
 [ -n "$SEC" ] || { echo "FAIL: ### Off-Roadmap Wrap (G5) is missing in $DRAFT"; echo "Results: 0 passed, 1 failed"; exit 1; }
 
 has "$SEC" 'user-drafted task or a Notion-sourced task' "wrap applies to drafted and Notion tasks"
-has "$SEC" 'carries no CADENCE-REQUIRED marker' "wrap only without a CADENCE-REQUIRED marker"
 has "$SEC" '<orch_root>/orchestration/lib/dispatch-task.sh --cycle-open` through the Bash tool with no argument' "--cycle-open runs with no argument"
 has "$SEC" 'Branch on the exit status alone' "branch on exit status alone"
 has "$SEC" 'Exit 0: wrap' "exit 0 wraps"
@@ -29,15 +28,15 @@ has "$SEC" 'task text holds a cad-task flag' "task text holding a cad-task flag 
 has "$SEC" 'never in a shell command or argument' "task text never in a shell command or argument"
 has "$SEC" 'native `SendMessage` `text` argument' "task text crosses as SendMessage text"
 has "$SEC" 'Cadence stage: skill=' "never wrap board stage dispatch"
-has "$SEC" 'a CADENCE-REQUIRED task' "never wrap CADENCE-REQUIRED task"
 has "$SEC" 'DEPENDENCY-SATISFIED' "never wrap DEPENDENCY-SATISFIED"
-has "$SEC" 'a board reason message' "never wrap board reason message"
 has "$SEC" 'a Worker Check-In reply' "never wrap Worker Check-In reply"
 has "$SEC" 'skip Cadence' "skip Cadence opt-out"
 has "$SEC" 'do not run the check' "skip Cadence runs no check"
 
 STEP7=$(awk '/^7\. \*\*Send/{p=1} /^8\. \*\*Delivery/{p=0} p' "$DRAFT")
 has "$STEP7" 'Off-Roadmap Wrap (G5)' "Step 7 names the wrap section"
+
+if grep -qE 'CADENCE-REQUIRED|Cadence detection|Cadence-required' "$DRAFT"; then fail "no CADENCE-REQUIRED marker left in the prompt"; else pass "no CADENCE-REQUIRED marker left in the prompt"; fi
 
 echo "Results: $PASS_COUNT passed, $FAIL_COUNT failed"
 [ "$FAIL_COUNT" -eq 0 ]
