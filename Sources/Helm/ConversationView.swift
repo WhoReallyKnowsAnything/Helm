@@ -421,7 +421,10 @@ struct ConversationHost: View {
                     reloadPlugins: reloadPlugins,
                     ultrareview: { ultrareview.start(target: $0, folder: store.cwd) },
                     restart: restart, fork: fork,
-                    btw: { btw.start(question: $0, parent: store.sessionId ?? "", folder: store.cwd) ?? "Asking, answer shows above the prompt" },
+                    btw: {
+                        btw.start(question: $0, parent: store.sessionId ?? "", folder: store.cwd, launch: ForkLaunch(outLog: path),
+                                  model: requests.control(for: nodeKey).model, effort: effort) ?? "Asking, answer shows above the prompt"
+                    },
                     plan: plan, background: background, remoteControl: remoteControl))
             }
             .sheet(item: $box.command) { command in

@@ -59,6 +59,21 @@ import Testing
         #expect(Array(r.lines.prefix(2)) == ["project", "20.00"])
     }
 
+    @Test func removingTheProjectCapPassesClearProjectInACleanEnvironment() throws {
+        let folder = try newFolder()
+        let s = try stub(recordEverything)
+        let result = withClaudeMarkers { CapSetter.clearProject(folder: folder, script: s.path) }
+        let lines = try String(contentsOfFile: s.mark, encoding: .utf8).split(separator: "\n").map(String.init)
+        #expect(result == .delivered)
+        #expect(lines == ["clear", "project", "ROOT=\(folder)", "CC=unset", "SID=unset", "PWD=\(realPath(folder))"])
+    }
+
+    @Test func aRefusedRemoveReportsTheScriptsLine() throws {
+        let line = "Error: session-cap refused: the caller is not the orchestrator-gui app"
+        let s = try stub("echo '\(line)' >&2; exit 1")
+        #expect(CapSetter.clearProject(folder: try newFolder(), script: s.path) == .failed(line))
+    }
+
     @Test func theAmountHasTwoDecimalsAndADot() {
         #expect(CapSetter.amountText(5) == "5.00")
         #expect(CapSetter.amountText(0.1) == "0.10")

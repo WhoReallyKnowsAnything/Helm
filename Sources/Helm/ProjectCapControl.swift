@@ -1,12 +1,14 @@
 import SwiftUI
 
 /// The header-bar button for the project cost cap (D-14): `Cap` or `Cap $20.00`, opening a popover with one number
-/// field and a Set button. It only reports the parsed amount; the host runs `CapSetter`.
+/// field, a Set button and, when a cap is set,
+/// a Remove button. It only reports the parsed amount or the removal; the host runs `CapSetter`.
 struct ProjectCapControl: View {
     let capUsd: Double?
     let onSet: (Double) -> Void
-    /// Why the last Set did not take, shown beside the button. Nil when it did.
+    /// Why the last Set or Remove did not take, shown beside the button. Nil when it did.
     var failure: String? = nil
+    var onRemove: (() -> Void)? = nil
     @State private var isOpen = false
     @State private var text = ""
 
@@ -27,7 +29,7 @@ struct ProjectCapControl: View {
             if let failure {
                 Text(failure).kitType(.meta).foregroundStyle(Ink.waiting).lineLimit(1)
                     .help(failure)
-                    .accessibilityLabel("Cap not set: \(failure)")
+                    .accessibilityLabel("Cap not changed: \(failure)")
             }
             Button {
                 text = capUsd.map(CapSetter.amountText) ?? ""
@@ -39,13 +41,21 @@ struct ProjectCapControl: View {
                     HStack(spacing: Space.sm) {
                         TextField("", text: $text, prompt: Text("dollars").foregroundStyle(Ink.muted))
                             .textFieldStyle(.roundedBorder)
-                            .frame(width: 96)
+                            .frame(width: Metric.capFieldWidth)
                             .accessibilityLabel("Cap in dollars")
                             .onSubmit(commit)
                         Button(action: commit) { Text("Set") }
                             .buttonStyle(.kitPrimary)
                             .disabled(Self.parse(text) == nil)
                             .accessibilityLabel("Set project cap")
+                        if capUsd != nil, let onRemove {
+                            Button {
+                                isOpen = false
+                                onRemove()
+                            } label: { Text("Remove") }
+                                .buttonStyle(.kit)
+                                .accessibilityLabel("Remove project cap")
+                        }
                     }
                     .padding(Space.md)
                 }

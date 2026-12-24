@@ -19,8 +19,20 @@ final class StageRoutingTests: XCTestCase {
         XCTAssertEqual(StageRouting.effortKey(StageRouting.utility), "stageRouting.utility.effort")
     }
 
-    func testUtilityDefaultIsSonnetWithNoEffort() {
-        XCTAssertEqual(routing().utilityEntry(), .init(model: "sonnet", effort: nil))
+    func testUtilityDefaultIsOpusWithMediumEffort() {
+        XCTAssertEqual(routing().utilityEntry(), .init(model: "opus", effort: "medium"))
+    }
+
+    func testStoredModelAloneDoesNotGainTheDefaultEffort() {
+        let r = routing()
+        r.defaults.set("haiku", forKey: StageRouting.modelKey(StageRouting.utility))
+        XCTAssertEqual(r.utilityEntry(), .init(model: "haiku", effort: nil))
+    }
+
+    func testNoModelWithXhighOrMaxIsRefused() {
+        XCTAssertNotNil(StageRouting.Entry(model: nil, effort: "xhigh").refusal)
+        XCTAssertNotNil(StageRouting.Entry(model: nil, effort: "max").refusal)
+        XCTAssertNil(StageRouting.Entry(model: nil, effort: "high").refusal)
     }
 
     func testUtilityChangeIsReadBackAndLeavesAgileAlone() {

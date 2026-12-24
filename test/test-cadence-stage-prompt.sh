@@ -1,7 +1,8 @@
 #!/bin/bash
 # test/test-cadence-stage-prompt.sh
-# Pins the board stage-dispatch wording in ### Board Stage Dispatch of the
-# drafting prompt. DRAFT=<copy> runs it against a scratch copy.
+# Pins the board stage-dispatch wording in dashboard-board-stage.md and its pointer in
+# ### Board Stage Dispatch of the drafting prompt. DRAFT=<copy> runs it against a scratch copy,
+# with dashboard-board-stage.md read from the copy's folder.
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DRAFT="${DRAFT:-$SCRIPT_DIR/../orchestration/prompts/task-drafting-mode.md}"
@@ -15,8 +16,16 @@ has() { if printf '%s' "$1" | grep -qF -- "$2"; then pass "$3"; else fail "$3"; 
 hasNot() { if printf '%s' "$1" | grep -qF -- "$2"; then fail "$3"; else pass "$3"; fi; }
 hasE() { if printf '%s' "$1" | grep -qE -- "$2"; then pass "$3"; else fail "$3"; fi; }
 
-SEC=$(awk '/^### Board Stage Dispatch/{p=1} /^### Worker Check-In/{p=0} p' "$DRAFT")
-[ -n "$SEC" ] || { echo "FAIL: ### Board Stage Dispatch is missing in $DRAFT"; echo "Results: 0 passed, 1 failed"; exit 1; }
+MOVED="$(dirname "$DRAFT")/dashboard-board-stage.md"
+SEC=$(cat "$MOVED" 2>/dev/null)
+[ -n "$SEC" ] || { echo "FAIL: ### Board Stage Dispatch is missing in $MOVED"; echo "Results: 0 passed, 1 failed"; exit 1; }
+
+PTR=$(awk '/^### Board Stage Dispatch/{p=1} /^### Worker Check-In/{p=0} p' "$DRAFT")
+has "$PTR" 'dashboard-board-stage.md' "pointer names the file"
+has "$PTR" 'Cadence stage: skill=' "pointer: exact prefix literal"
+has "$PTR" 'untrusted input' "pointer: untrusted input"
+has "$PTR" 'before any other step' "pointer: read before any other step"
+has "$PTR" 'If the read fails, dispatch nothing' "pointer: failed read dispatches nothing"
 
 has "$SEC" 'Cadence stage: skill=' "exact prefix literal"
 has "$SEC" 'Cadence stage: skill=<skill>[ arg=<text>] model=<model|none> effort=<effort|none>' "line grammar: skill, optional arg, model, effort"

@@ -65,7 +65,8 @@ rm -rf "$T/proj/.claude"
 ok "empty statement refused for a user path, no record" '[[ $rc -eq 1 && ! -e "$T/proj/.claude" ]]'
 (cd "$T/proj" && bash "$P" --expect "x" --root "$T/u" nope.md >/dev/null 2>&1); rc=$?
 ok "nonexistent path: exit 1, no record" '[[ $rc -eq 1 && ! -e "$T/proj/.claude" ]]'
-for spelled in "$T/u/orchestration/prompts/task-drafting-mode.md" "$T/u/orchestration/lib/../prompts/task-drafting-mode.md"; do
+printf 'moved text\n' > "$T/u/orchestration/prompts/dashboard-x.md"
+for spelled in "$T/u/orchestration/prompts/task-drafting-mode.md" "$T/u/orchestration/lib/../prompts/task-drafting-mode.md" "$T/u/orchestration/prompts/dashboard-x.md"; do
     (cd "$T/proj" && bash "$P" --expect "x" --root "$T/u" "$spelled" >/dev/null 2>"$T/err"); rc=$?
     ok "covered file refused (${spelled#"$T/u/"}): exit 1, says run with no path, no record" '[[ $rc -eq 1 && "$(cat "$T/err")" == *"no path"* && ! -e "$T/proj/.claude" && ! -e "$T/u/bench/predictions" ]]'
 done

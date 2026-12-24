@@ -4,7 +4,8 @@
 # Only file bytes go in (no path, date or git state), so the hash is the same in a shallow CI checkout.
 #
 # Helm's covered set, four parts in this order (DIR defaults to the repository root):
-#   orchestrator-prompt  orchestration/prompts/task-drafting-mode.md
+#   orchestrator-prompt  orchestration/prompts/task-drafting-mode.md, then every orchestration/prompts/dashboard-*.md
+#                        (sections moved out of it) in C-locale name order, bytes concatenated
 #   worker-prompt        every orchestration/prompts/worker-*.md, C-locale name order, bytes concatenated
 #   dispatch-text        lines between marker pairs in orchestration/lib/dispatch-task.sh
 #   worker-rules-text    lines between marker pairs in orchestration/lib/worker-rules.sh
@@ -62,8 +63,11 @@ else
   if [ "${1-}" = "--root" ]; then root="${2-}"; [ -d "$root" ] || die "--root: no such directory: $root"; shift 2; fi
   [ $# -eq 0 ] || die "unexpected argument: $1"
   prompts="orchestration/prompts"
-  readable "$root/$prompts/task-drafting-mode.md"
-  add_part orchestrator-prompt "$(sha < "$root/$prompts/task-drafting-mode.md")" "$prompts/task-drafting-mode.md"
+  orch="$prompts/task-drafting-mode.md"
+  for f in "$root/$prompts"/dashboard-*.md; do [ -e "$f" ] && orch="$orch $prompts/${f##*/}"; done
+  for o in $orch; do readable "$root/$o"; done
+  # shellcheck disable=SC2086
+  add_part orchestrator-prompt "$(cd "$root" && cat $orch | sha)" $orch
 
   workers=''
   for f in "$root/$prompts"/worker-*.md; do [ -e "$f" ] && workers="$workers $prompts/${f##*/}"; done

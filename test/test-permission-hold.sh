@@ -311,6 +311,10 @@ if ph_wait_pending 1 5; then
     check "--gate-decide under an orchestrator-session ancestor exits non-zero" [ "$BAND_RC" != 0 ]
     check "--gate-decide under an orchestrator-session ancestor is refused as not the app" bash -c "grep -q 'not the orchestrator-gui app' <<< \"\$1\"" _ "$BAND_ERR"
     check "--gate-decide under an orchestrator-session ancestor writes no decision" [ ! -e "$HOLD/$ID.decision" ]
+    CLAUDE_ERR=$(PATH="$STUB:$PATH" ORCH_PROJECT_ROOT="$FIX" env -u CLAUDECODE -u CLAUDE_CODE_SESSION_ID "$SCRIPT_DIR/fixtures/run-as-decider.sh" appclaude bash "$DISPATCH" --gate-decide live "$ID" allow "$WANT" 2>&1 >/dev/null)
+    check "--gate-decide from a Claude session in an app terminal exits non-zero" [ $? != 0 ]
+    check "--gate-decide from a Claude session in an app terminal is refused as not the app" bash -c "grep -q 'not the orchestrator-gui app' <<< \"\$1\"" _ "$CLAUDE_ERR"
+    check "--gate-decide from a Claude session in an app terminal writes no decision" [ ! -e "$HOLD/$ID.decision" ]
     PATH="$STUB:$PATH" ORCH_PROJECT_ROOT="$FIX" env -u CLAUDECODE -u CLAUDE_CODE_SESSION_ID "$SCRIPT_DIR/fixtures/run-as-decider.sh" app bash "$DISPATCH" --gate-decide live "$ID" allow "$WANT" >/dev/null 2>&1
     check "--gate-decide exits 0 for the hold under the app" [ $? = 0 ]
     ph_wait_gone "$PH_PID" 3; check "--gate-decide: the hook then prints the allow shape" [ "$(cat "$PH_OUTF")" = "$ALLOW_SHAPE" ]

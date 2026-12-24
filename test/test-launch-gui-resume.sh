@@ -35,7 +35,7 @@ CLAUDELOG="$SCRATCH/claudelog"
 OUT="$SCRATCH/out"
 ERR="$SCRATCH/err"
 mkdir -p "$TMUX_TMPDIR" "$TMPDIR" "$HOME" "$STUB" "$CLAUDELOG"
-unset TMUX TMUX_PANE ORCH_PROJECT_ROOT ORCH_TMUX_SOCKET CLAUDE_CONFIG_DIR
+unset TMUX TMUX_PANE ORCH_PROJECT_ROOT ORCH_TMUX_SOCKET CLAUDE_CONFIG_DIR HELM_SUPPORT_DIR
 T() { "$REAL_TMUX" "$@"; }
 cleanup() { T kill-server 2>/dev/null; rm -rf "$SCRATCH"; }
 trap cleanup EXIT
@@ -147,6 +147,29 @@ orch_code_mode_check() { # label on|off: one --settings, the clear hook intact, 
     [[ "$got" == "$2" ]] && pass "Code Mode: $1" || fail "Code Mode: $1: want $2, got $got: $json"
 }
 
+fork_launch_file() { # out-log: where the launcher keeps what a fork of that chat starts with
+    echo "$HOME/Library/Application Support/Helm/fork-launch/$(printf '%s' "$1" | /usr/bin/shasum -a 256 | cut -d' ' -f1)"
+}
+fork_launch_check() { # label folder secret: fork-launch, what a fork of the chat starts with
+    local f words mode settings
+    f="$(fork_launch_file "$2/.claude/sessions/dashboard/out.jsonl")"
+    words="$(tr '\0' '\n' 2>/dev/null <"$f")"
+    mode="$(perl -e 'printf "%o", (stat shift)[2] & 0777' "$f" 2>/dev/null)"
+    settings="$(grep -A1 -x -- '--settings' <<<"$words" | tail -n 1)"
+    if [[ -f "$f" && "$mode" == 600 && ! -e "$2/.claude/sessions/dashboard/fork-launch" ]] \
+        && [[ "$(perl -e 'printf "%o", (stat shift)[2] & 0777' "${f%/*}" 2>/dev/null)" == 700 ]] \
+        && [[ "$(grep -A1 -x -- '--model' <<<"$words" | tail -n 1)" == 'opus[1m]' ]] \
+        && [[ "$(grep -A1 -x -- '--permission-prompt-tool' <<<"$words" | tail -n 1)" == stdio ]] \
+        && jq -e '.hooks.SessionStart' >/dev/null 2>&1 <<<"$settings" \
+        && grep -qx 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1' <<<"$words" && grep -qx claude <<<"$words" \
+        && ! grep -qxE -- '--(name|input-format|resume|session-id|verbose|remote-control)' <<<"$words" \
+        && ! grep -qF -- "$3" <<<"$words"; then
+        pass "$1: fork-launch holds the launch flags, mode 600, no env-file value"
+    else
+        fail "$1: fork-launch mode=$mode: $(paste -sd' ' - <<<"$words" | head -c 600)"
+    fi
+}
+
 # ---- Task 1: bad input exits 1, starts nothing -----------------------------
 check_rejected() { # name args...
     local name="$1"; shift
@@ -232,7 +255,9 @@ wait_args "$A"
     || fail "T2: orchestrator-session-id: $(cat "$FIX/.claude/orchestrator-session-id" 2>/dev/null)"
 args_file_with "$A" >/dev/null && pass "T2: the folder stub argv has --resume $A" || fail "T2: no folder stub argv with --resume $A"
 orch_code_mode_check "orchestrator resume" on
+fork_launch_check "folder --resume" "$FIX" "$FILE_SENTINEL"
 T new-window -d -t "=$FIX_BASE" -n w1 'sleep 300'
+rm -f "$(fork_launch_file "$FIX/.claude/sessions/dashboard/out.jsonl")"
 run_launcher --gui-folder "$FIX" --resume "$B" --env-file "$ENVFILE"
 wait_args "$B"
 [[ "$RC" -eq 0 ]] && args_file_with "$B" >/dev/null && pass "T4: folder restart runs claude with --resume $B" \
@@ -241,6 +266,7 @@ T list-windows -t "=$FIX_BASE" -F '#{window_name}' 2>/dev/null | grep -qx w1 && 
     || fail "T4: window w1 is gone"
 [[ "$(cat "$FIX/.claude/orchestrator-session-id" 2>/dev/null)" == "$B" ]] && pass "T4: orchestrator-session-id holds $B" \
     || fail "T4: orchestrator-session-id not updated"
+fork_launch_check "T4: folder restart" "$FIX" "$FILE_SENTINEL"
 
 mkgit "$SCRATCH/proj-code-mode"
 for c in new --remote-control --chrome; do
@@ -353,6 +379,10 @@ if [[ "$RC" -eq 0 ]] && wait_tail 5 "--resume $A --remote-control --ide --chrome
 else
     fail "T7: all flags rc=$RC stderr: $(head -3 "$ERR")"
 fi
+# --ide and --chrome add tools, so a fork needs them; --remote-control does not
+fl="$(tr '\0' ' ' 2>/dev/null <"$(fork_launch_file "$ROOT_OUT")")"
+[[ "$fl" == *" --ide --chrome " && "$fl" != *--remote-control* ]] && pass "T7: fork-launch ends with --ide --chrome" \
+    || fail "T7: fork-launch: $fl"
 check_rejected_flag "--ide with --gui-new" --gui-new newproj --github skip --ide --env-file "$ENVFILE"
 check_rejected_flag "--chrome with --gui-new" --gui-new newproj --github skip --chrome --env-file "$ENVFILE"
 check_rejected_flag "an unlisted flag next to --ide" --gui-root --ide --dangerously-skip-permissions --env-file "$ENVFILE"

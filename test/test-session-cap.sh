@@ -91,7 +91,7 @@ else
 fi
 
 # 5. caller checks under the real ancestry fixture
-for kind in worker band app none; do
+for kind in worker band app appclaude none; do
     case "$kind" in worker) WANT_W=yes; WANT_A=no ;; app) WANT_W=no; WANT_A=yes ;; *) WANT_W=no; WANT_A=no ;; esac
     GOT_W="$(env -u CLAUDECODE "$AS" "$kind" bash -c "source '$LIB'; session_cap_caller_is_worker && echo yes || echo no")"
     GOT_A="$(env -u CLAUDECODE "$AS" "$kind" bash -c "source '$LIB'; session_cap_caller_is_app && echo yes || echo no")"
@@ -122,7 +122,7 @@ run_script app project 40 >/dev/null 2>&1; RC=$?
 
 lib session_cap_set_worker w1 3 2>/dev/null
 lib session_cap_set_project 7.25
-for kind in worker band none; do
+for kind in worker band appclaude none; do
     run_script "$kind" worker w1 99 >/dev/null 2>"$SCRATCH/err"; R1=$?
     run_script "$kind" project 99 >/dev/null 2>&1; R2=$?
     if [[ "$R1" -eq 1 && "$R2" -eq 1 && "$(wc -l <"$SCRATCH/err" | tr -d ' ')" -eq 1 ]] && grep -q '^Error: session-cap refused: ' "$SCRATCH/err" \
@@ -136,6 +136,34 @@ done
 # the marker variable alone refuses even under the app
 ORCH_PROJECT_ROOT="$FIX" CLAUDECODE=1 "$AS" app bash "$LIB" worker w1 99 >/dev/null 2>&1; RC=$?
 [[ "$RC" -eq 1 && "$(lib session_cap_get_worker w1)" == 3.0 ]] && pass "script mode refuses the Claude Code marker alone, cap unchanged" || fail "script mode marker rc=$RC"
+
+# 7. clear: only the app removes the project cap, through the same caller checks
+for kind in worker band appclaude none; do
+    run_script "$kind" clear project >/dev/null 2>"$SCRATCH/err"; RC=$?
+    if [[ "$RC" -eq 1 && "$(lib session_cap_get_project)" == 7.25 ]] && grep -q '^Error: session-cap refused: ' "$SCRATCH/err"; then
+        pass "script mode refuses a $kind caller's clear, cap unchanged"
+    else
+        fail "script mode $kind clear rc=$RC cap=$(lib session_cap_get_project)"
+    fi
+done
+for marker in CLAUDECODE CLAUDE_CODE_SESSION_ID; do
+    ORCH_PROJECT_ROOT="$FIX" env -u CLAUDECODE -u CLAUDE_CODE_SESSION_ID "$marker=1" "$AS" app bash "$LIB" clear project >/dev/null 2>&1; RC=$?
+    [[ "$RC" -eq 1 && "$(lib session_cap_get_project)" == 7.25 ]] && pass "script mode refuses clear with $marker set" || fail "script mode clear $marker rc=$RC"
+done
+run_script app clear project >"$SCRATCH/out" 2>"$SCRATCH/err"; RC=$?
+if [[ "$RC" -eq 0 && "$(sqlite3 "$DB" "SELECT count(*) FROM project_cap;")" -eq 0 && ! -s "$SCRATCH/out" && ! -s "$SCRATCH/err" \
+      && "$(lib session_cap_get_worker w1)" == 3.0 ]]; then
+    pass "script mode as the app clears the project cap: no row, worker cap kept"
+else
+    fail "script mode app clear rc=$RC rows=$(sqlite3 "$DB" "SELECT count(*) FROM project_cap;")"
+fi
+run_script app clear project >/dev/null 2>&1; RC=$?
+[[ "$RC" -eq 0 ]] && pass "clearing with no cap set succeeds" || fail "second clear rc=$RC"
+lib session_cap_set_project 7.25
+for args in "clear" "clear worker" "clear project extra"; do
+    # shellcheck disable=SC2086
+    run_script app $args >/dev/null 2>&1; [[ $? -eq 2 && "$(lib session_cap_get_project)" == 7.25 ]] || fail "bad clear usage [$args]"
+done
 
 # bad usage exits 2 and writes nothing
 U=""

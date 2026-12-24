@@ -377,8 +377,10 @@ checks before it writes a decision. Both must pass.
    It refuses the call if any parent has
    `--append-system-prompt-file .../orchestration/prompts/worker-dependency-awareness.md`
    in its arguments. `dispatch-task.sh` launches every worker, fresh or resumed,
-   with that flag. Otherwise it needs one parent that is the only decider, the
-   Helm app: an executable at a path that ends in
+   with that flag. It also refuses the call if any parent is a Claude Code
+   process (named `claude`, or run from `claude/versions/`), so a Claude session
+   in a Helm terminal is refused. Otherwise it needs one parent that is the only
+   decider, the Helm app: an executable at a path that ends in
    `Helm.app/Contents/MacOS/Helm`, installed or a dev build.
 
 The orchestrator session never decides a hold: `--gate-decide` run from it is

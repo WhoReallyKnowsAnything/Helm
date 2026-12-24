@@ -9,6 +9,30 @@ struct SessionStatusFoldTests {
         return fold
     }
 
+    private func result(_ session: String, tokens: Int, stamp: String = "2026-12-24T10:00:00.000Z") -> String {
+        #"{"type":"result","session_id":"\#(session)","written_at":"\#(stamp)","usage":{"input_tokens":0,"cache_read_input_tokens":\#(tokens),"cache_creation_input_tokens":0}}"#
+    }
+
+    @Test func aResultThatUsedTheCacheSetsTheLastTurn() {
+        var fold = SessionStatusFold()
+        fold.feed(result("s1", tokens: 5))
+        let turn = SessionStatusFold.Turn(session: "s1", ended: Date(timeIntervalSince1970: 1_798_106_400), model: nil)
+        #expect(fold.lastTurn == turn)
+        // A local command (0 tokens), a seeded result (no usage, no time) and a line with no session change nothing.
+        fold.feed(result("s1", tokens: 0, stamp: "2026-12-24T11:00:00.000Z"))
+        fold.feed(#"{"type":"result","session_id":"s1"}"#)
+        fold.feed(#"{"type":"system","subtype":"x"}"#)
+        fold.feed(result("s1", tokens: 5, stamp: "not a date"))
+        #expect(fold.lastTurn == turn)
+    }
+
+    @Test func anotherSessionIdClearsTheLastTurn() {
+        var fold = SessionStatusFold()
+        fold.feed(result("s1", tokens: 5))
+        fold.feed(#"{"type":"system","subtype":"init","session_id":"s2"}"#)
+        #expect(fold.lastTurn == nil)
+    }
+
     @Test func anEmptyFoldHasNoTurnState() {
         #expect(SessionStatusFold().turnInProgress == nil)
     }

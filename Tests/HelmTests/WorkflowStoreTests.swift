@@ -195,7 +195,7 @@ private final class Probe: @unchecked Sendable {
         let store = store(agileBoard(), probe)
         await start(store)
         await store.press()
-        #expect(probe.lines == ["Cadence stage: skill=/cadence:cad-next model=sonnet effort=none"])
+        #expect(probe.lines == ["Cadence stage: skill=/cadence:cad-next model=opus effort=medium"])
         #expect(store.message == "Sent the line for cad-next.")
     }
 
@@ -256,7 +256,7 @@ private final class Probe: @unchecked Sendable {
         await start(store)
         StageRouting(defaults: defaults).setUtility(.init(model: "haiku", effort: "low"))
         await store.pressChip(docsVerify)
-        #expect(probe.lines == ["Cadence stage: skill=/cadence:cad-docs-verify model=sonnet effort=none"])
+        #expect(probe.lines == ["Cadence stage: skill=/cadence:cad-docs-verify model=opus effort=medium"])
     }
 
     @Test func textChipLineAndSecondPressRefusal() async {
@@ -265,7 +265,7 @@ private final class Probe: @unchecked Sendable {
         await start(store)
         await store.pressChip(.init(skill: "/cadence:cad-spike", argument: "Does X work?", rule: "r"))
         await store.pressChip(.init(skill: "/cadence:cad-spike", argument: "--force", rule: "r"))
-        #expect(probe.lines == ["Cadence stage: skill=/cadence:cad-spike arg=Does X work? model=sonnet effort=none"])
+        #expect(probe.lines == ["Cadence stage: skill=/cadence:cad-spike arg=Does X work? model=opus effort=medium"])
 
         let heldProbe = Probe()
         let heldStore = self.store(agileBoard(), heldProbe)
@@ -341,8 +341,8 @@ private final class Probe: @unchecked Sendable {
         store.setRows([cfgRow("dead")])
         await store.pressChip(found.fixChip(key: "review.triggers.diff.gate")!)
         #expect(probe.lines == [
-            "Cadence stage: skill=/cadence:cad-config arg=workflow.plan_check=true model=sonnet effort=none",
-            "Cadence stage: skill=/cadence:cad-config arg=review.triggers.diff.gate=off model=sonnet effort=none",
+            "Cadence stage: skill=/cadence:cad-config arg=workflow.plan_check=true model=opus effort=medium",
+            "Cadence stage: skill=/cadence:cad-config arg=review.triggers.diff.gate=off model=opus effort=medium",
         ])
         #expect(probe.lines.allSatisfy { !$0.contains("--global") })
     }
@@ -353,7 +353,7 @@ private final class Probe: @unchecked Sendable {
         let store = store(b, probe)
         await start(store)
         await store.pressChip(check(b)!.fixAllChip()!)
-        #expect(probe.lines == ["Cadence stage: skill=/cadence:cad-config arg=workflow.plan_check=true review.triggers.diff.gate=off model=sonnet effort=none"])
+        #expect(probe.lines == ["Cadence stage: skill=/cadence:cad-config arg=workflow.plan_check=true review.triggers.diff.gate=off model=opus effort=medium"])
         #expect(check(configBoard(flagged: ["workflow.plan_check"]))!.fixAllChip() == nil)
         #expect(check(configBoard(flagged: []))!.fixAllChip() == nil)
     }
@@ -364,7 +364,7 @@ private final class Probe: @unchecked Sendable {
         let store = store(b, probe)
         await start(store)
         await store.pressChip(check(b)!.fixChip(key: "review.triggers.diff.gate")!)
-        #expect(probe.lines == ["Cadence stage: skill=/cadence:cad-config arg=review.triggers.diff.gate=off model=sonnet effort=none"])
+        #expect(probe.lines == ["Cadence stage: skill=/cadence:cad-config arg=review.triggers.diff.gate=off model=opus effort=medium"])
     }
 
     @Test func configFixWithNoLiveWindowDeliversNothingAndDoubleDeliversOne() async {

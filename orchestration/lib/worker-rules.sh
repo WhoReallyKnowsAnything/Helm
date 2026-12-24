@@ -41,11 +41,32 @@ _wr_with_imports() {
         _wr_block "$imp" "$desc"
     done < "$f"
 }
-# _wr_dir_rules dir description: every *.md under dir, sorted by path.
+# _wr_paths file: the "paths:" patterns of the file's frontmatter, joined by ", ";
+# nothing when the file has none.
+_wr_paths() {
+    awk '
+        function add(v) { gsub(/["\047]/, "", v); if (v != "") out = out (out == "" ? "" : ", ") v }
+        NR == 1 { if ($0 != "---") exit; next }
+        $0 == "---" { closed = 1; exit }
+        /^paths:/ { p = 1; v = $0; sub(/^paths:[ \t]*/, "", v); sub(/^\[/, "", v); sub(/\]$/, "", v); add(v); next }
+        p && /^[ \t]*-[ \t]/ { v = $0; sub(/^[ \t]*-[ \t]+/, "", v); add(v); next }
+        /^[^ \t]/ { p = 0 }
+        END { if (closed && out != "") print out }
+    ' "$1"
+}
+# _wr_dir_rules dir description: every *.md under dir, sorted by path. A file with "paths:"
+# is only listed: the worker reads it when it touches a matching file.
 _wr_dir_rules() {
-    local f
+    local f pats scoped=""
     [[ -d "$1" ]] || return 0
-    while IFS= read -r f; do _wr_block "$f" "$2"; done < <(find "$1" -type f -name '*.md' | LC_ALL=C sort)
+    while IFS= read -r f; do
+        pats="$(_wr_paths "$f")"
+        if [[ -n "$pats" ]]; then scoped="$scoped- $f: $pats"$'\n'; else _wr_block "$f" "$2"; fi
+    done < <(find "$1" -type f -name '*.md' | LC_ALL=C sort)
+    [[ -n "$scoped" ]] || return 0
+    # prompt-text:begin
+    printf 'Path-scoped rules (%s), not loaded here. Before you write, edit or review a file that matches a pattern (path from the repository root), read every rule file listed for it and obey it.\n%s\n' "$2" "$scoped"
+    # prompt-text:end
 }
 # _wr_memory_index mem snap: prints the first 200 lines of the memory index (what Claude Code
 # loads), read from a snapshot that is refreshed at most every WORKER_MEMORY_INDEX_MIN minutes

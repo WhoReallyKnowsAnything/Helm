@@ -62,9 +62,12 @@ struct ClaudeCLITests {
 
     @Test func slowRunThrowsDidNotFinish() async throws {
         let (_, env) = try stub("sleep 10")
+        let long = String(repeating: "x", count: 200)
         await #expect {
-            try await ClaudeCLI.real(environment: env)(["doctor"], nil, 1)
-        } throws: { ($0 as? EnvironmentCaptureFailure)?.reason.contains("did not finish") == true }
+            try await ClaudeCLI.real(environment: env)(["doctor", long], nil, 1)
+        } throws: {
+            ($0 as? EnvironmentCaptureFailure)?.reason == "claude doctor \(long.prefix(73)) did not finish in time."
+        }
     }
 
     @Test func missingClaudeThrowsNotOnThePath() async {

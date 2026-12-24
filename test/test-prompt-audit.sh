@@ -107,6 +107,20 @@ ok "size: worker-rules.sh without markers: exit 2 naming it" '[[ $rc -eq 2 && "$
 fresh; printf '# stand-in baseline\ncommit %s\nbytes %s 1\n' "$B" "$P" > "$R/docs/orchestrator/prompt-audit-baseline.txt"; run
 ok "size: baseline without the lines the check needs: exit 2" '[[ $rc -eq 2 ]]'
 
+# dashboard-*.md files are part of task-drafting-mode.md: sections moved there are not lost.
+D=orchestration/prompts/dashboard-x.md
+# moved <dashboard line>: Rule B leaves the prompt, dashboard-x.md holds the given line.
+moved() { fresh; printf 'Rule A: never auto-dispatch\nDup rule: say it once\nDup rule: say it once\nRule C: keep me\n' > "$R/$P"; printf '%s\n' "$1" > "$R/$D"; }
+moved '  Rule B: escalation text'; run
+ok "line moved to dashboard-x.md, no entry: exit 0" '[[ $rc -eq 0 ]]'
+moved 'Other text'; run
+ok "line in neither file: exit 1 naming it" '[[ $rc -eq 1 && "$out" == *"FAIL: removed with no audit entry: $P: Rule B: escalation text"* ]]'
+moved '  Rule B: escalation text'
+ent "rule b" "Status: kept" "File: $P" "Text: Rule B: escalation text" "Reason: boundary." "Origin: $(origin 'Rule B: escalation' $P)"; run
+ok "kept entry whose text sits only in dashboard-x.md: exit 0" '[[ $rc -eq 0 && "$last" == "ok: 1 entries (1 kept, 0 removed)" ]]'
+fresh; p0="$(sz $P)"; printf 'x\n' > "$R/$D"; wbase $(( p0 + 1 )) "$(sz $WD)" 13; run
+ok "size: dashboard-x.md bytes count in the file and the total" '[[ $rc -eq 1 && "$out" == *"size: $P $(( p0 + 2 )) baseline"* && "$out" == *"not smaller"* ]]'
+
 out="$(bash "$CHK" 2>&1)"; rc=$?
 ok "real tree: the audit list is true" '[[ $rc -eq 0 ]]'
 

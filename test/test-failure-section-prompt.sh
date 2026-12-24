@@ -32,8 +32,9 @@ STEP7=$(awk '/^7\. \*\*Send/{p=1} /^8\. \*\*Delivery/{p=0} p' "$DRAFT")
 ok "the rule sits in Step 7 (Dispatch and Delivery)" "$(printf '%s' "$STEP7" | grep -qF -- '--failure-section' && echo yes || echo no)"
 
 BOARD=$(awk '/^### Board Stage Dispatch/{p=1} /^### Worker Check-In/{p=0} p' "$DRAFT")
-ok "the Board Stage section holds neither --failure-section nor failure" \
-    "$([ -n "$BOARD" ] && ! printf '%s' "$BOARD" | grep -qiF -e '--failure-section' -e 'failure' && echo yes || echo no)"
+MOVED=$(cat "$(dirname "$DRAFT")/dashboard-board-stage.md" 2>/dev/null)
+ok "the Board Stage section and its file hold neither --failure-section nor failure" \
+    "$([ -n "$BOARD" ] && [ -n "$MOVED" ] && ! printf '%s\n%s' "$BOARD" "$MOVED" | grep -qiF -e '--failure-section' -e 'failure' && echo yes || echo no)"
 
 echo "Results: $PASS_COUNT passed, $FAIL_COUNT failed"
 [ "$FAIL_COUNT" -eq 0 ]

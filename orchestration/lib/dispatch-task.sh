@@ -736,27 +736,18 @@ if [[ "$1" == "--gate-decide" ]]; then
     _gd_fail() { echo "Error: --gate-decide refused: $1" >&2; exit 1; }
     # Env markers (D-02): a Claude Code session carries these, the app does not. env -u defeats this alone; the ancestry check below is the main check.
     [[ -z "${CLAUDECODE:-}" && -z "${CLAUDE_CODE_SESSION_ID:-}" ]] || _gd_fail "the caller is a Claude Code session, only the band may decide a hold"
-    # Ancestry check: no caller-supplied value is the proof. Refuse when any ancestor
-    # is a dispatched worker (launched with the worker prompt); otherwise require an
-    # ancestor that is the Helm app: only the app decides a hold, the orchestrator
-    # session never does. /bin/ps by absolute
-    # path so a PATH stub cannot answer. Stops a worker deciding through this script,
-    # not one that writes the .decision file itself (docs/approval-relay-setup.md).
-    _gd_decider=""
-    _gd_pid=$PPID
-    while (( _gd_pid > 1 )); do
-        read -r _gd_ppid _gd_comm < <(/bin/ps -o ppid=,comm= -p "$_gd_pid") || _gd_fail "could not read the caller's process tree"
-        _gd_args=$(/bin/ps -o args= -p "$_gd_pid")
-        [[ "$_gd_args" == *" --append-system-prompt-file "*/orchestration/prompts/worker-dependency-awareness.md* ]] \
-            && _gd_fail "the caller runs inside a dispatched worker, only the orchestrator-gui app may decide a hold"
-        [[ "$_gd_comm" == */Helm.app/Contents/MacOS/Helm ]] && _gd_decider=1
-        _gd_pid=$_gd_ppid
-    done
-    [[ -n "$_gd_decider" ]] || _gd_fail "the caller is not the orchestrator-gui app"
+    # Ancestry check: no caller-supplied value is the proof. The walk is session-cap.sh's: refuse
+    # any dispatched-worker ancestor; otherwise require the Helm app as an ancestor with no Claude
+    # Code process anywhere in the chain (the orchestrator session never decides a hold). Stops a
+    # worker deciding through this script, not one that writes the .decision file itself
+    # (docs/orchestrator/approval-relay-setup.md).
+    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+    source "$SCRIPT_DIR/orchestration/lib/session-cap.sh" 2>/dev/null || _gd_fail "session-cap library missing"
+    session_cap_caller_is_worker && _gd_fail "the caller runs inside a dispatched worker, only the orchestrator-gui app may decide a hold"
+    session_cap_caller_is_app || _gd_fail "the caller is not the orchestrator-gui app"
     _gd_label_re='^[A-Za-z0-9._][A-Za-z0-9._-]*$'
     _gd_hash_re='^[0-9a-f]{64}$'
     [[ "$_gd_label" =~ $_gd_label_re ]] || _gd_fail "bad label"
-    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
     source "$SCRIPT_DIR/orchestration/lib/gate-hold.sh" 2>/dev/null || _gd_fail "gate-hold library missing"
     gate_hold_id_valid "$_gd_id" || _gd_fail "bad tool_use_id"
     [[ "$_gd_choice" == allow || "$_gd_choice" == deny ]] || _gd_fail "choice must be allow or deny"
@@ -834,8 +825,11 @@ case "${DISPATCH_EFFORT:-}" in
         exit 1
         ;;
 esac
-if [[ "${DISPATCH_MODEL:-}" == "opus" && ( "${DISPATCH_EFFORT:-}" == "xhigh" || "${DISPATCH_EFFORT:-}" == "max" ) ]]; then
-    echo "dispatch-task.sh: opus effort is capped at high (got '${DISPATCH_EFFORT}')" >&2
+# No model named: Opus with the 1M context, effort medium unless the caller named one.
+_model="${DISPATCH_MODEL:-opus[1m]}"; _effort="${DISPATCH_EFFORT:-}"
+[[ -n "${DISPATCH_MODEL:-}" ]] || _effort="${_effort:-medium}"
+if [[ ( "$_model" == "opus" || "$_model" == "opus[1m]" ) && ( "$_effort" == "xhigh" || "$_effort" == "max" ) ]]; then
+    echo "dispatch-task.sh: opus effort is capped at high (got '${_effort}')" >&2
     exit 1
 fi
 # D-14: an optional cost cap, checked before any row, worktree or window exists.
@@ -876,7 +870,7 @@ fi
 
 # Construct claude launch command (shared with resume, D-16)
 { read -r _sf_dir; read -r _sf_inbox; read -r _sf_out; } < <(session_files_paths "$PROJECT_ROOT" "$_label") || exit 1
-_worker_cmd="$(_build_launch_cmd "$_label" "$SESSION_DIR" "${DISPATCH_MODEL:-sonnet[1m]}" "${DISPATCH_EFFORT:-}" "$_sf_inbox" "$_sf_out" "" "$(orch_session_name "$PROJECT_ROOT")" "$_code_mode")" || exit 1
+_worker_cmd="$(_build_launch_cmd "$_label" "$SESSION_DIR" "$_model" "$_effort" "$_sf_inbox" "$_sf_out" "" "$(orch_session_name "$PROJECT_ROOT")" "$_code_mode")" || exit 1
 
 # A window with this exact name is a live worker's: stop before anything below
 # can write its row, remove its worktree or kill its window.
@@ -974,7 +968,7 @@ fi
 # D-12: the model and effort this worker started with, for resume (D-16). A
 # failure prints the helper's own stderr line and does not fail the dispatch.
 if declare -f session_state_set_model_effort &>/dev/null; then
-    session_state_set_model_effort "$_label" "${DISPATCH_MODEL:-sonnet[1m]}" "${DISPATCH_EFFORT:-}" || true
+    session_state_set_model_effort "$_label" "$_model" "$_effort" || true
 fi
 
 # D-03: --resume reads this. A Code Mode session resumed without it is refused

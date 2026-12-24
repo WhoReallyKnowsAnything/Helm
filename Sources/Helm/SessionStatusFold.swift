@@ -11,9 +11,14 @@ struct SessionStatusFold: Equatable {
         var sampled: Date?
     }
 
+    struct Turn: Equatable { let session: String; let ended: Date; let model: String? }
+    /// The newest turn that used the prompt cache, for `WarmUp`. Nil again after a `/clear` (a new session id).
+    private(set) var lastTurn: Turn?
+
     /// The `sampled` time of the newest event that carried windows; decides whether the account has a 5-hour window.
     private(set) var limitSampled: Date?
-    /// The newest `written_at` string seen. Parsed only for a rate-limit event, so the other lines pay no date cost.
+    /// The newest `written_at` string seen. Parsed only for a rate-limit event and a `result`, so the other lines pay
+    /// no date cost.
     private var lastWrittenAt: String?
 
     /// Nil until the first turn event or `result`. True from a turn event until its `result`, unless that
@@ -57,6 +62,7 @@ struct SessionStatusFold: Equatable {
         guard let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
               let type = object["type"] as? String else { return }
         if let stamp = object["written_at"] as? String { lastWrittenAt = stamp }
+        if let session = object["session_id"] as? String, session != lastTurn?.session { lastTurn = nil }
         switch type {
         case "result":
             turnInProgress = ((object["queued_turn_count"] as? Int) ?? 0) > 0
@@ -80,7 +86,7 @@ struct SessionStatusFold: Equatable {
         case "rate_limit_event":
             let windows = ((object["rate_limit_info"] as? [String: Any])?["unifiedWindows"]) as? [String: Any]
             // An account with no 5-hour window sends events without it, so the newest event with windows decides.
-            let sampled = lastWrittenAt.flatMap { try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0) }
+            let sampled = lastWrittenAt.flatMap(Self.date)
             if windows != nil { limitSampled = sampled }
             if let windows { fiveHour = Self.window(windows["five_hour"], sampled) }
             sevenDay = Self.window(windows?["seven_day"], sampled) ?? sevenDay
@@ -112,6 +118,7 @@ struct SessionStatusFold: Equatable {
     private mutating func foldResult(_ object: [String: Any]) {
         let usage = object["modelUsage"] as? [String: Any] ?? [:]
         if usage.count == 1, let key = usage.keys.first { model = key }
+        foldTurn(object)
         for (key, entry) in usage {
             if let window = (entry as? [String: Any])?["contextWindow"] as? Double, window > 0 { contextWindows[key] = window }
         }
@@ -121,6 +128,20 @@ struct SessionStatusFold: Equatable {
         contextWindow = window
         guard let last else { return }
         contextPercent = Self.percent(of: last, in: window)
+    }
+
+    /// A local command such as `/effort` ends in a `result` with 0 tokens and leaves the cache alone, so it is no turn.
+    private mutating func foldTurn(_ object: [String: Any]) {
+        guard let session = object["session_id"] as? String,
+              let ended = (object["written_at"] as? String).flatMap(Self.date),
+              let usage = object["usage"] as? [String: Any],
+              ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"]
+                .contains(where: { (usage[$0] as? Double ?? 0) > 0 }) else { return }
+        lastTurn = Turn(session: session, ended: ended, model: model)
+    }
+
+    private static func date(_ stamp: String) -> Date? {
+        try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(stamp)
     }
 
     /// A main-thread `message_delta` carries that message's usage: the live context figure until the next `result`.

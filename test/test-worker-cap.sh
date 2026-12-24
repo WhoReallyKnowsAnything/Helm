@@ -227,6 +227,18 @@ rm -f "$FIX/.claude/sessions/other/out.jsonl"
 cap_project 5.05
 expect_hold over-project-cap
 
+# removing the project cap releases a call held by it
+cw_reset
+cw_start "$(payload PreToolUse "$LIVE_WT")"
+if cw_wait_pending 1 8; then
+    ( cd "$FIX" && ORCH_PROJECT_ROOT="$FIX" bash -c "source '$REPO_ROOT/orchestration/lib/session-cap.sh'; session_cap_clear_project" ) >/dev/null 2>&1
+    cw_wait_gone "$CW_PID" 5
+    check "removing the project cap releases the hold with no output and exit 0" [ -z "$(cat "$CW_OUTF")" -a -z "$(cw_pending)" ]
+else
+    fail "remove release: no pending record appeared"; kill "$CW_PID" 2>/dev/null
+fi
+cw_reset
+
 # --- AC6: whatever cannot be computed holds with scope unknown ---
 no_caps; cap_worker live 5
 mklog live "$INIT" '{"type":"result","subtype":"success"}'

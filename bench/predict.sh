@@ -50,7 +50,7 @@ if [ $# -gt 0 ]; then
   kind=user
   for p in "$@"; do
     [ -f "$p" ] && [ -r "$p" ] || { echo "predict: not a readable file: $p" >&2; exit 1; }
-    for c in "$root"/orchestration/prompts/task-drafting-mode.md "$root"/orchestration/prompts/worker-*.md "$root"/orchestration/lib/dispatch-task.sh "$root"/orchestration/lib/worker-rules.sh; do
+    for c in "$root"/orchestration/prompts/task-drafting-mode.md "$root"/orchestration/prompts/dashboard-*.md "$root"/orchestration/prompts/worker-*.md "$root"/orchestration/lib/dispatch-task.sh "$root"/orchestration/lib/worker-rules.sh; do
       # -ef compares the files themselves, so a `..` spelling or a symlink cannot slip past
       [ "$p" -ef "$c" ] && { echo "predict: $p is one of Helm's covered prompt files; run this script with no path to record the whole covered set" >&2; exit 1; }
     done

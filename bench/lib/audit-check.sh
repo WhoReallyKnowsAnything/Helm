@@ -24,8 +24,16 @@ BC="$(grep -E '^commit [0-9a-f]{40}[[:space:]]*$' "$BASEF" | head -n 1 | awk '{p
 g() { git -C "$ROOT" "$@" </dev/null; }
 trim() { local v="$1"; v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"; printf '%s' "$v"; }
 fail() { printf 'FAIL: %s: %s\n' "$1" "$2"; FAILS=$((FAILS + 1)); }
-# Lines of $2 (a path under ROOT) holding fixed text $1; prints 0 for a missing file.
-count_now() { local n; n="$(grep -cF -e "$1" "$ROOT/$2" 2>/dev/null)"; printf '%s' "${n:-0}"; }
+# Prints $1 (a path under ROOT) as it is now. The dashboard-*.md files hold sections moved out of
+# task-drafting-mode.md, so they are part of it here.
+now_text() {
+    local d
+    cat "$ROOT/$1" 2>/dev/null
+    [ "$1" = orchestration/prompts/task-drafting-mode.md ] || return 0
+    for d in "$ROOT"/orchestration/prompts/dashboard-*.md; do [ ! -e "$d" ] || cat "$d"; done
+}
+# Lines of now_text $2 holding fixed text $1; prints 0 for a missing file.
+count_now() { local n; n="$(now_text "$2" | grep -cF -e "$1")"; printf '%s' "${n:-0}"; }
 count_base() { local n; n="$(g show "$BC:$2" 2>/dev/null | grep -cF -e "$1")"; printf '%s' "${n:-0}"; }
 
 FAILS=0; N=0; K=0; R=0; RM=""
@@ -124,7 +132,7 @@ done 3<"$LISTF"
 if [ "$HIST" -eq 1 ]; then
     for f in $(g ls-tree --name-only "$BC" orchestration/prompts/ 2>/dev/null); do
         case "$f" in orchestration/prompts/task-drafting-mode.md|orchestration/prompts/worker-*.md) ;; *) continue ;; esac
-        lost="$({ g show "$BC:$f" | sed 's/^/B/'; cat "$ROOT/$f" 2>/dev/null | sed 's/^/N/'; } | awk '
+        lost="$({ g show "$BC:$f" | sed 's/^/B/'; now_text "$f" | sed 's/^/N/'; } | awk '
             function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
             { l = trim(substr($0, 2)); if (l == "") next; if (substr($0, 1, 1) == "B") b[l]++; else n[l]++ }
             END { for (l in b) if (b[l] > n[l] + 0) print l }' | sort)"
@@ -146,6 +154,7 @@ EOF
 fi
 
 # Six: the covered text together is smaller than the baseline (D-12). One file may grow while the others shrink by more.
+# The task-drafting-mode.md size is the joined bytes with its dashboard-*.md files.
 # Addenda sit outside the sum. worker-rules.sh counts the text between prompt-text marker pairs, marker lines left out.
 size_base() { grep -E "^$1 $2 [0-9]+[[:space:]]*\$" "$BASEF" | head -n 1 | awk '{print $3}'; }
 SZ_NOW=0; SZ_BASE=0
@@ -153,7 +162,7 @@ for f in orchestration/prompts/task-drafting-mode.md orchestration/prompts/worke
     b="$(size_base bytes "$f")"
     [ -n "$b" ] || { echo "audit-check: no 'bytes $f <n>' line in $BASEF" >&2; exit 2; }
     [ -r "$ROOT/$f" ] || { echo "audit-check: cannot read $ROOT/$f" >&2; exit 2; }
-    n="$(wc -c < "$ROOT/$f" | tr -d ' ')"
+    n="$(now_text "$f" | wc -c | tr -d ' ')"
     echo "size: $f $n baseline $b"; SZ_NOW=$((SZ_NOW + n)); SZ_BASE=$((SZ_BASE + b))
 done
 f=orchestration/lib/worker-rules.sh

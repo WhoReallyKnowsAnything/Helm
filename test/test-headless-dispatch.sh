@@ -93,12 +93,12 @@ sql() { sqlite3 "$DB" "$1"; }
 REPORT_FLAGS=" --mcp-config '{\"mcpServers\":{\"helm-report\":{\"type\":\"stdio\",\"command\":\"node\",\"args\":[\"@ROOT@/orchestration/lib/report-problem-mcp.js\"],\"alwaysLoad\":true}}}' --allowedTools 'mcp__helm-report__report_problem'"
 # Code Mode is the default for a real dispatch; a direct builder call passes no mode and has no such flag.
 CODE_MODE_FLAG=" --settings '{\"env\":{\"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE\":\"1\"}}'"
-EXPECT_DEFAULT="cd '@DIR@' && claude update >/dev/null 2>&1 || true; tail -n +1 -f '@INBOX@' | { env -u TMUX CLAUDE_IN_TMUX=1 CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages --model 'sonnet[1m]'@MODE@ --permission-mode auto --permission-prompt-tool stdio${REPORT_FLAGS} --name '@LABEL@' --append-system-prompt-file '@ROOT@/orchestration/prompts/worker-dependency-awareness.md'@ORCH@ >> '@OUT@'; kill 0; }"
+EXPECT_DEFAULT="cd '@DIR@' && claude update >/dev/null 2>&1 || true; tail -n +1 -f '@INBOX@' | { env -u TMUX CLAUDE_IN_TMUX=1 CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages --model 'opus[1m]'@MODE@ --effort 'medium' --permission-mode auto --permission-prompt-tool stdio${REPORT_FLAGS} --name '@LABEL@' --append-system-prompt-file '@ROOT@/orchestration/prompts/worker-dependency-awareness.md'@ORCH@ >> '@OUT@'; kill 0; }"
 EXPECT_OPUS="cd '@DIR@' && claude update >/dev/null 2>&1 || true; tail -n +1 -f '@INBOX@' | { env -u TMUX CLAUDE_IN_TMUX=1 CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages --model 'opus'@MODE@ --effort 'high' --permission-mode auto --permission-prompt-tool stdio${REPORT_FLAGS} --name '@LABEL@' --append-system-prompt-file '@ROOT@/orchestration/prompts/worker-dependency-awareness.md'@ORCH@ >> '@OUT@'; kill 0; }"
 source "$REPO_DIR/orchestration/lib/tmux-session.sh" 2>/dev/null
 # The worker is told its orchestrator's roster name (dashboard-<project>).
 # The family's addendum follows the rules text on the same inline flag; FAMILY names it.
-orch_flag() { printf " --append-system-prompt \"\$(printf '%%s\\\\n\\\\n%%s' \"\$(cat '%s/.claude/worker-rules.md')\" \"\$(cat '@ROOT@/orchestration/prompts/worker-addendum-%s.md')\")\"" "$TMP_MAIN" "${FAMILY:-sonnet}"; }
+orch_flag() { printf " --append-system-prompt \"\$(printf '%%s\\\\n\\\\n%%s' \"\$(cat '%s/.claude/worker-rules.md')\" \"\$(cat '@ROOT@/orchestration/prompts/worker-addendum-%s.md')\")\"" "$TMP_MAIN" "${FAMILY:-opus}"; }
 # The extracted builder (resume test below) cannot find worker-rules.sh, so it launches the legacy way.
 orch_flag_legacy() { printf " --append-system-prompt 'Your orchestrator session name in the peer roster is: %s. Use exactly this name as the SendMessage target for the orchestrator. Never use the bare name dashboard.'" "$(orch_session_name "$TMP_MAIN")"; }
 expect() { # template label ; ORCH_LEGACY=1 expects the legacy launch
@@ -141,8 +141,8 @@ if ! grep -q -e '--mcp-config' -e '--allowedTools' "$REPO_DIR/orchestration/laun
 else
     fail "launch-claude.sh holds a report flag"
 fi
-if [ "$(sql "SELECT model || '|' || effort FROM sessions WHERE agent_id='hl-default'")" = "sonnet[1m]|" ]; then
-    pass "default dispatch stores model sonnet[1m] and an empty effort"
+if [ "$(sql "SELECT model || '|' || effort FROM sessions WHERE agent_id='hl-default'")" = "opus[1m]|medium" ]; then
+    pass "default dispatch stores model opus[1m] and effort medium"
 else
     fail "default model/effort row: $(sql "SELECT model, effort FROM sessions WHERE agent_id='hl-default'")"
 fi
@@ -159,6 +159,28 @@ else
     fail "opus/high row: $(sql "SELECT model, effort FROM sessions WHERE agent_id='hl-opus'")"
 fi
 
+# A named model gets no default effort; a named effort keeps the default model.
+for case in "haiku||haiku|" "sonnet||sonnet|" "|low|opus[1m]|low"; do
+    IFS='|' read -r m e want_m want_e <<<"$case"
+    label="hl-def-${m:-$e}"
+    dispatch DISPATCH_MODEL="$m" DISPATCH_EFFORT="$e" -- "$label" "Default rule task" >/dev/null 2>&1
+    row="$(sql "SELECT model || '|' || effort FROM sessions WHERE agent_id='$label'")"
+    if [ "$row" = "$want_m|$want_e" ]; then
+        pass "model '$m' effort '$e' stores $want_m|$want_e"
+    else
+        fail "model '$m' effort '$e' row: $row"
+    fi
+done
+for e in xhigh max; do
+    ERR="$(dispatch DISPATCH_EFFORT=$e -- "hl-def-$e" "Refused task" 2>&1 >/dev/null)"; RC=$?
+    if [ "$RC" -ne 0 ] && grep -qF "opus effort is capped at high (got '$e')" <<<"$ERR" \
+        && [ "$(sql "SELECT count(*) FROM sessions WHERE agent_id='hl-def-$e'")" = "0" ]; then
+        pass "no model with effort $e is refused with no row"
+    else
+        fail "no model with effort $e: rc=$RC err=$ERR"
+    fi
+done
+
 # The builder, extracted by name from the real file (not copied). Extracted, it
 # resolves its prompt-file root from this test file's location, so the expected
 # root for the two direct calls below is that, not the checkout.
@@ -170,9 +192,9 @@ EXTRACTED_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 source "$REPO_DIR/orchestration/lib/tmux-session.sh" 2>/dev/null
 SF="$TMP_MAIN/.claude/sessions/hl-r"
 ORCH="$(orch_session_name "$TMP_MAIN")"
-PLAIN_CMD="$(PROJECT_ROOT="$TMP_MAIN" _build_launch_cmd hl-r "$DEF_DIR" 'sonnet[1m]' '' "$SF/inbox.jsonl" "$SF/out.jsonl")"
-BASE_CMD="$(PROJECT_ROOT="$TMP_MAIN" _build_launch_cmd hl-r "$DEF_DIR" 'sonnet[1m]' '' "$SF/inbox.jsonl" "$SF/out.jsonl" '' "$ORCH")"
-RESUME_CMD="$(PROJECT_ROOT="$TMP_MAIN" _build_launch_cmd hl-r "$DEF_DIR" 'sonnet[1m]' '' "$SF/inbox.jsonl" "$SF/out.jsonl" 'abc-123_DEF' "$ORCH")"
+PLAIN_CMD="$(PROJECT_ROOT="$TMP_MAIN" _build_launch_cmd hl-r "$DEF_DIR" 'opus[1m]' medium "$SF/inbox.jsonl" "$SF/out.jsonl")"
+BASE_CMD="$(PROJECT_ROOT="$TMP_MAIN" _build_launch_cmd hl-r "$DEF_DIR" 'opus[1m]' medium "$SF/inbox.jsonl" "$SF/out.jsonl" '' "$ORCH")"
+RESUME_CMD="$(PROJECT_ROOT="$TMP_MAIN" _build_launch_cmd hl-r "$DEF_DIR" 'opus[1m]' medium "$SF/inbox.jsonl" "$SF/out.jsonl" 'abc-123_DEF' "$ORCH")"
 EXPECT_BASE="$(REPO_DIR="$EXTRACTED_ROOT"; ORCH_LEGACY=1; expect "$EXPECT_DEFAULT" hl-r)"
 # Quotes go through variables: bash 3.2 (macOS /bin/bash) keeps the backslash of \' inside ${var/pat/rep}.
 SQ="'"; RESUME_FROM=" >> $SQ"; RESUME_TO=" --resume ${SQ}abc-123_DEF${SQ} >> $SQ"
@@ -229,7 +251,7 @@ else
     fail "headless dispatch: rc=$RC stderr=$ERR_OUT"
 fi
 ROW="$(sql "SELECT status || '|' || task_title || '|' || model || '|' || ifnull(pid,'NULL') FROM sessions WHERE agent_id='hl-quiet'")"
-if [ "$ROW" = "running|Quiet task|sonnet[1m]|NULL" ]; then
+if [ "$ROW" = "running|Quiet task|opus[1m]|NULL" ]; then
     pass "default dispatch row: running, the task title, the model, NULL pid"
 else
     fail "default row: $ROW"

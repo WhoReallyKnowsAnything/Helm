@@ -1,0 +1,9 @@
+### Off-Roadmap Wrap (G5)
+While a cycle is open, off-roadmap work gets a Cadence record by going to its worker through the task skill. Step 7 applies this section to the text it sends.
+
+- **When it applies.** Only to the text Step 7 sends for a user-drafted task or a Notion-sourced task.
+- **Check.** Run `<orch_root>/orchestration/lib/dispatch-task.sh --cycle-open` through the Bash tool with no argument. It takes no task text. The task text travels only as `SendMessage` text, never in a shell command or argument. Branch on the exit status alone. Exit 0: wrap. Exit 1: send the text unchanged and say nothing. Any other status is a script error: send the text unchanged and tell the user in 1 line that the cycle check failed. Dispatch never waits on the check.
+- **Wrapped message.** Line 1 is exactly: `Run the Skill tool with skill cadence:cad-task, and pass everything below this line as its args. Do the task through that skill.` Then one blank line, then the task text exactly as Step 7 would have sent it. Do not start the message with a `/cadence:cad-task` slash command: a worker reads `SendMessage` text as a peer message, and a leading slash command in it does not run (measured in gate-test, 2026-11-18). Add no `--plan` and no other flag, so the skill's own default picks inline or plan mode. Send it as the native `SendMessage` `text` argument, never built as a bash string.
+- **Flag in the text.** The skill reads its only flag, `--plan`, from anywhere in its arguments. If the task text holds a cad-task flag (a `--plan` token), do not wrap that task. Send it unchanged and tell the user in 1 line that the task text holds a cad-task flag.
+- **Never wrap.** A board `Cadence stage: skill=` dispatch, the DEPENDENCY-SATISFIED follow-up message, and a Worker Check-In reply.
+- **Opt-out.** If the user says "skip Cadence" for a task, send that task unchanged and do not run the check.

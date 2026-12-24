@@ -1,8 +1,9 @@
 #!/bin/bash
-# test/fixtures/run-as-decider.sh band|app|worker|none cmd [args...]
+# test/fixtures/run-as-decider.sh band|app|appclaude|worker|none cmd [args...]
 # Runs cmd detached (launchd adopts it) under a fake parent process whose ps
 # comm and args look like the band's Claude session, the orchestrator-gui app,
-# a worker under the band, or a plain shell. Waits for cmd, prints its stdout,
+# a Claude session inside an app terminal (appclaude), a worker under the band,
+# or a plain shell. Waits for cmd, prints its stdout,
 # prints its stderr to stderr, exits with its status (98 after 30 s).
 # APP_BUNDLE (default Helm) and APP_EXEC (default Helm) name the app kind's process:
 # <APP_BUNDLE>.app/Contents/MacOS/<APP_EXEC>.
@@ -24,6 +25,9 @@ worker_prompt=/orch/orchestration/prompts/worker-dependency-awareness.md
 case "$kind" in
     band) ( "$d/bin/claude" -c "$run" claude --append-system-prompt-file "$band_prompt" </dev/null >/dev/null 2>&1 & ) ;;
     app) ( "$app/$exe" -c "$run" </dev/null >/dev/null 2>&1 & ) ;;
+    appclaude)
+        printf '%s\n' "'$d/bin/claude' -c \"$run\"; true" > "$d/claude"
+        ( "$app/$exe" -c ". '$d/claude'; true" </dev/null >/dev/null 2>&1 & ) ;;
     worker)
         printf '%s\n' "'$d/bin/claude' -c \"$run\" claude --append-system-prompt-file $worker_prompt" > "$d/worker"
         ( "$d/bin/claude" -c ". '$d/worker'; true" claude --append-system-prompt-file "$band_prompt" </dev/null >/dev/null 2>&1 & ) ;;

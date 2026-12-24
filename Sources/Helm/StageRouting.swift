@@ -7,9 +7,10 @@ struct StageRouting {
         var model: String?
         var effort: String?
 
-        /// `dispatch-task.sh` refuses opus with xhigh or max, so the board refuses to send that pair.
+        /// `dispatch-task.sh` refuses opus with xhigh or max, and starts Opus when no model is named,
+        /// so the board refuses to send either pair.
         var refusal: String? {
-            guard model == "opus", let effort, effort == "xhigh" || effort == "max" else { return nil }
+            guard model == "opus" || model == nil, let effort, effort == "xhigh" || effort == "max" else { return nil }
             return "Opus with effort \(effort) is refused by dispatch. Pick high or lower."
         }
     }
@@ -21,7 +22,7 @@ struct StageRouting {
 
     /// The "utility" row covers every press but cad-agile, and every config fix (D-05).
     static let utility = "utility"
-    static let utilityFallback = Entry(model: "sonnet", effort: nil)
+    static let utilityFallback = Entry(model: "opus", effort: "medium")
 
     /// The "agile" row is cad-agile's routing. Names nothing by default.
     static let agile = "agile"
@@ -41,7 +42,9 @@ struct StageRouting {
     func setAgile(_ entry: Entry) { set(entry, named: Self.agile) }
 
     private func entry(named name: String, fallback base: Entry) -> Entry {
-        Entry(model: read(Self.modelKey(name), base.model), effort: read(Self.effortKey(name), base.effort))
+        // The fallback effort belongs to the fallback model: a stored model with no stored effort names none.
+        let effort = defaults.string(forKey: Self.modelKey(name)) == nil ? base.effort : nil
+        return Entry(model: read(Self.modelKey(name), base.model), effort: read(Self.effortKey(name), effort))
     }
 
     private func set(_ entry: Entry, named name: String) {

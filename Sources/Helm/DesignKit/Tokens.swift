@@ -243,6 +243,8 @@ enum Metric {
     static let promptFieldMaxHeight: CGFloat = 120
     /// The go to line field of the editor header.
     static let goToLineWidth: CGFloat = 96
+    /// The amount field of the project cap popover.
+    static let capFieldWidth: CGFloat = 96
 }
 
 /// How much of a fill or a control shows in a state.

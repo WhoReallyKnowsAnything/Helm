@@ -14,21 +14,21 @@
 major 6 @ Sources/Helm/CadenceLocator.swift:33
 
 # Skills Helm sends (/cadence:cad-*)
-skill cad-next @ Sources/Helm/WorkflowDispatch.swift:25, orchestration/prompts/task-drafting-mode.md:240
-skill cad-release @ Sources/Helm/WorkflowDispatch.swift:26, orchestration/prompts/task-drafting-mode.md:240
-skill cad-land @ Sources/Helm/WorkflowDispatch.swift:27, orchestration/prompts/task-drafting-mode.md:240
-skill cad-docs-verify @ Sources/Helm/WorkflowDispatch.swift:28, orchestration/prompts/task-drafting-mode.md:241
-skill cad-task @ Sources/Helm/WorkflowDispatch.swift:39, orchestration/prompts/task-drafting-mode.md:223, orchestration/prompts/worker-dependency-awareness.md:11
-skill cad-debug @ Sources/Helm/WorkflowDispatch.swift:39, orchestration/prompts/task-drafting-mode.md:242
-skill cad-capture @ Sources/Helm/WorkflowDispatch.swift:39, orchestration/prompts/task-drafting-mode.md:242
-skill cad-spike @ Sources/Helm/WorkflowDispatch.swift:39, orchestration/prompts/task-drafting-mode.md:242
-skill cad-backlog @ Sources/Helm/WorkflowDispatch.swift:40, orchestration/prompts/task-drafting-mode.md:243
-skill cad-why @ Sources/Helm/WorkflowDispatch.swift:29, orchestration/prompts/task-drafting-mode.md:244
-skill cad-plan-review @ Sources/Helm/WorkflowDispatch.swift:41, orchestration/prompts/task-drafting-mode.md:245
-skill cad-minimalism-review @ Sources/Helm/WorkflowDispatch.swift:41, orchestration/prompts/task-drafting-mode.md:245
-skill cad-decision-review @ Sources/Helm/WorkflowDispatch.swift:42, orchestration/prompts/task-drafting-mode.md:245
-skill cad-config @ Sources/Helm/WorkflowDispatch.swift:30, orchestration/prompts/task-drafting-mode.md:246
-skill cad-agile @ Sources/Helm/WorkflowDispatch.swift:31, orchestration/prompts/task-drafting-mode.md:247
+skill cad-next @ Sources/Helm/WorkflowDispatch.swift:25, orchestration/prompts/dashboard-board-stage.md:13
+skill cad-release @ Sources/Helm/WorkflowDispatch.swift:26, orchestration/prompts/dashboard-board-stage.md:13
+skill cad-land @ Sources/Helm/WorkflowDispatch.swift:27, orchestration/prompts/dashboard-board-stage.md:13
+skill cad-docs-verify @ Sources/Helm/WorkflowDispatch.swift:28, orchestration/prompts/dashboard-board-stage.md:14
+skill cad-task @ Sources/Helm/WorkflowDispatch.swift:39, orchestration/prompts/dashboard-off-roadmap-wrap.md:6, orchestration/prompts/worker-dependency-awareness.md:11
+skill cad-debug @ Sources/Helm/WorkflowDispatch.swift:39, orchestration/prompts/dashboard-board-stage.md:15
+skill cad-capture @ Sources/Helm/WorkflowDispatch.swift:39, orchestration/prompts/dashboard-board-stage.md:15
+skill cad-spike @ Sources/Helm/WorkflowDispatch.swift:39, orchestration/prompts/dashboard-board-stage.md:15
+skill cad-backlog @ Sources/Helm/WorkflowDispatch.swift:40, orchestration/prompts/dashboard-board-stage.md:16
+skill cad-why @ Sources/Helm/WorkflowDispatch.swift:29, orchestration/prompts/dashboard-board-stage.md:17
+skill cad-plan-review @ Sources/Helm/WorkflowDispatch.swift:41, orchestration/prompts/dashboard-board-stage.md:18
+skill cad-minimalism-review @ Sources/Helm/WorkflowDispatch.swift:41, orchestration/prompts/dashboard-board-stage.md:18
+skill cad-decision-review @ Sources/Helm/WorkflowDispatch.swift:42, orchestration/prompts/dashboard-board-stage.md:18
+skill cad-config @ Sources/Helm/WorkflowDispatch.swift:30, orchestration/prompts/dashboard-board-stage.md:19
+skill cad-agile @ Sources/Helm/WorkflowDispatch.swift:31, orchestration/prompts/dashboard-board-stage.md:20
 
 # Agents whose model and effort Helm reads and shows
 agent cad-planner @ Sources/Helm/CadenceConfig.swift:11

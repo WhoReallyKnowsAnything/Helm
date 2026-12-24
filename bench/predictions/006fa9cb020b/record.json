@@ -1,0 +1,69 @@
+{
+  "schema": 1,
+  "kind": "helm",
+  "createdAt": "2026-12-24T11:58:32Z",
+  "expectedFix": "The dashboard's first request is about 2900 tokens smaller than under the base tree (four prompt sections load from files on demand). Worker prompts do not change, so bench task scores do not drop against the base tree; the bench does not measure the dashboard.",
+  "promptHash": "006fa9cb020bb973593b2ebb4d555ffe3288f00f00f651a9576b8e352b4e4e35",
+  "parts": [
+    {
+      "name": "orchestrator-prompt",
+      "files": [
+        "orchestration/prompts/task-drafting-mode.md",
+        "orchestration/prompts/dashboard-blocked-workers.md",
+        "orchestration/prompts/dashboard-board-stage.md",
+        "orchestration/prompts/dashboard-example-draft.md",
+        "orchestration/prompts/dashboard-off-roadmap-wrap.md"
+      ],
+      "sha256": "e4405b74ea376d730169cdf55d5b7adb78092d927531b03cc992e089e975255f"
+    },
+    {
+      "name": "worker-prompt",
+      "files": [
+        "orchestration/prompts/worker-addendum-ergo.md",
+        "orchestration/prompts/worker-addendum-haiku.md",
+        "orchestration/prompts/worker-addendum-opus.md",
+        "orchestration/prompts/worker-addendum-sonnet.md",
+        "orchestration/prompts/worker-dependency-awareness.md"
+      ],
+      "sha256": "4109589232f1950e6d8db4f1ac5ecd5628e7cc3eab5c06130113b9fe85df5a94"
+    },
+    {
+      "name": "dispatch-text",
+      "files": [
+        "orchestration/lib/dispatch-task.sh"
+      ],
+      "sha256": "86451c067c72103d487f3e8c9e49988d9a34f78c8f2d72895c8df996bca6a6d6"
+    },
+    {
+      "name": "worker-rules-text",
+      "files": [
+        "orchestration/lib/worker-rules.sh"
+      ],
+      "sha256": "feed9d0addd99fccb5bc9f9ed66806fd98adb759b97b482745decef7248722ae"
+    }
+  ],
+  "outcomes": [
+    {
+      "recordedAt": "2026-12-24T12:08:43Z",
+      "model": "opus",
+      "tasks": [
+        "docstring"
+      ],
+      "baseFile": "outcome-1-base.json",
+      "changeFile": "outcome-1-change.json",
+      "base": {
+        "passed": 8,
+        "total": 8,
+        "costUsd": 0.8930532
+      },
+      "change": {
+        "passed": 8,
+        "total": 8,
+        "costUsd": 0.34901767
+      },
+      "scoreDeltaPp": 0,
+      "costDeltaUsd": -0.544
+    }
+  ],
+  "regressions": []
+}

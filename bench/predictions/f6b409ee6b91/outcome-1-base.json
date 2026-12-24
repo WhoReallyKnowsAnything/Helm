@@ -1,0 +1,141 @@
+{
+  "schema": 1,
+  "variant": "base",
+  "modelAlias": "opus",
+  "reps": 1,
+  "baseSha": "b4c2ceaa8991a2514a6be1c196522abca82b2d44",
+  "changeSha": "dd94604803092618e7be8fbf5c0ae4b636df7299",
+  "basePromptHash": "4109589232f1950e6d8db4f1ac5ecd5628e7cc3eab5c06130113b9fe85df5a94",
+  "changePromptHash": "4109589232f1950e6d8db4f1ac5ecd5628e7cc3eab5c06130113b9fe85df5a94",
+  "changeCoveredHash": "f6b409ee6b9197c023b3bae658d562a409ea3c103d58942a16555c26faf4cd37",
+  "claudeVersion": "2.1.358",
+  "rulesFingerprint": "3bc45d9a414ccbd9569446ec92248ab84739f74e6f3534cfbddb6155f6f850aa",
+  "models": [
+    "claude-haiku-5-5",
+    "claude-opus-5-6",
+    "claude-sonnet-5-6"
+  ],
+  "tasks": [
+    {
+      "task": "off-by-one",
+      "rep": 1,
+      "passed": 6,
+      "total": 6,
+      "wallSecs": 102,
+      "endedBy": "done",
+      "costUsd": 0.67428959,
+      "costComputable": true,
+      "tokens": 668912,
+      "turns": 1,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-6",
+        "claude-sonnet-5-6"
+      ],
+      "claudeVersion": "2.1.358",
+      "rulesFingerprint": "3bc45d9a414ccbd9569446ec92248ab84739f74e6f3534cfbddb6155f6f850aa"
+    },
+    {
+      "task": "docstring",
+      "rep": 1,
+      "passed": 8,
+      "total": 8,
+      "wallSecs": 72,
+      "endedBy": "done",
+      "costUsd": 0.45193686,
+      "costComputable": true,
+      "tokens": 484581,
+      "turns": 1,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-6",
+        "claude-sonnet-5-6"
+      ],
+      "claudeVersion": "2.1.358",
+      "rulesFingerprint": "3bc45d9a414ccbd9569446ec92248ab84739f74e6f3534cfbddb6155f6f850aa"
+    },
+    {
+      "task": "two-file-bug",
+      "rep": 1,
+      "passed": 8,
+      "total": 8,
+      "wallSecs": 84,
+      "endedBy": "done",
+      "costUsd": 0.5642605,
+      "costComputable": true,
+      "tokens": 565164,
+      "turns": 1,
+      "models": [
+        "claude-opus-5-6",
+        "claude-sonnet-5-6"
+      ],
+      "claudeVersion": "2.1.358",
+      "rulesFingerprint": "3bc45d9a414ccbd9569446ec92248ab84739f74e6f3534cfbddb6155f6f850aa"
+    },
+    {
+      "task": "refactor",
+      "rep": 1,
+      "passed": 5,
+      "total": 5,
+      "wallSecs": 79,
+      "endedBy": "done",
+      "costUsd": 0.45536784,
+      "costComputable": true,
+      "tokens": 554676,
+      "turns": 1,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-6",
+        "claude-sonnet-5-6"
+      ],
+      "claudeVersion": "2.1.358",
+      "rulesFingerprint": "3bc45d9a414ccbd9569446ec92248ab84739f74e6f3534cfbddb6155f6f850aa"
+    },
+    {
+      "task": "parser",
+      "rep": 1,
+      "passed": 13,
+      "total": 13,
+      "wallSecs": 162,
+      "endedBy": "done",
+      "costUsd": 0.68085174,
+      "costComputable": true,
+      "tokens": 750202,
+      "turns": 1,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-6",
+        "claude-sonnet-5-6"
+      ],
+      "claudeVersion": "2.1.358",
+      "rulesFingerprint": "3bc45d9a414ccbd9569446ec92248ab84739f74e6f3534cfbddb6155f6f850aa"
+    },
+    {
+      "task": "concurrency",
+      "rep": 1,
+      "passed": 5,
+      "total": 5,
+      "wallSecs": 251,
+      "endedBy": "done",
+      "costUsd": 0.59506905,
+      "costComputable": true,
+      "tokens": 785815,
+      "turns": 1,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-6",
+        "claude-sonnet-5-6"
+      ],
+      "claudeVersion": "2.1.358",
+      "rulesFingerprint": "3bc45d9a414ccbd9569446ec92248ab84739f74e6f3534cfbddb6155f6f850aa"
+    }
+  ],
+  "aggregate": {
+    "passed": 45,
+    "total": 45,
+    "costUsd": 3.42177558,
+    "tokens": 3809350,
+    "turns": 6,
+    "wallSecs": 750
+  }
+}

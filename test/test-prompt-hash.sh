@@ -45,6 +45,12 @@ ok "worker-extra.md changes worker-prompt and is listed" '[[ "$(part "$out_w" 1 
 printf 'notes\n' > "$T/w/orchestration/prompts/notes.md"
 ok "notes.md changes nothing" '[[ "$(bash "$H" --root "$T/w")" == "$out_w" ]]'
 
+# dashboard-*.md joins the orchestrator part, after task-drafting-mode.md.
+pf_make_root "$T/d"; printf 'extra\n' > "$T/d/orchestration/prompts/dashboard-extra.md"
+out_d="$(bash "$H" --root "$T/d")"
+d_orch2="$(printf 'orchestrator prompt text\nextra\n' | sha)"
+ok "dashboard-extra.md changes orchestrator-prompt and is listed, other parts unchanged" '[[ "$(part "$out_d" 0 sha256)" == "$d_orch2" && "$(printf "%s" "$out_d" | jq -r ".parts[0].files|join(\",\")")" == "orchestration/prompts/task-drafting-mode.md,orchestration/prompts/dashboard-extra.md" && "$(part "$out_d" 1 sha256)" == "$d_work" && "$(part "$out_d" 2 sha256)" == "$d_disp" && "$(part "$out_d" 3 sha256)" == "$d_rules" ]]'
+
 # Broken markers are refused, never silently dropped from coverage.
 refuse() { # name, dispatch-task.sh lines...
     local n="$1"; shift

@@ -27,6 +27,19 @@ ok "different modelAlias prints different model" '[[ $rc -eq 1 && "$out" == "dif
 run "$HASH" "$T/base.json" "$(mut "$T/change.json" '.models=["claude-haiku-other"]')"
 ok "different models id prints different model" '[[ $rc -eq 1 && "$out" == "different model" ]]'
 
+# models BASE-IDS CHANGE-IDS: runs an opus pair whose .models are these JSON arrays.
+models() { run "$HASH" "$(mut "$T/base.json" ".modelAlias=\"opus\"|.models=$1")" "$(mut "$T/change.json" ".modelAlias=\"opus\"|.models=$2")"; }
+models '["claude-opus-5-6"]' '["claude-haiku-5-5","claude-opus-5-6"]'
+ok "haiku side call on one side prints nothing" '[[ $rc -eq 0 && -z "$out" ]]'
+models '["claude-opus-5-5"]' '["claude-haiku-5-5","claude-opus-5-6"]'
+ok "other main version with a haiku side call prints different model" '[[ $rc -eq 1 && "$out" == "different model" ]]'
+models '["claude-haiku-5-5"]' '["claude-haiku-5-5","claude-opus-5-6"]'
+ok "main model missing on one side prints different model" '[[ $rc -eq 1 && "$out" == "different model" ]]'
+models '["claude-haiku-5-5"]' '["claude-sonnet-5-5"]'
+ok "no main model on either side compares the full lists" '[[ $rc -eq 1 && "$out" == "different model" ]]'
+models '[1]' '[2]'
+ok "model ids that are not strings print unreadable result" '[[ $rc -eq 1 && "$out" == *"unreadable result"* ]]'
+
 run "$HASH" "$T/base.json" "$(mut "$T/change.json" '.tasks|=.[1:]')"
 ok "one task removed prints different task set" '[[ $rc -eq 1 && "$out" == "different task set" ]]'
 run "$HASH" "$T/base.json" "$(mut "$T/change.json" '.tasks|=reverse')"

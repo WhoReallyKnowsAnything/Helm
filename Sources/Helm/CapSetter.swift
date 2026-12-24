@@ -6,7 +6,7 @@ enum CapScope: Equatable {
     case project
 }
 
-/// The one place that sets a cost cap (D-07, D-14). The app never writes the database itself: it runs
+/// The one place that sets or removes a cost cap (D-07, D-14). The app never writes the database itself: it runs
 /// `session-cap.sh` as a direct child, with an argv array and never a shell, the way `HoldDecider` runs `--gate-decide`.
 enum CapSetter {
     static let defaultScript = OrchestratorPaths.orchestratorRepo + "/orchestration/lib/session-cap.sh"
@@ -33,11 +33,22 @@ enum CapSetter {
         case .worker(let label): arguments = ["worker", label, amountText(amount)]
         case .project: arguments = ["project", amountText(amount)]
         }
+        return run(arguments, folder: folder, script: script, timeout: timeout)
+    }
+
+    /// Removes the project cap. Blocks like `set`.
+    static func clearProject(
+        folder: String, script: String = defaultScript, timeout: TimeInterval = CapSetter.timeout
+    ) -> Result {
+        run(["clear", "project"], folder: folder, script: script, timeout: timeout)
+    }
+
+    private static func run(_ arguments: [String], folder: String, script: String, timeout: TimeInterval) -> Result {
         let result = ProcessRunner.run(
             script, arguments,
             environment: HoldDecider.environment(folder: folder), workingFolder: folder, timeout: timeout)
         if let error = result.startError { return .failed(error) }
-        if result.timedOut { return .failed("Setting the cap took more than \(Int(timeout.rounded(.up))) seconds.") }
+        if result.timedOut { return .failed("Changing the cap took more than \(Int(timeout.rounded(.up))) seconds.") }
         if result.status == 0 { return .delivered }
         return .failed(lastLine(result.stderr) ?? lastLine(result.stdout) ?? "exit code \(result.status)")
     }

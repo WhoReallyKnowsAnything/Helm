@@ -60,7 +60,7 @@ done
 TOOLPATH="$TOOLPATH:/usr/bin:/bin"
 
 ENVFILE="$SCRATCH/app.env"
-printf 'PATH=%s\nTERM=dumb\nHOME=%s\n' "$TOOLPATH" "$HOME" >"$ENVFILE"
+printf 'PATH=%s\nFORK_SECRET=env-file-secret\nTERM=dumb\nHOME=%s\n' "$TOOLPATH" "$HOME" >"$ENVFILE"
 
 # ---- helpers ---------------------------------------------------------------
 RC=0
@@ -114,6 +114,33 @@ transcript() { # folder id text
         {type: "assistant", message: {role: "assistant", content: [{type: "text", text: ("answer " + $t)}]}}' \
         >"$dir/$2.jsonl"
 }
+fork_launch_file() { # out-log: where the launcher keeps what a fork of that chat starts with
+    echo "$HOME/Library/Application Support/Helm/fork-launch/$(printf '%s' "$1" | /usr/bin/shasum -a 256 | cut -d' ' -f1)"
+}
+fork_launch_check() { # label folder secret: fork-launch, what a fork of the chat starts with
+    local f words mode settings
+    f="$(fork_launch_file "$2/.claude/sessions/dashboard/out.jsonl")"
+    words="$(tr '\0' '\n' 2>/dev/null <"$f")"
+    mode="$(perl -e 'printf "%o", (stat shift)[2] & 0777' "$f" 2>/dev/null)"
+    settings="$(grep -A1 -x -- '--settings' <<<"$words" | tail -n 1)"
+    if [[ -f "$f" && "$mode" == 600 && ! -e "$2/.claude/sessions/dashboard/fork-launch" ]] \
+        && [[ "$(perl -e 'printf "%o", (stat shift)[2] & 0777' "${f%/*}" 2>/dev/null)" == 700 ]] \
+        && [[ "$(grep -A1 -x -- '--model' <<<"$words" | tail -n 1)" == 'opus[1m]' ]] \
+        && [[ "$(grep -A1 -x -- '--permission-prompt-tool' <<<"$words" | tail -n 1)" == stdio ]] \
+        && jq -e '.hooks.SessionStart' >/dev/null 2>&1 <<<"$settings" \
+        && grep -qx 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1' <<<"$words" && grep -qx claude <<<"$words" \
+        && ! grep -qxE -- '--(name|input-format|resume|session-id|verbose|remote-control)' <<<"$words" \
+        && ! grep -qF -- "$3" <<<"$words"; then
+        pass "$1: fork-launch holds the launch flags, mode 600, no env-file value"
+    else
+        fail "$1: fork-launch mode=$mode: $(paste -sd' ' - <<<"$words" | head -c 600)"
+    fi
+}
+# the app computes the same name in Swift: WarmUpTests holds the same path and hex
+eval "$(sed -n '/^_fork_launch_file()/,/^}/p' "$LAUNCHER")"
+got="$(HELM_SUPPORT_DIR=/s _fork_launch_file '/Users/x/Café Project/.claude/sessions/dashboard/out.jsonl' 2>/dev/null)"
+[[ "$got" == /s/fork-launch/6481d71c17f35f6d615a0005ca10550d5c71b50d842890b12bc340cce4fd47d7 ]] \
+    && pass "fork-launch name is the SHA-256 of the out log path" || fail "fork-launch name: $got"
 check_rejected() { # name args...: exit 1, no claude, no session
     local name="$1"; shift
     reset_all
@@ -178,12 +205,14 @@ fi
 [[ ! -s "$FIX_INBOX" ]] && pass "the inbox is empty" || fail "inbox: $(head -c 300 "$FIX_INBOX")"
 # the old conversation was resumed before this fix; its transcript must survive for /resume
 [[ -s "$TRANSCRIPT_DIR/$A.jsonl" ]] && pass "the old transcript stays for /resume" || fail "the old transcript was deleted"
+fork_launch_check "first open" "$FIX" env-file-secret
 
 # ---- folder second open while the base runs: new conversation, exit 0 ------
 T new-window -d -t "=$FIX_BASE" -n w1 'sleep 300'
 printf 'stale2-out\n' >"$FIX_OUT"
 printf 'stale2-inbox\n' >"$FIX_INBOX"
 old_pid="${f1##*/args.}"
+rm -f "$(fork_launch_file "$FIX/.claude/sessions/dashboard/out.jsonl")"
 run_launcher --gui-folder "$FIX" --new-conversation --env-file "$ENVFILE"
 wait_stub_count 2
 if [[ "$RC" -eq 0 ]]; then
@@ -207,6 +236,7 @@ wait_pid_gone "$old_pid" && pass "the old claude process is gone" || fail "old c
 [[ "$(cat "$FIX/.claude/orchestrator-session-id" 2>/dev/null)" == "$uuid2" ]] \
     && pass "orchestrator-session-id holds the second uuid" \
     || fail "orchestrator-session-id: $(cat "$FIX/.claude/orchestrator-session-id" 2>/dev/null)"
+fork_launch_check "second open" "$FIX" env-file-secret
 
 # ---- stopped base: a new conversation on a fresh session -------------------
 T kill-session -t "=$FIX_BASE" 2>/dev/null

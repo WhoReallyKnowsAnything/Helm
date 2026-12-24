@@ -49,6 +49,20 @@ WORKER_MEMORY_INDEX_MIN=0 worker_rules_file "$T/proj" dashboard-x >/dev/null
 ok "the window length is WORKER_MEMORY_INDEX_MIN" 'grep -q "third memory line" "$f4"'
 ok "no temp file left by the snapshot" '[[ -z "$(ls "$T/proj/.claude" | grep -v -E "^worker-(rules|memory-index)\.md$")" ]]'
 
+# Path-scoped rule files (frontmatter with paths:) are listed, not included.
+printf -- '---\npaths:\n  - "**/*.swift"\n  - "**/Package.swift"\n---\nscoped swift body\n' > "$HOME/.claude/rules/sw.md"
+printf -- '---\npaths: "**/.claude/**"\n---\nscoped inline body\n' > "$HOME/.claude/rules/in.md"
+printf -- '---\ndescription: x\n---\nunscoped fm body\n' > "$HOME/.claude/rules/fm.md"
+printf -- 'intro\n---\npaths:\n  - "x"\n---\nlate body\n' > "$HOME/.claude/rules/late.md"
+mkdir -p "$T/proj/.claude/rules"; printf -- '---\npaths:\n  - "src/**"\n---\nscoped project body\n' > "$T/proj/.claude/rules/p.md"
+p1="$(build_worker_rules_text "$T/proj" dashboard-x)"
+for s in "scoped swift body" "scoped inline body" "scoped project body"; do ok "no body: $s" '[[ "$p1" != *"$s"* ]]'; done
+for s in "- $HOME/.claude/rules/sw.md: **/*.swift, **/Package.swift" "- $HOME/.claude/rules/in.md: **/.claude/**" "- $T/proj/.claude/rules/p.md: src/**" "unscoped fm body" "late body" "a rule"; do
+    ok "text holds: $s" '[[ "$p1" == *"$s"* ]]'
+done
+ok "two builds with scoped rules give the same bytes" '[[ "$p1" == "$(build_worker_rules_text "$T/proj" dashboard-x)" ]]'
+rm -rf "$HOME/.claude/rules/"{sw,in,fm,late}.md "$T/proj/.claude/rules"
+
 # Launch order: dispatch builds the command before the worktree exists, so the
 # builder must find the project root without git -C "$session_dir".
 # LAUNCH_SRC overrides the dispatch-task.sh under test.

@@ -541,6 +541,11 @@ if [[ "$TMUX_HELPER_ENABLED" != true ]]; then
 fi
 
 _gui_reused=false _gui_restarted=false
+_fork_launch_file() { # out-log path: its fork-launch, outside the project folder (a worker could plant a PATH there)
+    local name
+    name="$(printf '%s' "$1" | /usr/bin/shasum -a 256 | cut -d' ' -f1)"
+    printf '%s/fork-launch/%s\n' "${HELM_SUPPORT_DIR:-$HOME/Library/Application Support/Helm}" "$name"
+}
 # The dashboard pane's start script (a new base session and a --resume restart)
 _write_tmp_claude() {
     HEADLESS_PIPE="$(tmux_headless_cmd "$_sf_inbox" "$_sf_out" "env -u TMUX TERM=xterm-256color $env_part $main_cmd")"
@@ -554,6 +559,22 @@ claude update >/dev/null 2>&1 || true
 rm -- "\$0"
 cd $(printf '%q' "$TARGET_DIR") && ${HEADLESS_PIPE}
 SCRIPT
+    # What the app's forks (/btw, cache warm-up) need to run like this chat: env words, then the claude
+    # words. CLAUDE_CMD is a quoted shell string, so eval splits it (set -f: opus[1m] is a glob).
+    # No --name: a fork that looks like a second orchestrator could get a peer message and lose it.
+    local flags="${CLAUDE_CMD/" $HEADLESS_FLAGS"/}"
+    flags="${flags/" --name $ORCH_NAME "/ }"
+    local file
+    file="$(_fork_launch_file "$_sf_out")"
+    rm -f "$file"
+    (
+        umask 077; set -f
+        mkdir -p "${file%/*}" && chmod 700 "${file%/*}" || exit 1
+        eval "set -- $flags"
+        [[ "$_gui_ide_set" == true ]] && set -- "$@" --ide
+        [[ "$_gui_chrome_set" == true ]] && set -- "$@" --chrome
+        printf '%s\0' TERM=xterm-256color CLAUDE_GUI=1 $env_part "$@" >"$file"
+    ) 2>/dev/null || rm -f "$file"
 }
 # --resume: empty the out log and the inbox in place (a running tail -f keeps its
 # file), then write the picked conversation's history into the out log

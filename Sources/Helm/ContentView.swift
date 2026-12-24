@@ -89,6 +89,7 @@ struct ContentView: View {
             StartupTiming.logFirstWindow()
             store.start()
             openLogs.follow(openProjects.records.map(\.folder))
+            WarmUp.shared.follow(store, openLogs, logStatus)
             applyFocus()
             BackMenu.shared.back = { if nav.canGoBack { nav = nav.goingBack() } }
         }
@@ -484,14 +485,17 @@ struct ContentView: View {
             projectCapUsd: { if case .loaded(let state) = workers.result { state.projectCapUsd } else { nil } }(),
             onSetProjectCap: projectFolder.map { folder in { setProjectCap($0, folder: folder) } },
             projectCapFailure: projectFolder.flatMap { capFailures[$0] },
+            onRemoveProjectCap: projectFolder.map { folder in { setProjectCap(nil, folder: folder) } },
             onClose: { if let id = selection, let row = store.rows.first(where: { $0.id == id }) { closer.ask(row, in: store.snapshot) } })
     }
 
-    /// The header control's cap (D-14): the cap script runs off the main actor, then the rows are read again.
-    private func setProjectCap(_ amount: Double, folder: String) {
+    /// The header control's cap (D-14), nil to remove it: the cap script runs off the main actor, then the rows are read again.
+    private func setProjectCap(_ amount: Double?, folder: String) {
         capFailures[folder] = nil
         Task {
-            let result = await Task.detached { CapSetter.set(.project, amount: amount, folder: folder) }.value
+            let result = await Task.detached {
+                amount.map { CapSetter.set(.project, amount: $0, folder: folder) } ?? CapSetter.clearProject(folder: folder)
+            }.value
             if case .failed(let message) = result { capFailures[folder] = message }
             workers.requestRead()
         }
@@ -565,8 +569,11 @@ struct ContentView: View {
     }
 
     /// The selected project's logs plus those of every open project, so the usage panel sees the newest limits (D-15).
+    /// The root chat's log is followed while it runs, selected or not, for its warm-up.
     private func followLogs() {
-        logStatus.follow(Set(logPaths.values).union(openLogs.paths))
+        var paths = Set(logPaths.values).union(openLogs.paths)
+        if store.rows.contains(where: \.isRootSession) { paths.insert(WorkerState.rootDashboardPaths().out) }
+        logStatus.follow(paths)
     }
 
     private func syncRequests() {

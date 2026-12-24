@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 @testable import Helm
@@ -45,6 +46,25 @@ struct BtwAnswerTests {
         #expect(store.states["/f"] == .answered(question: "what monad", text: "an answer"))
         store.dismiss("/f")
         #expect(store.states["/f"] == nil)
+    }
+
+    @Test func aLaunchGivesTheForkTheChatsFlagsReadOnly() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("btw-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try "CLAUDE_GUI=1\0claude\0--model\0opus[1m]\0".write(
+            to: folder.appendingPathComponent(SHA256.hash(data: Data("/work/out.jsonl".utf8)).map { String(format: "%02x", $0) }.joined()),
+            atomically: true, encoding: .utf8)
+        let launch = try #require(ForkLaunch(outLog: "/work/out.jsonl", folder: folder.path))
+        let store = BtwStore()
+        let fake = Fake()
+        _ = store.start(question: "-q", parent: "p1", folder: "/f", launch: launch, model: "m2", effort: "high",
+                        runner: fake.runner)
+        await store.finished("/f")
+        #expect(fake.calls.first?.0 == [
+            "--model", "opus[1m]", "--model", "m2", "--effort", "high", "-p", "--resume", "p1", "--fork-session",
+            "--permission-mode", "plan", "--permission-prompts", "none", "--no-session-persistence", "Question: -q",
+        ])
     }
 
     @Test func theSharedInstanceKeepsStateAcrossViews() async {

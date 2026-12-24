@@ -10,6 +10,9 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 RULES="$ROOT/scripts/export-rules/deny-list.txt"
+# The public export leaves out both the deny-list and export-public.sh. Only there is the deny-list scan skipped; in the dev repo a missing list stays an error.
+DENY=1
+if [[ ! -e "$RULES" && ! -e "$ROOT/scripts/export-public.sh" ]]; then DENY=0 RULES=/dev/null; fi
 PASS=0 FAIL=0
 pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "FAIL: $1"; FAIL=$((FAIL + 1)); }
@@ -24,7 +27,7 @@ done < "$RULES"
 for a in ${ALLOWS[@]+"${ALLOWS[@]}"}; do
   for i in "${!RCLS[@]}"; do [[ "${RCLS[$i]}" == "${a%%$'\t'*}" ]] && ALLOW_RE[$i]="${a#*$'\t'}"; done
 done
-[[ ${#RCLS[@]} -gt 0 ]] || { echo "no deny-list rules read from $RULES" >&2; exit 2; }
+[[ $DENY -eq 0 || ${#RCLS[@]} -gt 0 ]] || { echo "no deny-list rules read from $RULES" >&2; exit 2; }
 
 PRICE_RE='price[-_ ]?table|per[- ]million|usd_per|cacheRead|cacheWrite|inputTokens|outputTokens|1e6|1000000'
 SCRIPT_RE='^bench/[^/]*\.(sh|js)$'
@@ -62,7 +65,8 @@ check() { # kind label
   if [[ -z "$hits" ]]; then pass "$2"; else fail "$2"; printf '%s\n' "$hits" | sed 's/^/  /'; fi
 }
 check 'forbidden-path ' "no .git, .claude or *.log path under bench/"
-check 'deny-list:' "no file under bench/ matches the export deny-list"
+if (( DENY )); then check 'deny-list:' "no file under bench/ matches the export deny-list"
+else echo "SKIP: deny-list scan (public copy: scripts/export-rules/ is not exported)"; fi
 check 'pricing ' "no bench script holds a price table or prices tokens"
 check 'tasks-list ' "bench/tasks.txt lists exactly the folders under bench/tasks/, each once"
 
@@ -74,8 +78,9 @@ printf 'path %s%s\n' '/Us' 'ers/zed' > "$T/bench/leak.txt" # a home path, spelle
 printf '# the price table\n' > "$T/bench/lib/cost.sh"
 : > "$T/bench/.claude/x"; : > "$T/bench/run.log"
 PLANTED="$(cd "$T" && find bench -type f | scan_bench "$T")"
+DENY_WANT=(); (( DENY )) && DENY_WANT=('deny-list:home-path bench/leak.txt')
 missing=""
-for want in 'deny-list:home-path bench/leak.txt' 'pricing bench/lib/cost.sh' 'forbidden-path bench/.claude' \
+for want in ${DENY_WANT[@]+"${DENY_WANT[@]}"} 'pricing bench/lib/cost.sh' 'forbidden-path bench/.claude' \
             'forbidden-path bench/run.log' 'tasks-list '; do
   printf '%s\n' "$PLANTED" | grep -qF -e "$want" || missing="$missing [$want]"
 done
