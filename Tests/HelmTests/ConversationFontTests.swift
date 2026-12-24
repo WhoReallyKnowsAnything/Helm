@@ -7,10 +7,7 @@ import Testing
 struct ConversationFontTests {
     /// A throwaway suite, so no test touches `.standard`.
     private func defaults() -> UserDefaults {
-        let name = "gui-test-conversation-font-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defaults.removePersistentDomain(forName: name)
-        return defaults
+        UserDefaults.throwaway()
     }
 
     private func stored(_ family: String?, _ size: Double?) -> ConversationFont {

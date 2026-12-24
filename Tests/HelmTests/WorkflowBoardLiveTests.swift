@@ -22,7 +22,7 @@ struct WorkflowBoardLiveTests {
         let clock = clock
         return WorkflowStore(
             source: source, liveness: { _ in nil },
-            routing: StageRouting(defaults: UserDefaults(suiteName: UUID().uuidString)!),
+            routing: StageRouting(defaults: UserDefaults.throwaway()),
             labels: { _ in .success(live) }, now: { clock })
     }
 

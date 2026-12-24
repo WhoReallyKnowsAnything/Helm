@@ -7,10 +7,7 @@ import Testing
 struct AccentTests {
     /// A throwaway suite, so no test touches `.standard`.
     private func store() -> AccentStore {
-        let name = "gui-test-accent-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defaults.removePersistentDomain(forName: name)
-        return AccentStore(defaults: defaults)
+        AccentStore(defaults: UserDefaults.throwaway())
     }
 
     private func rgba(_ color: Color) -> [CGFloat] {

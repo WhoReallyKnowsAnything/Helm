@@ -114,6 +114,6 @@ Live in `~/.claude/settings.json` for all projects, by the user's choice:
 - **Kept:** `rea` (~900 tokens), `render` (~300) and `anthropic-skills` (~70 after the budget change), all by the user's choice.
 - **Checked after the change:** `/seldon:seldon` starts, a private deploy skill still works, and the Token Optimizer hooks run.
 - **Call counts:** I found 0 `rea` and 0 `render` calls in the last 30 days, not 11 and 70. The last `render` call was on 2026-11-16.
-- A Helm worker with its full prompt is not measured yet.
+- **Real Helm workers, measured 2026-12-24:** the first requests of 2 dispatched workers were 49,740 tokens (Opus, low effort) and 49,956 tokens (Opus, medium effort), task text included. The baseline is 65,694 (Sonnet worker, before that day's cuts), so the start is about 15,800 tokens (24%) smaller. The baseline is from another model, so the gap is not from the cuts alone.
 
 Undo commands, all measurements and sources: `~/helm-start-cuts-2/CHANGES.md`.

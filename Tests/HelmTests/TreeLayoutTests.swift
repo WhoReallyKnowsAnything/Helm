@@ -13,10 +13,7 @@ struct TreeLayoutTests {
 
     /// A throwaway suite, so no test touches `.standard`.
     private func store() -> UserDefaults {
-        let name = "gui-test-treelayout-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defaults.removePersistentDomain(forName: name)
-        return defaults
+        UserDefaults.throwaway()
     }
 
     @Test(arguments: [1, 3, 25])

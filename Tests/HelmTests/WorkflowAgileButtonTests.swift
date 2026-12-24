@@ -28,7 +28,7 @@ struct WorkflowAgileButtonTests {
         return store
     }
 
-    private func defaults() -> UserDefaults { UserDefaults(suiteName: "WorkflowAgileButtonTests.\(UUID().uuidString)")! }
+    private func defaults() -> UserDefaults { UserDefaults.throwaway() }
 
     @Test func pressSendsTheNoBriefAndBriefLines() async {
         let d = defaults()

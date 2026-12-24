@@ -176,7 +176,7 @@ private final class Probe: @unchecked Sendable {
 @MainActor @Suite struct WorkflowPanelTests {
     private func store(_ board: WorkflowBoard, _ probe: Probe, defaults: UserDefaults? = nil,
                        labels: @escaping WorkflowLabels = WorkflowStore.liveLabels) -> WorkflowStore {
-        let suite = defaults ?? UserDefaults(suiteName: "WorkflowPanelTests.\(UUID().uuidString)")!
+        let suite = defaults ?? UserDefaults.throwaway()
         return WorkflowStore(
             source: { _ in probe.countSource(); return .success(board) },
             liveness: { _ in probe.off },
@@ -251,7 +251,7 @@ private final class Probe: @unchecked Sendable {
 
     @Test func chipPressDeliversOneUtilityLineFromTheDisplayedEntry() async {
         let probe = Probe()
-        let defaults = UserDefaults(suiteName: "WorkflowPanelTests.\(UUID().uuidString)")!
+        let defaults = UserDefaults.throwaway()
         let store = store(agileBoard(), probe, defaults: defaults)
         await start(store)
         StageRouting(defaults: defaults).setUtility(.init(model: "haiku", effort: "low"))
@@ -299,7 +299,7 @@ private final class Probe: @unchecked Sendable {
         let board = agileBoard()
         let store = WorkflowStore(
             source: { _ in .success(board) }, liveness: { _ in nil },
-            routing: StageRouting(defaults: UserDefaults(suiteName: UUID().uuidString)!),
+            routing: StageRouting(defaults: UserDefaults.throwaway()),
             makeDeliver: { _ in { probe.add($0); release.wait(); return .sent } })
         await start(store)
         // The stub holds the first send in flight, so the second press always meets the in-flight guard.
@@ -380,7 +380,7 @@ private final class Probe: @unchecked Sendable {
         // A slow delivery keeps the first press in flight, so the second meets the one-send-at-a-time guard.
         let store = WorkflowStore(
             source: { _ in .success(b) }, liveness: { _ in nil },
-            routing: StageRouting(defaults: UserDefaults(suiteName: "WorkflowPanelTests.\(UUID().uuidString)")!),
+            routing: StageRouting(defaults: UserDefaults.throwaway()),
             makeDeliver: { _ in { Thread.sleep(forTimeInterval: 0.2); probe.add($0); return .sent } })
         await start(store)
         let fix = check(b)!.fixChip(key: "workflow.plan_check")!
@@ -429,7 +429,7 @@ private final class OverlayProbe: @unchecked Sendable {
         let clock = clock
         return WorkflowStore(
             source: { _ in .success(board) }, liveness: { _ in nil },
-            routing: StageRouting(defaults: UserDefaults(suiteName: UUID().uuidString)!),
+            routing: StageRouting(defaults: UserDefaults.throwaway()),
             makeDeliver: { _ in { probe.add($0); return .sent } },
             labels: { _ in probe.gate?.wait(); return probe.labels },
             kill: kill ?? { label, _ in
@@ -646,7 +646,7 @@ private final class MovableClock { var date = Date() }
         let shown = agileBoard(), clock = clock
         return WorkflowStore(
             source: { _ in .success(shown) }, liveness: { _ in nil },
-            routing: StageRouting(defaults: UserDefaults(suiteName: UUID().uuidString)!),
+            routing: StageRouting(defaults: UserDefaults.throwaway()),
             makeDeliver: { _ in { probe.send($0) } },
             labels: { _ in .success([]) }, now: { clock.date })
     }

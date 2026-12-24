@@ -59,6 +59,23 @@ for f in baseSha changeSha; do
 done
 jq '.modelAlias = "opus"' "$CHANGE" > "$SCRATCH/model.json"
 refused other-model "$BASE" "$SCRATCH/model.json" 'different modelAlias'
+# models_pair <name> <alias> <base models> <change models>: the canned pair with these models, as <name>-{base,change}.json
+models_pair() {
+  jq --arg a "$2" --argjson m "$3" '.modelAlias = $a | .models = $m' "$BASE" > "$SCRATCH/$1-base.json"
+  jq --arg a "$2" --argjson m "$4" '.modelAlias = $a | .models = $m' "$CHANGE" > "$SCRATCH/$1-change.json"
+}
+models_pair version sonnet '["claude-sonnet-5"]' '["claude-sonnet-5-6"]'
+refused other-main-model-version "$SCRATCH/version-base.json" "$SCRATCH/version-change.json" 'different main model'
+models_pair fallback ergo '["x-1","y-1"]' '["x-1","y-2"]'
+refused no-alias-id-other-list "$SCRATCH/fallback-base.json" "$SCRATCH/fallback-change.json" 'different main model'
+models_pair side sonnet '["claude-sonnet-5-6"]' '["claude-haiku-5-5","claude-sonnet-5-6"]'
+models_pair order ergo '["x-1","y-1"]' '["y-1","x-1"]'
+for n in side order; do
+  node "$COMPARE" "$SCRATCH/$n-base.json" "$SCRATCH/$n-change.json" >/dev/null 2>"$SCRATCH/err" \
+    && pass "$n: same main model accepted" || fail "$n: $(cat "$SCRATCH/err")"
+done
+jq 'del(.models)' "$CHANGE" > "$SCRATCH/no-models.json"
+refused no-models-list "$BASE" "$SCRATCH/no-models.json" 'models must be an array'
 
 jq 'del(.aggregate)' "$BASE" > "$SCRATCH/broken.json"
 BROKEN="$(node "$COMPARE" "$SCRATCH/broken.json" "$CHANGE" 2>"$SCRATCH/err")"; RC=$?
@@ -86,6 +103,8 @@ flag claude-version change '.claudeVersion = "2.1.301"' 'claude version differs'
 flag timed-out change '.tasks[1].endedBy = "timed-out"' 'timed-out cells: change docstring'
 flag cost-uncomputable base '.tasks[0].costComputable = false' 'cost not computable, so its cost delta cannot be trusted: base off-by-one'
 flag reps change '.reps = 2 | .tasks += [.tasks[] | .rep = 2] | .aggregate |= map_values(. * 2)' 'rep count differs'
+# The clean pair (equal totals) and the reps flag (more reps, same totals per run) above also prove this warning stays silent.
+flag test-count change '.tasks[0].total = 8 | .aggregate.total += 2' 'number of tests differs, so the score delta cannot be trusted: off-by-one (base 6, change 8)'
 flag missing-task change '.tasks |= [.[0]] | .aggregate = {passed:6,total:6,costUsd:0.24,tokens:900,turns:2,wallSecs:90}' 'left out of the comparison: docstring (base only); compared: off-by-one'
 
 echo ""

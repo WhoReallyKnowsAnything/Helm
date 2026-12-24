@@ -5,10 +5,7 @@ import Testing
 @MainActor
 struct SessionTintTests {
     private func defaults() -> UserDefaults {
-        let name = "SessionTintTests-" + UUID().uuidString
-        let d = UserDefaults(suiteName: name)!
-        d.removePersistentDomain(forName: name)
-        return d
+        UserDefaults.throwaway()
     }
 
     @Test func aTintBelongsToOnePathAndDefaultClearsIt() {

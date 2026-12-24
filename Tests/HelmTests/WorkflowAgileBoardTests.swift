@@ -89,7 +89,7 @@ struct WorkflowAgileBoardTests {
         let board = WorkflowStore.liveBoard(try scripts(Self.noRelease), project: try project(path: "agile"))
         let store = WorkflowStore(
             source: { _ in .success(board) }, liveness: { _ in nil },
-            routing: StageRouting(defaults: UserDefaults(suiteName: "WorkflowAgileBoardTests.\(UUID().uuidString)")!),
+            routing: StageRouting(defaults: UserDefaults.throwaway()),
             makeDeliver: { _ in { _ in .sent } })
         store.point(at: "/p", base: "base")
         for _ in 0..<300 where store.panel == nil { try? await Task.sleep(for: .milliseconds(10)) }

@@ -40,7 +40,7 @@ import Testing
         let before = (modified(planning + "/config.json"), modified(userConfig))
 
         let sent = SentLines()
-        let store = WorkflowStore(liveness: { _ in nil }, routing: StageRouting(defaults: UserDefaults(suiteName: UUID().uuidString)!),
+        let store = WorkflowStore(liveness: { _ in nil }, routing: StageRouting(defaults: UserDefaults.throwaway()),
                                   makeDeliver: { _ in { sent.add($0); return .sent } })
         store.point(at: repo, base: "base")
         for _ in 0..<1500 where store.board == nil && store.failure == nil { try? await Task.sleep(for: .milliseconds(10)) }

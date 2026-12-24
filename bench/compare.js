@@ -55,6 +55,12 @@ function table(rows) {
   return rows.map((r) => r.map((cell, i) => cell.padEnd(widths[i])).join('  ').trimEnd()).join('\n');
 }
 
+// Same rule as bench/lib/pair.sh: ids holding the alias, so a side call to another model does not count; no such id: the full list.
+function mainModels(doc) {
+  const own = doc.models.filter((m) => m.includes(doc.modelAlias));
+  return (own.length ? own : [...doc.models]).sort().join(', ');
+}
+
 // What makes two files no base and change pair of one bench: the table would mean nothing.
 function mismatches(base, change) {
   const out = [];
@@ -63,6 +69,8 @@ function mismatches(base, change) {
   for (const k of ['modelAlias', 'baseSha', 'changeSha']) {
     if (base[k] !== change[k]) out.push(`different ${k} (base ${base[k].slice(0, 12)}, change ${change[k].slice(0, 12)})`);
   }
+  const [bm, cm] = [base, change].map(mainModels);
+  if (bm !== cm) out.push(`different main model (base ${bm || 'none'}, change ${cm || 'none'})`);
   return out;
 }
 
@@ -87,6 +95,12 @@ function warnings(base, change) {
     const common = [...bn].filter((n) => cn.has(n));
     out.push(`task sets differ; left out of the comparison: ${left.join(', ')}; compared: ${common.join(', ') || 'none'} (the all row still covers every task in each file)`);
   }
+
+  // Totals per run, so a different rep count alone does not count.
+  const totals = (d, n) => [...new Set(d.tasks.filter((t) => t.task === n).map((t) => t.total))].sort((x, y) => x - y).join('/');
+  const resized = [...bn].filter((n) => cn.has(n) && totals(base, n) !== totals(change, n))
+    .map((n) => `${n} (base ${totals(base, n)}, change ${totals(change, n)})`);
+  if (resized.length) out.push(`number of tests differs, so the score delta cannot be trusted: ${resized.join(', ')}`);
 
   const cells = (pred) => [['base', base], ['change', change]]
     .flatMap(([side, d]) => d.tasks.filter(pred).map((t) => `${side} ${t.task} rep ${t.rep}`));

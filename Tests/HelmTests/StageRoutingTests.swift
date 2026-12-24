@@ -3,7 +3,7 @@ import XCTest
 
 final class StageRoutingTests: XCTestCase {
     private func routing() -> StageRouting {
-        StageRouting(defaults: UserDefaults(suiteName: "StageRoutingTests.\(UUID().uuidString)")!)
+        StageRouting(defaults: UserDefaults.throwaway())
     }
 
     func testOpusWithXhighOrMaxIsRefused() {

@@ -61,7 +61,7 @@ struct WorkflowChipReadOnlyTests {
         let lines = Lines()
         let store = WorkflowStore(
             source: { _ in .success(WorkflowBoard(title: "m")) }, liveness: { _ in nil },
-            routing: StageRouting(defaults: UserDefaults(suiteName: "chips.\(UUID().uuidString)")!),
+            routing: StageRouting(defaults: UserDefaults.throwaway()),
             makeDeliver: { _ in { lines.add($0); return .sent } },
             labels: { _ in .success([]) })
         store.point(at: root, base: "base")

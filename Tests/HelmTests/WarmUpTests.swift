@@ -22,8 +22,7 @@ struct WarmUpTests {
         let forkFolder: String
         let launchFile: String
         let chat: WarmUp.Chat
-        let suite = "warmup-" + UUID().uuidString
-        let defaults: UserDefaults
+        let defaults = UserDefaults.throwaway()
         let fake = FakeCLI()
         var logs: [String] = []
 
@@ -33,12 +32,10 @@ struct WarmUpTests {
             try FileManager.default.createDirectory(atPath: forkFolder, withIntermediateDirectories: true)
             chat = WarmUp.Chat(folder: "/work/proj", outLog: folder + "/out.jsonl")
             launchFile = forkFolder + "/" + SHA256.hash(data: Data(chat.outLog.utf8)).map { String(format: "%02x", $0) }.joined()
-            defaults = try #require(UserDefaults(suiteName: suite))
             if forkLaunch { try WarmUpTests.writeForkLaunch(launchFile) }
         }
 
         deinit {
-            defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(atPath: folder)
         }
     }
