@@ -2,7 +2,7 @@ import React from "react";
 import { AbsoluteFill, Img, interpolate, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import brand from "../brand.json";
 import timing from "../gen/timing.json";
-import { ChatScreen, ShellScreen, Sidebar, TabName, TreeScreen } from "./scenes";
+import { ChatScreen, ShellScreen, Sidebar, TreeScreen } from "./scenes";
 import { C, MONO, SANS, clamp01, lerp, ramp, sp } from "./ui";
 
 type Sentence = { text: string; cue: string; start: number; dur: number };
@@ -14,7 +14,7 @@ export const videoFrames = (fps: number) => Math.ceil(timing.total * fps) + Math
 // ------------------------------------------------------------ screens: which app screen shows during which beats
 type Screen = "tree" | "chat" | "holds" | "shell" | "none";
 const SCREEN_OF: Record<string, Screen> = {
-  intro: "none", sessions: "tree", worktrees: "tree", chat: "chat", holds: "holds", flow1: "shell", flow2: "shell", flow3: "shell", editor: "shell", outro: "none",
+  intro: "none", sessions: "tree", worktrees: "tree", chat: "chat", holds: "holds", budget: "holds", flow: "shell", editor: "chat", outro: "none",
 };
 
 type Group = { screen: Screen; start: number; end: number; beats: Beat[] };
@@ -36,9 +36,8 @@ const CAMERA: Record<string, { rx: number; ry: number; s: number; x: number; y: 
   worktrees: { rx: 3, ry: 5, s: 1.07, x: -30, y: 6 },
   chat: { rx: 2, ry: -4, s: 1.05, x: -50, y: 0 },
   holds: { rx: 3, ry: 4, s: 1.09, x: -60, y: 8 },
-  flow1: { rx: 3, ry: -4, s: 1.05, x: -50, y: 2 },
-  flow2: { rx: 2, ry: 3, s: 1.06, x: -50, y: 2 },
-  flow3: { rx: 3, ry: -3, s: 1.05, x: -50, y: 2 },
+  budget: { rx: 2, ry: -4, s: 1.09, x: -60, y: 8 },
+  flow: { rx: 3, ry: -4, s: 1.05, x: -50, y: 2 },
   editor: { rx: 2, ry: 3, s: 1.07, x: -50, y: 4 },
   outro: { rx: 10, ry: 16, s: 0.82, x: 0, y: 40 },
 };
@@ -184,15 +183,8 @@ export const Launch: React.FC<{ credit?: string }> = ({ credit }) => {
   if (group) {
     if (group.screen === "tree") main = <TreeScreen f={gf} cue={cue} />;
     else if (group.screen === "holds") main = <TreeScreen f={gf} cue={cue} holds />;
-    else if (group.screen === "chat") main = <ChatScreen f={gf} cue={cue} />;
-    else {
-      const all: { tab: TabName; at: number }[] = [
-        { tab: "board", at: 0 }, { tab: "context", at: cue("context") }, { tab: "plan", at: cue("plan") }, { tab: "execute", at: cue("execute") },
-        { tab: "verify", at: cue("verify") }, { tab: "run", at: cue("run") }, { tab: "milestone", at: cue("milestone") }, { tab: "plan", at: cue("editor") },
-      ];
-      const tabStarts = all.filter((s) => s.at < 99999);
-      main = <ShellScreen f={gf} cue={cue} tabStarts={tabStarts} editorAt={cue("editor")} />;
-    }
+    else if (group.screen === "chat") main = <ChatScreen f={gf} cue={cue} editorAt={group.beats[0].id === "editor" ? cue("editor") : undefined} />;
+    else main = <ShellScreen f={gf} cue={cue} />;
   }
   const sidebarStart = group && group.screen === "tree" && group.beats[0].id === "sessions" ? cue("sidebar") : -200;
 

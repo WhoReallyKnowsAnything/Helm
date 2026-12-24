@@ -1,6 +1,6 @@
 {
  "voice": "af_heart",
- "total": 66.763,
+ "total": 60.656,
  "beats": [
   {
    "id": "intro",
@@ -74,104 +74,84 @@
    "id": "holds",
    "headline": "Nothing ships without you.",
    "start": 23.552,
-   "dur": 7.152,
+   "dur": 6.683,
    "sentences": [
     {
-     "text": "When a worker wants to commit or run a tool, a card appears.",
+     "text": "When a worker wants to push its work, a card appears.",
      "cue": "card",
      "start": 24.102,
-     "dur": 3.221
+     "dur": 2.752
     },
     {
      "text": "Review it, then approve with one click.",
      "cue": "click",
-     "start": 27.643,
+     "start": 27.174,
      "dur": 2.091
     }
    ]
   },
   {
-   "id": "flow1",
-   "headline": "Plan. Execute. Verify. In one place.",
-   "start": 30.704,
-   "dur": 10.693,
+   "id": "budget",
+   "headline": "Know what it costs.",
+   "start": 30.235,
+   "dur": 8.688,
+   "sentences": [
+    {
+     "text": "See the context, tokens and cost of every session, live.",
+     "cue": "meter",
+     "start": 30.785,
+     "dur": 3.499
+    },
+    {
+     "text": "Set a cap, and Helm holds a worker before it spends past it.",
+     "cue": "cap",
+     "start": 34.603,
+     "dur": 3.349
+    }
+   ]
+  },
+  {
+   "id": "flow",
+   "headline": "Plan. Build. Release. In one place.",
+   "start": 38.923,
+   "dur": 12.635,
    "sentences": [
     {
      "text": "The Cadence workflow lives in the same window.",
      "cue": "shell",
-     "start": 31.254,
+     "start": 39.473,
      "dur": 2.709
     },
     {
-     "text": "The Board shows every phase and the next step.",
+     "text": "One board shows the open release, the sprint and the next step.",
      "cue": "board",
-     "start": 34.283,
-     "dur": 2.432
+     "start": 42.502,
+     "dur": 3.435
     },
     {
-     "text": "Context captures decisions and acceptance criteria.",
-     "cue": "context",
-     "start": 37.035,
-     "dur": 3.392
-    }
-   ]
-  },
-  {
-   "id": "flow2",
-   "headline": "Plan. Execute. Verify. In one place.",
-   "start": 41.397,
-   "dur": 6.832,
-   "sentences": [
-    {
-     "text": "Plan groups the work into waves.",
-     "cue": "plan",
-     "start": 41.947,
-     "dur": 1.877
+     "text": "Press Next to run that step.",
+     "cue": "next",
+     "start": 46.257,
+     "dur": 1.557
     },
     {
-     "text": "Execute shows live progress as each wave fills in.",
-     "cue": "execute",
-     "start": 44.145,
-     "dur": 3.115
-    }
-   ]
-  },
-  {
-   "id": "flow3",
-   "headline": "Plan. Execute. Verify. In one place.",
-   "start": 48.229,
-   "dur": 9.435,
-   "sentences": [
-    {
-     "text": "Verify walks you through the acceptance tests.",
-     "cue": "verify",
-     "start": 48.779,
-     "dur": 2.389
-    },
-    {
-     "text": "The run record keeps a log of every step.",
+     "text": "The run record keeps a log of every review.",
      "cue": "run",
-     "start": 51.489,
-     "dur": 2.325
-    },
-    {
-     "text": "Then milestone audits the cycle, and lands it.",
-     "cue": "milestone",
-     "start": 54.134,
-     "dur": 2.56
+     "start": 48.134,
+     "dur": 2.453
     }
    ]
   },
   {
    "id": "editor",
    "headline": "Open any file. Right there.",
-   "start": 57.664,
+   "start": 51.557,
    "dur": 4.677,
    "sentences": [
     {
      "text": "Click a file link to open it in the built-in code editor.",
      "cue": "editor",
-     "start": 58.214,
+     "start": 52.107,
      "dur": 3.157
     }
    ]
@@ -179,19 +159,19 @@
   {
    "id": "outro",
    "headline": "",
-   "start": 62.341,
+   "start": 56.235,
    "dur": 4.421,
    "sentences": [
     {
      "text": "Helm.",
      "cue": "logo",
-     "start": 62.891,
+     "start": 56.785,
      "dur": 0.704
     },
     {
      "text": "Built on Claude Code and Cadence.",
      "cue": "built",
-     "start": 63.915,
+     "start": 57.809,
      "dur": 1.877
     }
    ]

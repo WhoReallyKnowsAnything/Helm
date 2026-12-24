@@ -145,6 +145,10 @@ Chrome launches do not use Code Mode.
   `/memory`, `/rewind` and `/fork`. Each command opens a native form, uses a
   fallback, or shows a note that says why it is not available.
 - Cross-session messages between orchestrator and workers are shown in line.
+- Helm keeps an idle orchestrator or root chat ready. After 55 idle minutes, it
+  sends one small request that renews Claude's 1-hour prompt cache, so your next
+  message costs less. It does this once per turn, and each request has a small
+  cost.
 
 ### Cards: everything that needs you
 
@@ -171,12 +175,16 @@ Chrome launches do not use Code Mode.
   elapsed time. The values update while the session runs.
 - Set a cost cap for a worker or for a whole project. Helm holds a worker before
   it spends past either cap.
+- You can remove a project's cost cap in the app. You can raise a worker's cap,
+  but not remove it.
 - A worker with a cap sees its remaining budget and a clock while it works.
 
 ### Tasks, dispatch and merge
 
 - The orchestrator's open Notion tasks show in the app. Pick one, and the
   orchestrator drafts the task, starts a worker and hands it the task.
+- Workers start on Opus at medium effort unless the task names another model or
+  effort.
 - A worker commits after each finished step. When its task is done, it sends
   a completion report to the orchestrator.
 - When a worker finishes, the orchestrator offers a merge review. The merge
@@ -248,6 +256,9 @@ Cadence keeps all settings in `~/.claude/cadence/config.json`, with one section
 per project. Helm reads them through Cadence's own `config.mjs`. Helm never
 converts a project: it sets `CADENCE_CONVERT=off` on each read, so your settings
 move only when you run a Cadence command yourself.
+
+Settings has a **Cadence roles** section, where you see and change the model and
+effort for each of the 5 roles.
 
 A project that was planned in phases shows one line that tells you to run
 `cad-agile`. The design is in `docs/orchestrator/cadence-6-agile-design.md`.

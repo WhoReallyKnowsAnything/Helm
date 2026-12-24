@@ -11,19 +11,16 @@
       { "text": "Chat with any session, right in the app.", "cue": "type" },
       { "text": "There is no terminal to manage.", "cue": "code" } ] },
     { "id": "holds", "headline": "Nothing ships without you.", "sentences": [
-      { "text": "When a worker wants to commit or run a tool, a card appears.", "cue": "card" },
+      { "text": "When a worker wants to push its work, a card appears.", "cue": "card" },
       { "text": "Review it, then approve with one click.", "cue": "click" } ] },
-    { "id": "flow1", "headline": "Plan. Execute. Verify. In one place.", "sentences": [
+    { "id": "budget", "headline": "Know what it costs.", "sentences": [
+      { "text": "See the context, tokens and cost of every session, live.", "cue": "meter" },
+      { "text": "Set a cap, and {name} holds a worker before it spends past it.", "cue": "cap" } ] },
+    { "id": "flow", "headline": "Plan. Build. Release. In one place.", "sentences": [
       { "text": "The Cadence workflow lives in the same window.", "cue": "shell" },
-      { "text": "The Board shows every phase and the next step.", "cue": "board" },
-      { "text": "Context captures decisions and acceptance criteria.", "cue": "context" } ] },
-    { "id": "flow2", "headline": "Plan. Execute. Verify. In one place.", "sentences": [
-      { "text": "Plan groups the work into waves.", "cue": "plan" },
-      { "text": "Execute shows live progress as each wave fills in.", "cue": "execute" } ] },
-    { "id": "flow3", "headline": "Plan. Execute. Verify. In one place.", "sentences": [
-      { "text": "Verify walks you through the acceptance tests.", "cue": "verify" },
-      { "text": "The run record keeps a log of every step.", "cue": "run" },
-      { "text": "Then milestone audits the cycle, and lands it.", "cue": "milestone" } ] },
+      { "text": "One board shows the open release, the sprint and the next step.", "cue": "board" },
+      { "text": "Press Next to run that step.", "cue": "next" },
+      { "text": "The run record keeps a log of every review.", "cue": "run" } ] },
     { "id": "editor", "headline": "Open any file. Right there.", "sentences": [
       { "text": "Click a file link to open it in the built-in code editor.", "cue": "editor" } ] },
     { "id": "outro", "headline": "", "sentences": [
