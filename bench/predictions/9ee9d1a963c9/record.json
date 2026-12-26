@@ -1,0 +1,69 @@
+{
+  "schema": 1,
+  "kind": "helm",
+  "createdAt": "2026-12-26T20:31:38Z",
+  "expectedFix": "One-off tasks the orchestrator adds to Notion get the project's Other release as their parent, and the orchestrator never makes a second Other row. Worker prompts do not change, so bench task scores do not drop against the base tree; the bench does not measure the dashboard.",
+  "promptHash": "9ee9d1a963c9cabe4aceaba9a4c41939d5daee14159d6246ef9d3eebc8fc3408",
+  "parts": [
+    {
+      "name": "orchestrator-prompt",
+      "files": [
+        "orchestration/prompts/task-drafting-mode.md",
+        "orchestration/prompts/dashboard-blocked-workers.md",
+        "orchestration/prompts/dashboard-board-stage.md",
+        "orchestration/prompts/dashboard-example-draft.md",
+        "orchestration/prompts/dashboard-off-roadmap-wrap.md"
+      ],
+      "sha256": "8cfcf694e72067bba7b8216841f7d414dea05f6b19366ef701972ba72522f407"
+    },
+    {
+      "name": "worker-prompt",
+      "files": [
+        "orchestration/prompts/worker-addendum-ergo.md",
+        "orchestration/prompts/worker-addendum-haiku.md",
+        "orchestration/prompts/worker-addendum-opus.md",
+        "orchestration/prompts/worker-addendum-sonnet.md",
+        "orchestration/prompts/worker-dependency-awareness.md"
+      ],
+      "sha256": "4109589232f1950e6d8db4f1ac5ecd5628e7cc3eab5c06130113b9fe85df5a94"
+    },
+    {
+      "name": "dispatch-text",
+      "files": [
+        "orchestration/lib/dispatch-task.sh"
+      ],
+      "sha256": "86451c067c72103d487f3e8c9e49988d9a34f78c8f2d72895c8df996bca6a6d6"
+    },
+    {
+      "name": "worker-rules-text",
+      "files": [
+        "orchestration/lib/worker-rules.sh"
+      ],
+      "sha256": "feed9d0addd99fccb5bc9f9ed66806fd98adb759b97b482745decef7248722ae"
+    }
+  ],
+  "outcomes": [
+    {
+      "recordedAt": "2026-12-26T20:40:55Z",
+      "model": "opus",
+      "tasks": [
+        "docstring"
+      ],
+      "baseFile": "outcome-1-base.json",
+      "changeFile": "outcome-1-change.json",
+      "base": {
+        "passed": 8,
+        "total": 8,
+        "costUsd": 0.7590562
+      },
+      "change": {
+        "passed": 8,
+        "total": 8,
+        "costUsd": 0.5847196
+      },
+      "scoreDeltaPp": 0,
+      "costDeltaUsd": -0.1743
+    }
+  ],
+  "regressions": []
+}

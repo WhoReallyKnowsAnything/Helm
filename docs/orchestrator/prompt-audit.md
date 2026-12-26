@@ -569,6 +569,22 @@ Text: omit both for the sonnet default
 Reason: User decision of 2026-12-24: the default worker is Opus with effort medium, one effort step below Sonnet. Sonnet is used only when the user asks for it, and haiku stays for small mechanical work.
 Origin: 6b77c71649a65cb590b24eaf07e1c21e652c9a04
 
+### Orchestrator prompt: reworded row kinds in Task Row Layout
+
+Status: removed
+File: orchestration/prompts/task-drafting-mode.md
+Text: (phase task and sub-task)
+Reason: Rows are now releases, epics, stories and one-off tasks, so the old two row kinds are replaced with these four; the body layout does not change.
+Origin: ab7e5bca07b0c6e93db21d011961a64d32949941
+
+### Orchestrator prompt: recap items get a parent row
+
+Status: removed
+File: orchestration/prompts/task-drafting-mode.md
+Text: `Status` = `Not started`, icon 🎯, and the turn id in the page body.
+Reason: A new one-off task now goes under the project's `Other` release, so the step also sets `Parent-task`. The status, icon and page body rules stay.
+Origin: 591a51e0ce6f5ed0f3918aa395814880105d00d6
+
 ## Results
 
 Copied from the records, not computed here. AC6 and PROMPT-04 (a paired bench result per model with no score below the base tree's) are NOT met as written. In both records the Opus change scored 44 of 45 against a base of 45 of 45, one check lost in the off-by-one task (5 of 6 against 6 of 6), `scoreLower` true. Each cell is one repetition. The user accepted the Opus result as noise at one repetition and told the run to go on; Opus was not rerun, and no result file or record field was edited to hide it. Sonnet and Ergo scored the same as their base in both records. This describes the single-rep result under the original rule. The amended pooled rule (user decision 2026-12-21) and its verdict are in the Opus settlement block below.

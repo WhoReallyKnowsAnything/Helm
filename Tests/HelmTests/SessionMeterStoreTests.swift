@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Helm
 
-/// The meter's store side (D-19): the file's start time, and how soon an appended line shows. `SessionStatusStoreTests` stays unedited.
+/// The meter's store side (D-19): how soon an appended line shows. `SessionStatusStoreTests` stays unedited.
 @MainActor
 struct SessionMeterStoreTests {
     private let initLine = #"{"type":"system","subtype":"init","model":"claude-haiku-5-5"}"#
@@ -50,17 +50,4 @@ struct SessionMeterStoreTests {
         let followed = try await within(2) { store.entries[out]?.fold.contextPercent == 32 }
         #expect(followed, "the delta's 320000 of 1000000 tokens should show as 32%")
         #expect(store.entries[out]?.fold.spend != before?.spend)
-    }
-
-    @Test func thePublishedEntryCarriesTheFilesCreatedDate() async throws {
-        let dir = try folder()
-        defer { try? FileManager.default.removeItem(atPath: dir) }
-        let out = dir + "/a.out.jsonl"
-        try append(initLine + "\n", to: out)
-        let created = try #require(try FileManager.default.attributesOfItem(atPath: out)[.creationDate] as? Date)
-        let store = SessionStatusStore()
-        store.follow([out])
-        #expect(try await within(5) { store.entries[out] != nil })
-        #expect(store.entries[out]?.started == created)
-    }
-}
+    }}

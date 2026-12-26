@@ -9,8 +9,8 @@ enum NodeInfo {
     ///
     /// The meter lines (D-19), each only with the pieces it has: `context % · tokens · cached share`, then
     /// `cost · elapsed`, then `model · effort`. Tokens, cached share and cost show only once the log has usage, so a log
-    /// without usage fields gives the lines it always gave. Elapsed runs from the worker row's `created_at`, else from
-    /// the log file's creation date; it moves when the caller redraws with a fresh `now`.
+    /// without usage fields gives the lines it always gave. Elapsed runs from the worker row's `created_at`, so an
+    /// orchestrator node shows none; it moves when the caller redraws with a fresh `now`.
     static func lines(log: [String: SessionStatusStore.Entry], nodes: [WorkerTreeNode], rows: [WorkerRow],
                       now: Date = Date()) -> [String: [String]] {
         var result: [String: [String]] = [:]
@@ -20,7 +20,7 @@ enum NodeInfo {
             let context = fold?.contextPercent.map { "\($0)%" }
             let model = fold?.model.flatMap(shortModel) ?? row?.model
             let spend = fold.map(\.spend).flatMap { $0.tokens > 0 ? $0 : nil }
-            let age = WorkflowOverlay.age(of: row?.createdAt, now: now) ?? log[node.key]?.started.map { now.timeIntervalSince($0) }
+            let age = WorkflowOverlay.age(of: row?.createdAt, now: now)
             let lines = [
                 joined([context, spend.map { tokenText($0.tokens) }, spend?.cachedShare.map { "\(Int(($0 * 100).rounded()))% cached" }]),
                 joined([spend.map { ($0.computable ? "" : "~") + String(format: "$%.2f", $0.totalUsd) }, age.map(elapsedText)]),

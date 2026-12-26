@@ -95,7 +95,7 @@ struct TaskListTests {
 
     @Test func aParentWithTwoChildrenIsOneRootAndTwoChildren() {
         let groups = list([("a", "A", nil), ("b", "B", "a"), ("c", "C", "a")]).groups
-        #expect(groups == [TaskGroup(root: 0, children: [1, 2])])
+        #expect(groups == [TaskGroup(root: 0, children: [TaskChild(index: 1, depth: 1), TaskChild(index: 2, depth: 1)])])
     }
 
     @Test func aChildWhoseParentIsMissingBecomesARoot() {
@@ -113,9 +113,53 @@ struct TaskListTests {
         #expect(list([("a", "A", "a")]).groups == [TaskGroup(root: 0, children: [])])
     }
 
-    @Test func aGrandchildSitsUnderTheRootInFileOrder() {
-        let groups = list([("a", "A", nil), ("c", "C", "b"), ("b", "B", "a")]).groups
-        #expect(groups == [TaskGroup(root: 0, children: [1, 2])])
+    @Test func aReleaseWithAnEpicAndTwoStoriesIsThreeLevelsInTreeOrder() {
+        let groups = list([("r", "R", nil), ("e", "E", "r"), ("s1", "S1", "e"), ("s2", "S2", "e")]).groups
+        #expect(groups == [TaskGroup(root: 0, children: [
+            TaskChild(index: 1, depth: 1), TaskChild(index: 2, depth: 2), TaskChild(index: 3, depth: 2),
+        ])])
+    }
+
+    @Test func aParentComesBeforeItsChildrenWhenTheFileOrderIsShuffled() {
+        let groups = list([("s2", "S2", "e"), ("f", "F", "r"), ("r", "R", nil), ("s1", "S1", "e"), ("e", "E", "r")]).groups
+        #expect(groups == [TaskGroup(root: 2, children: [
+            TaskChild(index: 1, depth: 1), TaskChild(index: 4, depth: 1),
+            TaskChild(index: 0, depth: 2), TaskChild(index: 3, depth: 2),
+        ])])
+    }
+
+    @Test func aStoryWhoseEpicIsNotListedIsARoot() {
+        let groups = list([("r", "R", nil), ("s", "S", "e")]).groups
+        #expect(groups == [TaskGroup(root: 0, children: []), TaskGroup(root: 1, children: [])])
+    }
+
+    @Test func aReleaseAndEpicLoopListsEveryTaskOnceAsARoot() {
+        let groups = list([("r", "R", "e"), ("e", "E", "r"), ("s1", "S1", "e"), ("s2", "S2", "s1")]).groups
+        #expect(groups == (0..<4).map { TaskGroup(root: $0, children: []) })
+    }
+
+    @Test func aLongerChainStopsAtDepthTwo() {
+        let groups = list([("a", "A", nil), ("b", "B", "a"), ("c", "C", "b"), ("d", "D", "c"), ("e", "E", "d")]).groups
+        #expect(groups.map(\.root) == [0])
+        #expect(groups[0].children.map(\.index) == [1, 2, 3, 4])
+        #expect(groups[0].children.map(\.depth) == [1, 2, 2, 2])
+    }
+
+    @Test(arguments: [(["Release"], true), (["x", "Epic"], true), (["Story"], false), ([], false), (["epic", "Released"], false)])
+    func onlyReleaseAndEpicTagsMakeAHeading(tags: [String], heading: Bool) {
+        let task = NotionTask(id: "a", title: "A", status: "Not started", priority: nil, tags: tags, url: nil, parentID: nil)
+        #expect(task.isHeading == heading)
+    }
+
+    @Test func oneOffTasksSitUnderTheOtherReleaseAndCanBePicked() {
+        let tasks = [
+            NotionTask(id: "o", title: "Other", status: "Not started", priority: nil, tags: ["Release"], url: nil, parentID: nil),
+            NotionTask(id: "t", title: "Task", status: "Not started", priority: nil, tags: [], url: nil, parentID: "o"),
+            NotionTask(id: "u", title: "Subtask", status: "Not started", priority: nil, tags: [], url: nil, parentID: "t"),
+        ]
+        let taskList = TaskList(schema: 1, project: "demo", generatedAt: Self.generated, tasks: tasks)
+        #expect(taskList.groups == [TaskGroup(root: 0, children: [TaskChild(index: 1, depth: 1), TaskChild(index: 2, depth: 2)])])
+        #expect(taskList.tasks.map(\.isHeading) == [true, false, false])
     }
 
     @Test func tasksWithTheSameTitleAreFlaggedAndAThirdIsNot() {

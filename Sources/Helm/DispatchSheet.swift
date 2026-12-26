@@ -50,11 +50,12 @@ struct DispatchSheetContent: View {
                     VStack(spacing: Space.none) {
                         ForEach(list.groups, id: \.root) { group in
                             row(list.tasks[group.root], duplicates: duplicates)
-                            if !group.children.isEmpty {
+                            if list.tasks[group.root].isHeading {
+                                childRows(group.children, of: list, duplicates: duplicates)
+                                    .padding(.leading, Space.lg)
+                            } else if !group.children.isEmpty {
                                 DisclosureGroup("\(group.children.count) subtask\(group.children.count == 1 ? "" : "s")") {
-                                    VStack(spacing: Space.none) {
-                                        ForEach(group.children, id: \.self) { row(list.tasks[$0], duplicates: duplicates) }
-                                    }
+                                    childRows(group.children, of: list, duplicates: duplicates)
                                 }
                                 .kitType(.meta).foregroundStyle(Ink.muted)
                                 .padding(.leading, Space.lg).padding(.vertical, Space.xs)
@@ -77,12 +78,22 @@ struct DispatchSheetContent: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
+    private func childRows(_ children: [TaskChild], of list: TaskList, duplicates: Set<String>) -> some View {
+        VStack(spacing: Space.none) {
+            ForEach(children, id: \.index) { child in
+                row(list.tasks[child.index], duplicates: duplicates)
+                    .padding(.leading, child.depth == 2 ? Space.lg : Space.none)
+            }
+        }
+    }
+
     private func row(_ task: NotionTask, duplicates: Set<String>) -> some View {
         HStack(spacing: Space.sm) {
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text(verbatim: task.title)
                     .kitType(.label).foregroundStyle(Ink.text)
                     .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(task.isHeading ? .isHeader : [])
                 if duplicates.contains(task.title) {
                     KitLabel(DispatchSheet.duplicateReason, icon: .warning)
                         .kitType(.meta).foregroundStyle(Ink.muted)
@@ -92,10 +103,12 @@ struct DispatchSheetContent: View {
             if let priority = task.priority {
                 Text(verbatim: priority).kitType(.meta).foregroundStyle(Ink.muted)
             }
-            Button { onPick(task.title) } label: { Text("Pick") }
-                .buttonStyle(.kitPrimary)
-                .disabled(isSending)
-                .accessibilityLabel(Text(verbatim: "Pick " + task.title))
+            if !task.isHeading {
+                Button { onPick(task.title) } label: { Text("Pick") }
+                    .buttonStyle(.kitPrimary)
+                    .disabled(isSending)
+                    .accessibilityLabel(Text(verbatim: "Pick " + task.title))
+            }
         }
         .padding(.vertical, Space.sm)
         .overlay(alignment: .bottom) { Ink.border.frame(height: Metric.hairline) }

@@ -19,6 +19,8 @@ PREFIX_PARA=$(printf '%s\n' "$FREEFORM" | grep -F 'Pick up the Notion task: ')
 ONE_MATCH=$(printf '%s\n' "$FREEFORM" | grep -F '**Exactly one match:**')
 TASKLIST=$(awk '/^### Task-List File/{p=1} /^### Zero-Tasks Fallback/{p=0} p' "$DRAFT")
 IMMEDIATE=$(awk '/^### Immediate Write/{p=1} /^### Mapping to the Drafted Prompt Shape/{p=0} p' "$DRAFT")
+QUERY=$(awk '/^### Query/{p=1} /^### Task-List File/{p=0} p' "$DRAFT")
+HEADING_PICK=$(printf '%s\n' "$FREEFORM" | grep -F '**Release or epic picked.**')
 STEP4=$(grep -E '^4\. \*\*Discovery-timeout cleanup' "$DRAFT")
 STEP8=$(grep -E '^8\. \*\*Delivery-failure cleanup' "$DRAFT")
 CHECKIN4=$(grep -E '^4\. \*\*On a completion ping' "$DRAFT")
@@ -33,6 +35,19 @@ has "$PREFIX_PARA" 'Tool-Availability Wait and Query steps 1-3 again' "pick-up r
 has "$PREFIX_PARA" 'exact string equality' "pick-up matches by exact string equality"
 hasE "$PREFIX_PARA" 'already `In progress`, tell the user so and ask before' "pick-up asks first on an In progress task"
 hasE "$ONE_MATCH" '`In progress`, tell the user so and ask before' "free-form exactly-one-match asks first on an In progress task"
+
+# Release > Epic > Story
+hasE "$QUERY" 'tree.*`Release`.*`Epic`.*`Story`' "open tasks are shown as a release, epic, story tree"
+has "$QUERY" 'parent is not in the list' "a row with a missing parent goes at the top level"
+has "$QUERY" 'never draft or dispatch one' "release and epic rows are never dispatched"
+has "$HEADING_PICK" 'ask which one' "a picked release or epic lists its open stories and asks"
+has "$HEADING_PICK" 'leave its `Status` unchanged' "a picked release or epic keeps its status"
+has "$IMMEDIATE" 'Never do this write on a `Release` or `Epic` row' "Immediate Write skips release and epic rows"
+has "$IMMEDIATE" 'one-off task' "Task Row Layout names the levels and one-off tasks"
+has "$HEADING_PICK" 'for `Other`, its one-off tasks' "a picked Other release lists its one-off tasks"
+has "$IMMEDIATE" 'goes under the project'"'"'s `Other` release' "a new one-off task goes under Other"
+has "$IMMEDIATE" 'Never create a second one' "Other is never created twice"
+hasE "$(grep -F '**Add on reply.**' "$DRAFT")" '`Parent-task` = the project.s `Other` release' "a recap item is added under Other"
 
 # Task-List File (D-01, D-04, D-05, D-07, D-08)
 has "$TASKLIST" '--write-notion-tasks' "Task-List File names --write-notion-tasks"

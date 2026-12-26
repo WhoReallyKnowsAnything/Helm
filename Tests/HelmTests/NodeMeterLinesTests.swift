@@ -10,12 +10,11 @@ struct NodeMeterLinesTests {
     private static let key = "alpha"
 
     /// A fold of a log with one result carrying usage: `since` is its `model_usage_since_last_result` entry.
-    private static func entry(model: String = "claude-sonnet-5-5", context: Int = 120_000, since: String? = nil,
-                              started: Date? = nil) -> SessionStatusStore.Entry {
+    private static func entry(model: String = "claude-sonnet-5-5", context: Int = 120_000, since: String? = nil) -> SessionStatusStore.Entry {
         let since = since ?? #""inputTokens":1000,"outputTokens":2000,"cacheReadInputTokens":9000,"cacheCreationInputTokens":0"#
         var fold = SessionStatusFold(table: SpendFixtures.table())
         fold.feed(#"{"type":"result","result":"Set effort level to high","usage":{"iterations":[{"input_tokens":\#(context),"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}]},"modelUsage":{"\#(model)":{"contextWindow":1000000}},"model_usage_since_last_result":{"\#(model)":{\#(since)}}}"#)
-        return SessionStatusStore.Entry(fold: fold, modified: now, started: started)
+        return SessionStatusStore.Entry(fold: fold, modified: now)
     }
 
     /// A worker row created `age` seconds before `now`, in the database's UTC text form.
@@ -62,12 +61,12 @@ struct NodeMeterLinesTests {
         #expect(Self.lines([:], rows: [Self.row(age: nil)])[Self.key] == ["no data"])
     }
 
-    @Test func theRowsStartTimeBeatsTheLogFilesAndTheOrchestratorUsesTheFile() {
-        let started = Self.now.addingTimeInterval(-90)
-        let log = [Self.key: Self.entry(started: started), WorkerTree.orchestratorKey: Self.entry(started: started)]
-        #expect(Self.lines(log, rows: [Self.row(age: 7200)])[Self.key]?[1] == "$0.02 · 2h 00m")
-        #expect(Self.lines(log, rows: [Self.row(age: 7200)])[WorkerTree.orchestratorKey]?[1] == "$0.02 · 1m")
-        #expect(Self.lines(log)[Self.key]?[1] == "$0.02 · 1m")
+    @Test func onlyAWorkerWithARowShowsElapsedTime() {
+        let log = [Self.key: Self.entry(), WorkerTree.orchestratorKey: Self.entry()]
+        let result = Self.lines(log, rows: [Self.row(age: 7200)])
+        #expect(result[Self.key]?[1] == "$0.02 · 2h 00m")
+        #expect(result[WorkerTree.orchestratorKey]?[1] == "$0.02")
+        #expect(Self.lines(log)[Self.key]?[1] == "$0.02")
     }
 
     @Test func aCostThatCannotBeComputedCarriesATilde() {

@@ -337,13 +337,20 @@ struct ScreenRenderTests {
         #expect(try height(screen(worker: false), width: 760) == Metric.headerBar + pane)
     }
 
-    /// Several tasks with a subtask, one duplicate title and a failure line.
+    /// A release with an epic and two stories, first so the scroll area shows it whole, several tasks with a subtask, one duplicate title and a failure line.
     @Test func dispatchSheet() throws {
         let now = Date()
-        func task(_ id: String, _ title: String, status: String = "Not started", priority: String? = nil, parent: String? = nil) -> NotionTask {
-            NotionTask(id: id, title: title, status: status, priority: priority, tags: [], url: nil, parentID: parent)
+        func task(
+            _ id: String, _ title: String, status: String = "Not started", priority: String? = nil, tags: [String] = [],
+            parent: String? = nil
+        ) -> NotionTask {
+            NotionTask(id: id, title: title, status: status, priority: priority, tags: tags, url: nil, parentID: parent)
         }
         let list = TaskList(schema: 1, project: "project-one", generatedAt: now.addingTimeInterval(-300), tasks: [
+            task("6", "Release 1.0", tags: ["Release"]),
+            task("7", "Sign in", tags: ["Epic"], parent: "6"),
+            task("8", "Add the sign-in form", tags: ["Story"], parent: "7"),
+            task("9", "Remember the session", tags: ["Story"], parent: "7"),
             task("1", "Add the export", priority: "High"),
             task("2", "Fix the flaky test", status: "In progress"),
             task("3", "Fix the flaky test", priority: "Low"),

@@ -8,6 +8,9 @@ struct NotionTask: Equatable, Identifiable {
     let tags: [String]
     let url: String?
     let parentID: String?
+
+    /// A Release or Epic groups other tasks and is not picked itself.
+    var isHeading: Bool { tags.contains("Release") || tags.contains("Epic") }
 }
 
 struct TaskList: Equatable {
@@ -20,21 +23,28 @@ struct TaskList: Equatable {
 /// One top-level row and the tasks that hang under it, as indices into `TaskList.tasks`.
 struct TaskGroup: Equatable {
     let root: Int
-    let children: [Int]
+    let children: [TaskChild]
+}
+
+/// `depth` is 1 directly under the root and 2 for anything deeper: the sheet has 3 levels.
+struct TaskChild: Equatable {
+    let index: Int
+    let depth: Int
 }
 
 /// Pure derivations for the sheet (D-14).
 extension TaskList {
     /// A task is a child when its `parent_id` names another listed task, and sits under the root of its parent chain.
     /// Every other task is a root: no parent, a parent that is not listed, or a parent chain that loops. Each task
-    /// appears exactly once, in file order.
+    /// appears exactly once. Roots and siblings keep the file order, and each child is followed by its own children.
     var groups: [TaskGroup] {
         var firstIndex: [String: Int] = [:]
         for (index, task) in tasks.enumerated() where firstIndex[task.id] == nil { firstIndex[task.id] = index }
+        func parentOf(_ index: Int) -> Int? { tasks[index].parentID.flatMap { firstIndex[$0] } }
         func rootOf(_ start: Int) -> Int? {
             var seen: Set<Int> = [start]
             var current = start
-            while let parent = tasks[current].parentID.flatMap({ firstIndex[$0] }) {
+            while let parent = parentOf(current) {
                 if !seen.insert(parent).inserted { return nil }
                 current = parent
             }
@@ -43,9 +53,19 @@ extension TaskList {
         var children: [Int: [Int]] = [:]
         var roots: [Int] = []
         for index in tasks.indices {
-            if let root = rootOf(index), root != index { children[root, default: []].append(index) } else { roots.append(index) }
+            if rootOf(index) != nil, let parent = parentOf(index) { children[parent, default: []].append(index) } else { roots.append(index) }
         }
-        return roots.map { TaskGroup(root: $0, children: children[$0] ?? []) }
+        // An explicit stack, not recursion: the file is untrusted and a chain may be thousands of tasks long.
+        func descendants(of root: Int) -> [TaskChild] {
+            var found: [TaskChild] = []
+            var stack = (children[root] ?? []).reversed().map { TaskChild(index: $0, depth: 1) }
+            while let next = stack.popLast() {
+                found.append(next)
+                stack += (children[next.index] ?? []).reversed().map { TaskChild(index: $0, depth: 2) }
+            }
+            return found
+        }
+        return roots.map { TaskGroup(root: $0, children: descendants(of: $0)) }
     }
 
     /// Titles that two or more tasks share. The orchestrator matches a pick by exact string, so it cannot tell them apart.

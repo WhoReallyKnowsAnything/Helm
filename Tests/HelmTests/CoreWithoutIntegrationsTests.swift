@@ -25,7 +25,7 @@ struct CoreWithoutIntegrationsTests {
         var fold = SessionStatusFold(table: SpendFixtures.table())
         fold.feed(#"{"type":"result","result":"Set effort level to high","usage":{"iterations":[{"input_tokens":120000,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}]},"modelUsage":{"\#(model)":{"contextWindow":1000000}},"model_usage_since_last_result":{"\#(model)":{\#(since)}}}"#)
         let now = NodeInfoTests.now
-        let log = ["alpha": SessionStatusStore.Entry(fold: fold, modified: now, started: nil)]
+        let log = ["alpha": SessionStatusStore.Entry(fold: fold, modified: now)]
         let lines = NodeInfo.lines(log: log, nodes: NodeInfoTests.nodes, rows: [], now: now)["alpha"]
         #expect(lines == ["12% · 12k tok · 90% cached", "$0.02", "Sonnet 5.5 · High"])
 

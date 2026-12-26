@@ -82,6 +82,7 @@ The notionApi MCP server connects asynchronously in the background during sessio
 2. Query the Projects data source (`API-query-data-source`, `data_source_id` = the Projects data source ID from the `Helm Notion config` block) filtering `Project name` equals the folder name. No match → tell the user, offer to create a Projects row, stop.
 3. Take the matched page's ID. Query the Tasks data source (`API-query-data-source`, `data_source_id` = the Tasks data source ID from the `Helm Notion config` block) filtering the `Project` relation contains that page ID AND `Status` is `Not started` or `In progress`.
 4. Present each match: `Task Name`, Status, Priority.
+5. Show the matches as a tree, from the `Parent-task` relation and `Tags`: each `Release` row, its `Epic` rows indented under it, and their `Story` rows indented under those. A row whose parent is not in the list goes at the top level. A row with none of these 3 tags is a one-off task: list it under its parent, normally the `Other` release, with any subtasks under it. `Release` and `Epic` rows are headings, not work: never draft or dispatch one.
 
 ### Task-List File
 
@@ -116,13 +117,15 @@ Run this only on the seed run ("Show my open Notion tasks for this project."), a
 3. **Search once.** Call `recall_search(query="merged OR next OR pending OR open OR remaining OR follow-up OR later", project="<main repo>", kind="assistant", since=<since>, limit=8)`. The hits are the assistant's own summaries, each with `turn_id`, `ts` and `excerpt`. Drop hits with `sidechain` true. Use the excerpts only. If an excerpt is cut and you need more, call `recall_get` once for at most 3 turn ids and use only the first 600 characters of each.
 4. **Pick items.** From the hits, list work that was started but not finished, a follow-up someone promised, or an open question. Skip anything done, merged and closed. Skip an item when any title in the Notion list from the Query step matches it by name or subject. Skip an item when `MEMORY.md` (in your context) already states it with the same status. An item that is only in `MEMORY.md` as "next step" still counts as an item. Show at most 5 items.
 5. **Show them.** Print a second list headed "From recent sessions (not in Notion)". One line per item: the item in plain words, then `(<YYYY-MM-DD>, turn <turn_id>)` so the user can check it with `recall_get`. If nothing qualifies, print "Nothing from recent sessions is missing in Notion." Then add one line: "Reply with the item numbers to add to Notion." Number the items.
-6. **Add on reply.** When the user replies with numbers, create one Tasks row for each, with `API-post-page` on the Tasks data source from the `Helm Notion config` block: `Task Name` = the item text, `Project` relation = the Projects page ID from Query step 2, `Status` = `Not started`, icon 🎯, and the turn id in the page body. Then run Query steps 1-3 again and write the Task-List File.
+6. **Add on reply.** When the user replies with numbers, create one Tasks row for each, with `API-post-page` on the Tasks data source from the `Helm Notion config` block: `Task Name` = the item text, `Project` relation = the Projects page ID from Query step 2, `Status` = `Not started`, `Parent-task` = the project's `Other` release (find or create it as set out in ### Task Row Layout), icon 🎯, and the turn id in the page body. Then run Query steps 1-3 again and write the Task-List File.
 
 The recap is read-only until the user replies. A failed recall call never blocks the Notion list: say so in one line and go on.
 
 ### Free-Form Pick-Up Matching
 
 **App pick-up.** A message that starts with the exact literal `Pick up the Notion task: ` (the orchestrator-gui app sends it) is an explicit pick-up. The title is the whole rest of the message after that prefix, with only leading and trailing whitespace trimmed. Never split the title on a later `: `, because many titles contain one. On such a message, run the ### Tool-Availability Wait and Query steps 1-3 again. That Query also rewrites the file per ### Task-List File. Match the title by exact string equality against the `Task Name` values of that fresh result, not by keyword against the list in the conversation. Exactly one match whose Status is `Not started` goes to ### Immediate Write, then the mapping and ### Phase Boundary confirmation, as below. If the one match is already `In progress`, tell the user so and ask before you draft. Continue only on a yes. Zero or several matches follow the "Zero or multiple matches" bullet below.
+
+**Release or epic picked.** This applies to an app pick-up and to plain chat, before any `Status` rule. When the one match has the tag `Release` or `Epic`, do not draft it and leave its `Status` unchanged. List the open stories under it (for a release, the stories of all its epics; for `Other`, its one-off tasks) and ask which one. The row the user names is then the match. If it has none open, say so and stop.
 
 The user names a task by title or keyword in plain chat — not a numbered-list reply. Match the phrase against the shown list:
 
@@ -133,9 +136,15 @@ The user names a task by title or keyword in plain chat — not a numbered-list 
 
 On exactly one match, call `API-patch-page` on that Task page setting `Status` to `In progress`, before any further confirmation dialogue. Same property gotchas `notion-pull`/`notion-push` document apply: title property is `Task Name` (not `Task`); `Status` is a `status`-type field (not `select`). After this Status change, refresh the task-list file per ### Task-List File.
 
+Never do this write on a `Release` or `Epic` row.
+
 ### Task Row Layout
 
-Every Helm task row (phase task and sub-task) uses this page body. The headings are exact, level 2, in this order. A heading with nothing to say keeps its place and holds the single word `None`.
+The tags `Release`, `Epic` and `Story` give the level of a row. `Parent-task` links a story to its epic and an epic to its release. A row with none of these tags is a one-off task.
+
+Every one-off task you create, in any flow, goes under the project's `Other` release. Find that row first: query the Tasks data source for this `Project`, `Task Name` equals `Other` and `Tags` contains `Release`, in any status. Never create a second one, and never rename or close it. If there is none, create it: title `Other`, tag `Release`, icon 🏁, `Status` = `In progress`, no parent.
+
+Every Helm task row (release, epic, story and one-off task) uses this page body. The headings are exact, level 2, in this order. A heading with nothing to say keeps its place and holds the single word `None`.
 
 ```
 ## Description
