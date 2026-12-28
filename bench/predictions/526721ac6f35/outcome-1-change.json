@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "variant": "change",
+  "modelAlias": "opus",
+  "reps": 1,
+  "baseSha": "090638e22d652ddf4b1490e7cec6b4a9d9064227",
+  "changeSha": "d484fa204a34a6ed088b710b1031c1945b1a6a07",
+  "basePromptHash": "4109589232f1950e6d8db4f1ac5ecd5628e7cc3eab5c06130113b9fe85df5a94",
+  "changePromptHash": "4109589232f1950e6d8db4f1ac5ecd5628e7cc3eab5c06130113b9fe85df5a94",
+  "changeCoveredHash": "526721ac6f35c08d39dd192d49a8d9c7b4f7fa84d0dd89ce6628e6330c7c7c79",
+  "claudeVersion": "2.1.358",
+  "rulesFingerprint": "f2ee7df29ddc97071470effced669b9414abcefb7391c066b612f3379d5ea37d",
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "tasks": [
+    {
+      "task": "docstring",
+      "rep": 1,
+      "passed": 8,
+      "total": 8,
+      "wallSecs": 69,
+      "endedBy": "done",
+      "costUsd": 0.5240142,
+      "costComputable": true,
+      "tokens": 336358,
+      "turns": 1,
+      "models": [
+        "claude-opus-5-6"
+      ],
+      "claudeVersion": "2.1.358",
+      "rulesFingerprint": "f2ee7df29ddc97071470effced669b9414abcefb7391c066b612f3379d5ea37d"
+    }
+  ],
+  "aggregate": {
+    "passed": 8,
+    "total": 8,
+    "costUsd": 0.5240142,
+    "tokens": 336358,
+    "turns": 1,
+    "wallSecs": 69
+  }
+}

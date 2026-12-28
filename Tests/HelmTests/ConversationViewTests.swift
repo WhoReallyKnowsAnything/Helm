@@ -123,6 +123,139 @@ struct ConversationViewTests {
         #expect(inOrder(copied, transcriptParts))
     }
 
+    private func assistantItems(_ count: Int) -> [ConversationItem] {
+        (0..<count).map { .assistant(id: "a\($0)", text: "Message \($0). " + String(repeating: "Words that wrap at the edge of the view. ", count: 4), inProgress: false) }
+    }
+
+    private func legacyScroll(width: CGFloat = 500, height: CGFloat = 300) -> TranscriptScrollView {
+        let scroll = TranscriptTextView.makeScrollView()
+        scroll.scrollerStyle = .legacy
+        scroll.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        return scroll
+    }
+
+    private func show(_ items: [ConversationItem], in scroll: TranscriptScrollView, _ coordinator: TranscriptTextView.Coordinator) {
+        TranscriptTextView.render(scroll, coordinator: coordinator, items: items, accent: Ink.accent, expanded: [])
+    }
+
+    private func textHeight(_ scroll: TranscriptScrollView) throws -> CGFloat {
+        let textView = try #require(scroll.documentView as? NSTextView)
+        let layout = try #require(textView.layoutManager)
+        let container = try #require(textView.textContainer)
+        layout.ensureLayout(for: container)
+        return layout.usedRect(for: container).height + 2 * textView.textContainerInset.height
+    }
+
+    /// The text height at the full width, from a view that has no scroller.
+    private func fullWidthHeight(_ items: [ConversationItem], width: CGFloat) throws -> CGFloat {
+        let scroll = legacyScroll(width: width)
+        scroll.hasVerticalScroller = false
+        show(items, in: scroll, .init())
+        return try textHeight(scroll)
+    }
+
+    /// Checks the pin and the scroller, then that a second layout pass moves nothing. Returns whether the text fits.
+    @discardableResult
+    private func expectPinned(_ scroll: TranscriptScrollView, _ items: [ConversationItem], _ step: String) throws -> Bool {
+        let fits = try fullWidthHeight(items, width: scroll.frame.width) <= scroll.frame.height
+        let document = try #require(scroll.documentView)
+        var states: [[CGFloat]] = []
+        for pass in ["at once", "after layout", "after a second layout"] {
+            if pass != "at once" {
+                scroll.needsLayout = true
+                scroll.layoutSubtreeIfNeeded()
+            }
+            let hidden = try #require(scroll.verticalScroller).isHidden
+            #expect(hidden == fits, "scroller, \(step), \(pass)")
+            #expect(scroll.atBottom, "atBottom, \(step), \(pass)")
+            let height = try textHeight(scroll)
+            #expect(scroll.contentView.bounds.maxY >= height, "text end, \(step), \(pass)")
+            states.append([document.frame.width, document.frame.height, scroll.contentView.bounds.minY, scroll.contentView.bounds.width, hidden ? 1 : 0])
+        }
+        #expect(states[1] == states[2], "flip-flop, \(step)")
+        return fits
+    }
+
+    @Test func theScrollerShowsOnlyWhenTheChatIsTallerThanTheView() throws {
+        let short = legacyScroll()
+        show(assistantItems(1), in: short, .init())
+        #expect(short.verticalScroller?.isHidden == true)
+        let long = legacyScroll()
+        show(assistantItems(30), in: long, .init())
+        #expect(long.verticalScroller?.isHidden == false)
+        #expect(long.atBottom)
+    }
+
+    @Test func messagesPastTheThresholdKeepTheBottomAndTheScrollerRight() throws {
+        let scroll = legacyScroll()
+        let coordinator = TranscriptTextView.Coordinator()
+        var fits: Set<Bool> = []
+        for count in 1...12 {
+            let items = assistantItems(count)
+            show(items, in: scroll, coordinator)
+            fits.insert(try expectPinned(scroll, items, "\(count) messages"))
+        }
+        #expect(fits == [true, false])
+    }
+
+    @Test func resizesAcrossTheThresholdKeepTheBottomAndTheScrollerRight() throws {
+        let items = assistantItems(4)
+        let threshold = try fullWidthHeight(items, width: 500).rounded(.up)
+        let scroll = legacyScroll(height: threshold)
+        show(items, in: scroll, .init())
+        try expectPinned(scroll, items, "start")
+        let offsets = (0...40).map(CGFloat.init) + (-40...39).reversed().map(CGFloat.init) + (-39...0).map(CGFloat.init)
+        var heightFits: Set<Bool> = [], widthFits: Set<Bool> = []
+        for offset in offsets {
+            scroll.setFrameSize(NSSize(width: 500, height: threshold + offset))
+            heightFits.insert(try expectPinned(scroll, items, "height \(offset)"))
+        }
+        for offset in offsets {
+            scroll.setFrameSize(NSSize(width: 500 + offset, height: threshold))
+            widthFits.insert(try expectPinned(scroll, items, "width \(offset)"))
+        }
+        #expect(heightFits == [true, false])
+        #expect(widthFits == [true, false])
+    }
+
+    @Test func aNewMessageDoesNotMoveAUserWhoScrolledUp() {
+        let scroll = legacyScroll()
+        let coordinator = TranscriptTextView.Coordinator()
+        show(assistantItems(30), in: scroll, coordinator)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 100))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        show(assistantItems(31), in: scroll, coordinator)
+        scroll.layoutSubtreeIfNeeded()
+        #expect(scroll.contentView.bounds.minY == 100)
+        #expect(!scroll.atBottom)
+    }
+
+    @Test(arguments: [6, 30], [CGFloat(0), 10])
+    func theScrollerHidesWhenAScrolledUpChatComesToFit(count: Int, y: CGFloat) throws {
+        let items = assistantItems(count)
+        let height = try fullWidthHeight(items, width: 500)
+        let scroll = legacyScroll()
+        #expect(height > 300)
+        #expect((height < 2 * 300) == (count == 6))
+        show(items, in: scroll, .init())
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        #expect(!scroll.atBottom)
+        #expect(scroll.verticalScroller?.isHidden == false)
+        scroll.setFrameSize(NSSize(width: 500, height: try textHeight(scroll).rounded(.up)))
+        #expect(try expectPinned(scroll, items, "enlarged"))
+    }
+
+    @Test func aLongChatInAViewSizedWhileEmptyShowsTheScroller() throws {
+        let scroll = legacyScroll()
+        #expect(scroll.verticalScroller?.isHidden == true)
+        let items = assistantItems(30)
+        show(items, in: scroll, .init())
+        #expect(scroll.verticalScroller?.isHidden == false)
+        #expect(scroll.atBottom)
+        try expectPinned(scroll, items, "long")
+    }
+
     @Test func aToolInputShowsOnlyWhenItsIdIsExpanded() {
         let input = formattedInput(.object(["command": .string("ls -la")]))
         #expect(!TranscriptText.build(transcriptItems, accent: Ink.accent, expanded: []).string.contains(input))

@@ -538,6 +538,15 @@ final class TranscriptScrollView: NSScrollView {
         guard let textView = documentView as? NSTextView, let layout = textView.layoutManager, let container = textView.textContainer else { return }
         layout.ensureLayout(for: container)
         textView.sizeToFit()
+        // Hiding only for short text saves a long chat a second layout on open.
+        // A legacy scroller narrows the text, which can alone keep it shown.
+        autohidesScrollers = textView.frame.height < 2 * contentView.bounds.height
+        if autohidesScrollers, scrollerStyle == .legacy, verticalScroller?.isHidden == false {
+            hasVerticalScroller = false
+            textView.sizeToFit()
+            hasVerticalScroller = true
+            textView.sizeToFit()
+        }
         contentView.scroll(to: NSPoint(x: 0, y: max(0, textView.frame.height - contentView.bounds.height)))
         reflectScrolledClipView(contentView)
         if contentView.bounds.height > 0 { stuck = false }
@@ -546,7 +555,7 @@ final class TranscriptScrollView: NSScrollView {
     override func setFrameSize(_ newSize: NSSize) {
         let pin = stuck || atBottom
         super.setFrameSize(newSize)
-        if pin { scrollToBottom() }
+        if pin || atBottom { scrollToBottom() }
     }
 }
 
@@ -609,6 +618,11 @@ struct TranscriptTextView: NSViewRepresentable {
         coordinator.key = key
         textView.expanded = expanded
         let pin = scroll.stuck || scroll.atBottom
+        // The first text is laid out beside the scroller; scrollToBottom then hides it if the text is short.
+        if coordinator.rows.isEmpty {
+            scroll.autohidesScrollers = false
+            scroll.tile()
+        }
         let selection = textView.selectedRange()
         let old = restyled ? [] : coordinator.rows
         let inputs = ConversationView.displayRows(items).enumerated().map { index, row -> (row: ConversationView.DisplayRow, input: Coordinator.RowInput) in
@@ -642,7 +656,7 @@ struct TranscriptTextView: NSViewRepresentable {
         textView.layoutManager?.ensureLayout(forCharacterRange: NSRange(location: start, length: storage.length - start))
         let location = min(selection.location, storage.length)
         textView.setSelectedRange(NSRange(location: location, length: min(selection.length, storage.length - location)))
-        if pin { scroll.scrollToBottom() }
+        if pin || scroll.atBottom { scroll.scrollToBottom() }
     }
 
     @MainActor

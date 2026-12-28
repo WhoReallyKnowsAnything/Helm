@@ -12,6 +12,9 @@ struct PermissionRequest: Equatable {
     let text: String
     /// The `decision_reason`, escaped the same way.
     let reason: String?
+    /// The hash `permission-hold.sh` puts on a hold of the same call. It covers the hook's op text only, so it is nil
+    /// when the input says more than that, or when it cannot be worked out: no hold matches.
+    let holdHash: String?
 }
 
 /// Folds out-log lines into the requests that are still open. Decodes tolerantly: a malformed line or a line with
@@ -61,7 +64,29 @@ struct ControlRequests {
             requestId: id, toolName: tool, toolUseId: toolUse, input: Data(bytes[inputRange]),
             displayName: request["display_name"] as? String,
             text: GateHold.displayText(tool + " " + String(decoding: json, as: UTF8.self)),
-            reason: (request["decision_reason"] as? String).map { GateHold.displayText($0) }))
+            reason: (request["decision_reason"] as? String).map { GateHold.displayText($0) },
+            holdHash: Self.holdHash(tool, raw, bytes[inputRange])))
+    }
+
+    /// The input keys beside the hashed command or url that do not change what the call may do.
+    private static let harmlessKeys: [String: Set<String>] = [
+        "Bash": ["description", "timeout", "run_in_background"],
+        "WebFetch": ["prompt"],
+    ]
+
+    /// The op text of `gate_hold_json_op` in `gate-hold.sh`: the command, else the url, else the whole input.
+    /// Nil when a command or url has another key beside it that is not harmless: the hold does not show that key.
+    private static func holdHash(_ tool: String, _ input: Any, _ json: ArraySlice<UInt8>) -> String? {
+        let fields = input as? [String: Any] ?? [:]
+        var op = Array(json)
+        if let key = ["command", "url"].first(where: { fields[$0] != nil }) {
+            guard let text = fields[key] as? String,
+                  Set(fields.keys).subtracting([key]).isSubset(of: harmlessKeys[tool] ?? []) else { return nil }
+            op = Array(text.utf8)
+        }
+        // The hook reads the op with $(...), which drops trailing LF bytes. Not Characters: "\r\n" is one.
+        while op.last == 0x0A { op.removeLast() }
+        return GateHold.sha256Hex(Data("\(tool): ".utf8) + op)
     }
 }
 

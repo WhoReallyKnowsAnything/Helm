@@ -41,6 +41,7 @@ keep working exactly as they do in a terminal.
 - [Design system](#design-system)
 - [How this project is built](#how-this-project-is-built)
 - [Limits and non-goals](#limits-and-non-goals)
+- [Report a bug](#report-a-bug)
 
 ---
 
@@ -397,6 +398,10 @@ The app is built so that no session can approve its own risky actions:
     IDs to `orchestration/install.sh` with `--notion-projects-ds` and
     `--notion-tasks-ds`, or put them in `notion.env` in the Helm support folder.
     Without them, Notion stays off.
+  - **GitHub issues.** With a signed-in `gh`, the orchestrator lists the open
+    issues of your project's `origin` repo and files new bugs there. To list a
+    second repo too, run `git config --add helm.issuesRepo owner/repo` in the
+    project.
 
 ## Download
 
@@ -566,6 +571,11 @@ does not include it.
   files; the app shows the state and sends your answers.
 - **No full diff viewer.** The app shows pull request state, checks and changed
   files, and opens GitHub for the full diff.
+
+## Report a bug
+
+[Open a bug report](https://github.com/WhoReallyKnowsAnything/Helm/issues/new?template=bug_report.yml).
+Issues are public, so remove private paths and tokens first.
 
 ## License
 

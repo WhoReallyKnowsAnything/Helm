@@ -30,6 +30,7 @@ struct ProjectHoldBar {
 
     init?(holds: [GateHold], requests: [RequestStore.Entry] = [], root: Bool) {
         let holds = root ? [] : holds
+        let requests = requests.notCovered(by: holds)
         let workers = Set(holds.map(\.label)).union(requests.map(\.nodeKey)).sorted()
         guard !workers.isEmpty else { return nil }
         entries = workers.map { worker in

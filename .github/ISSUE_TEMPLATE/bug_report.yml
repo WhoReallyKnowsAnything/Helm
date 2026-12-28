@@ -1,0 +1,34 @@
+name: Bug report
+description: Something in Helm does not work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: This issue is public. Remove private paths, tokens and project names from text, logs and screenshots.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What did you see, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Helm, macOS and Claude Code (`claude --version`)
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots

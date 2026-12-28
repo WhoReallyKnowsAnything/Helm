@@ -19,9 +19,25 @@ struct CardQueue<Item> {
     var note: String? { count > 1 ? "1 of \(count)" : nil }
 }
 
+extension [RequestStore.Entry] {
+    /// A live worker's permission prompt makes a hold and a request for one call: the requests that no live hold shows.
+    /// Matched by hash, not by the displayed text: that is escaped, so two different calls can look the same. The hash
+    /// covers the hook's op text; `holdHash` is nil when the input says more than that, so such a request keeps its card.
+    func notCovered(by holds: [GateHold]) -> [RequestStore.Entry] {
+        var free = holds.filter { $0.state == .live && $0.id.hasPrefix("perm-") }
+        return filter { entry in
+            guard entry.request.toolName != "AskUserQuestion",
+                  let match = free.firstIndex(where: { $0.label == entry.nodeKey && $0.hash == entry.request.holdHash })
+            else { return true }
+            free.remove(at: match)
+            return false
+        }
+    }
+}
+
 extension CardQueue where Item == StackCard {
     /// Holds first (oldest first), then requests (oldest first), then reports (folded order), as the tree draws them.
     init(holds: [GateHold], requests: [RequestStore.Entry], reports: [ProblemReport] = []) {
-        self.init(items: holds.map(StackCard.hold) + requests.map(StackCard.request) + reports.map(StackCard.report))
+        self.init(items: holds.map(StackCard.hold) + requests.notCovered(by: holds).map(StackCard.request) + reports.map(StackCard.report))
     }
 }

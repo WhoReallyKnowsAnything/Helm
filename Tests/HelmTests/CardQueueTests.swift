@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import Foundation
 import SwiftUI
 import Testing
@@ -26,6 +27,108 @@ struct CardQueueTests {
         var fold = ControlRequests()
         fold.feed(#"{"type":"control_request","request_id":"\#(id)","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which?","header":"H","multiSelect":false,"options":[{"label":"A","description":"a"},{"label":"B","description":"b"}]}]},"tool_use_id":"toolu_1"}}"#)
         return RequestStore.Entry(key: "request:\(node):\(id)", nodeKey: node, request: fold.pending[0], live: true)
+    }
+
+    /// A hold as `permission-hold.sh` writes it for the op text.
+    nonisolated static func permHold(_ op: String, id: String = "perm-1", label: String = "bravo", state: GateHold.State = .live) -> GateHold {
+        let hash = SHA256.hash(data: Data(op.utf8)).map { String(format: "%02x", $0) }.joined()
+        return GateHold(id: id, label: label, hash: hash, epoch: 100, state: state, command: GateHold.displayText(op))
+    }
+
+    /// `input` is raw JSON.
+    static func call(_ input: String, id: String = "r1", node: String = "bravo", tool: String = "Bash") -> RequestStore.Entry {
+        var fold = ControlRequests()
+        fold.feed(#"{"type":"control_request","request_id":"\#(id)","request":{"subtype":"can_use_tool","tool_name":"\#(tool)","input":\#(input),"tool_use_id":"t1"}}"#)
+        return RequestStore.Entry(key: "request:\(node):\(id)", nodeKey: node, request: fold.pending[0], live: true)
+    }
+
+    nonisolated static let push = #"{"command":"git push origin main"}"#
+    nonisolated static let pushOp = "Bash: git push origin main"
+
+    /// The tree queue and the bar queue must list the same cards.
+    private static func expectCards(_ cards: [StackCard], holds: [GateHold], requests: [RequestStore.Entry]) {
+        let bar = ProjectHoldBar(holds: holds, requests: requests, root: false)
+        for (place, items) in [("tree", CardQueue(holds: holds, requests: requests).items), ("bar", bar?.queue.items.map(\.card) ?? [])] {
+            #expect(items.count == cards.count, "\(place)")
+            #expect(items == cards, "\(place)")
+        }
+    }
+
+    @Test func aHoldAndItsOwnRequestAreOneCard() throws {
+        let hold = Self.permHold(Self.pushOp), request = Self.call(Self.push)
+        let tree = CardQueue(holds: [hold], requests: [request])
+        #expect(tree.count == 1)
+        #expect(tree.note == nil)
+        #expect(tree.first == .hold(hold))
+        let bar = try #require(ProjectHoldBar(holds: [hold], requests: [request], root: false)).queue
+        #expect(bar.count == 1)
+        #expect(bar.note == nil)
+        #expect(bar.first == ProjectHoldBar.BarCard(worker: "bravo", card: .hold(hold)))
+    }
+
+    @Test(arguments: [
+        ("Bash: git status", push, "bravo"),
+        (pushOp, push, "alpha"),
+        // A literal backslash-n and a real newline look the same on the card.
+        (#"Bash: a\nb"#, #"{"command":"a\nb"}"#, "bravo"),
+        ("Bash: a\nb", #"{"command":"a\\nb"}"#, "bravo"),
+    ])
+    func aRequestOfAnotherCallKeepsItsCard(op: String, input: String, node: String) {
+        let hold = Self.permHold(op), request = Self.call(input, node: node)
+        Self.expectCards([.hold(hold), .request(request)], holds: [hold], requests: [request])
+        #expect(CardQueue(holds: [hold], requests: [request]).note == "1 of 2")
+    }
+
+    @Test func eachHoldHidesAtMostOneRequest() {
+        let one = Self.permHold(Self.pushOp), two = Self.permHold(Self.pushOp, id: "perm-2")
+        let requests = [Self.call(Self.push), Self.call(Self.push, id: "r2")]
+        Self.expectCards([.hold(one), .request(requests[1])], holds: [one], requests: requests)
+        Self.expectCards([.hold(one), .hold(two)], holds: [one, two], requests: requests)
+    }
+
+    @Test func aQuestionIsNeverHidden() {
+        let hold = Self.permHold(#"AskUserQuestion: {"questions":[]}"#)
+        let request = Self.call(#"{"questions":[]}"#, tool: "AskUserQuestion")
+        #expect(request.request.holdHash == hold.hash)
+        Self.expectCards([.hold(hold), .request(request)], holds: [hold], requests: [request])
+    }
+
+    @Test(arguments: [
+        permHold(pushOp, state: .decided), permHold(pushOp, state: .ghost), permHold(pushOp, state: .tampered),
+        permHold(pushOp, id: "toolu_1"),
+    ])
+    func onlyALivePermissionHoldHidesARequest(hold: GateHold) {
+        let request = Self.call(Self.push)
+        Self.expectCards([.hold(hold), .request(request)], holds: [hold], requests: [request])
+    }
+
+    @Test func aRequestShowsWhenItsHoldIsGone() {
+        let request = Self.call(Self.push)
+        Self.expectCards([.request(request)], holds: [], requests: [request])
+    }
+
+    @Test(arguments: [
+        ("Bash", push, pushOp),
+        ("Bash", #"{"command":"ls\n\n"}"#, "Bash: ls"),
+        ("Bash", #"{"command":"ls\r\n"}"#, "Bash: ls\r"),
+        ("WebFetch", #"{"prompt":"p","url":"https://example.com/a"}"#, "WebFetch: https://example.com/a"),
+        ("Write", #"{"file_path":"/tmp/a","content":"x\n"}"#, #"Write: {"file_path":"/tmp/a","content":"x\n"}"#),
+        ("Bash", #"{"command":1}"#, nil), ("WebFetch", #"{"url":null}"#, nil),
+    ] as [(String, String, String?)])
+    func theHoldHashIsTheOneTheHookWrites(tool: String, input: String, op: String?) {
+        #expect(Self.call(input, tool: tool).request.holdHash == op.map { Self.permHold($0).hash })
+    }
+
+    @Test(arguments: [
+        ("Bash", #"{"command":"ls","description":"d","timeout":1000,"run_in_background":true}"#, "Bash: ls", 1),
+        ("WebFetch", #"{"url":"https://example.com/a","prompt":"p"}"#, "WebFetch: https://example.com/a", 1),
+        ("Bash", #"{"command":"ls","dangerouslyDisableSandbox":true}"#, "Bash: ls", 2),
+        ("mcp__x__edit", #"{"command":"create","path":"/a"}"#, "mcp__x__edit: create", 2),
+        ("Bash", #"{"command":"ls","url":"https://example.com/a"}"#, "Bash: ls", 2),
+    ])
+    func aRequestThatSaysMoreThanItsHoldKeepsItsCard(tool: String, input: String, op: String, count: Int) {
+        let hold = Self.permHold(op), request = Self.call(input, tool: tool)
+        Self.expectCards(count == 1 ? [.hold(hold)] : [.hold(hold), .request(request)], holds: [hold], requests: [request])
     }
 
     @Test func oneCardHasNoNote() {

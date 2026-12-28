@@ -585,6 +585,15 @@ Text: `Status` = `Not started`, icon 🎯, and the turn id in the page body.
 Reason: A new one-off task now goes under the project's `Other` release, so the step also sets `Parent-task`. The status, icon and page body rules stay.
 Origin: 591a51e0ce6f5ed0f3918aa395814880105d00d6
 
+### Orchestrator prompt: recap bugs become GitHub issues
+
+Status: removed
+File: orchestration/prompts/task-drafting-mode.md
+Text: create one Tasks row for each, with `API-post-page`
+Text: matches it by name or subject. Skip an item when `MEMORY.md`
+Reason: Bugs now live in GitHub issues, so the recap files a bug as an issue, makes Notion rows for the other items only, and also skips items that have an open issue. The new section "GitHub Issues" adds rules and removes none.
+Origin: 591a51e0ce6f5ed0f3918aa395814880105d00d6
+
 ## Results
 
 Copied from the records, not computed here. AC6 and PROMPT-04 (a paired bench result per model with no score below the base tree's) are NOT met as written. In both records the Opus change scored 44 of 45 against a base of 45 of 45, one check lost in the off-by-one task (5 of 6 against 6 of 6), `scoreLower` true. Each cell is one repetition. The user accepted the Opus result as noise at one repetition and told the run to go on; Opus was not rerun, and no result file or record field was edited to hide it. Sonnet and Ergo scored the same as their base in both records. This describes the single-rep result under the original rule. The amended pooled rule (user decision 2026-12-21) and its verdict are in the Opus settlement block below.

@@ -162,6 +162,8 @@ final class HoldStore: ObservableObject {
         guard holds.contains(where: { $0.key == key }) else { return }
         running.remove(key)
         outcomes[key] = result.outcome
+        // A killed hook changes no file, so without this read the store keeps the hold live and its request hidden.
+        if case .stale = result { requestRead() }
     }
 }
 

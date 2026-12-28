@@ -67,6 +67,16 @@ struct ProjectHoldBarTests {
         #expect(bar.entries[0].holds == [Self.a] && bar.entries[0].requests.count == 1)
     }
 
+    @Test func aRequestItsHoldShowsIsNotInTheEntryButARootBarKeepsIt() throws {
+        let hold = CardQueueTests.permHold(CardQueueTests.pushOp), request = CardQueueTests.call(CardQueueTests.push)
+        let bar = try #require(ProjectHoldBar(holds: [hold], requests: [request], root: false))
+        #expect(bar.entries[0].holds == [hold])
+        #expect(bar.entries[0].requests.count == 0)
+        let root = try #require(ProjectHoldBar(holds: [hold], requests: [request], root: true))
+        #expect(root.entries[0].requests == [request])
+        #expect(root.queue.items.map(\.card) == [.request(request)])
+    }
+
     private static func question(_ node: String) -> RequestStore.Entry {
         var fold = ControlRequests()
         fold.feed(#"{"type":"control_request","request_id":"q1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which?","header":"H","multiSelect":false,"options":[{"label":"A","description":"a"},{"label":"B","description":"b"}]}]},"tool_use_id":"toolu_1"}}"#)

@@ -262,6 +262,30 @@ import os
         #expect(calls.all.isEmpty)
     }
 
+    @Test func aClickOnAHoldWhoseHookWasKilledMakesItAGhost() async throws {
+        let (fixture, fx) = try make()
+        defer { fixture.remove() }
+        try fixture.add(id: "toolu_A")
+        let calls = Calls()
+        let store = decideStore(fx, calls)
+        defer { store.point(at: nil) }
+        await settle { store.holds.count == 1 }
+        let hold = try #require(store.holds.first)
+        #expect(hold.state == .live)
+        // A late file event from `add` must not do the re-read this test is about.
+        try await Task.sleep(for: .milliseconds(800))
+        let pending = try String(contentsOfFile: fixture.folder + "/toolu_A.pending", encoding: .utf8)
+        let pid = try #require(Int32(pending.components(separatedBy: "\n")[2]))
+        try #require(kill(pid, SIGKILL) == 0)
+        await settle { kill(pid, 0) != 0 }
+        #expect(store.holds.first?.state == .live)
+        store.decide(hold.key, .allow)
+        await settle { store.holds.first?.state == .ghost }
+        #expect(store.holds.first?.state == .ghost)
+        #expect(store.card(for: hold).outcome == "hook ended")
+        #expect(calls.all.isEmpty)
+    }
+
     @Test func theAttemptReadsTheHoldAgainRightBeforeDeciding() throws {
         let (fixture, fx) = try make()
         defer { fixture.remove() }
